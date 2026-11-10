@@ -44,6 +44,8 @@ data class UiState(
     /** backend code behind [blockMessage] (QUOTA_EXCEEDED / EXPIRED / BLOCKED / NO_CONFIG) */
     val blockCode: String? = null,
     val info: String? = null,
+    val accountRefreshing: Boolean = false,
+    val accountRefreshResult: Boolean? = null,
 )
 
 data class ServerProbeStatus(val checking: Boolean = false, val reachable: Boolean? = null, val pingMs: Long? = null)
@@ -149,13 +151,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAccountNow() {
         if (manualRefreshJob?.isActive == true) return
         manualRefreshJob = viewModelScope.launch {
+            _ui.value = _ui.value.copy(accountRefreshing = true, accountRefreshResult = null)
             try {
                 Repository.api.refreshSubscription()
                 refresh()
+                _ui.value = _ui.value.copy(accountRefreshing = false, accountRefreshResult = _ui.value.subscriptionFresh)
             } catch (e: ApiException) {
                 if (e.code == "UNAUTHORIZED") logout(releaseOnServer = false)
-                else _ui.value = _ui.value.copy(info = e.message, subscriptionFresh = false, backendOnline = e.code != "NETWORK")
+                else _ui.value = _ui.value.copy(info = e.message, subscriptionFresh = false, backendOnline = e.code != "NETWORK", accountRefreshing = false, accountRefreshResult = false)
             }
+            delay(2200)
+            _ui.value = _ui.value.copy(accountRefreshResult = null)
         }
     }
 

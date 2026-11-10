@@ -95,22 +95,23 @@ private val XnetLight = lightColorScheme(
 )
 @Composable
 fun AppTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = XnetDark) {
-        // Cyber Premium is intentionally dark-only; paint behind edge-to-edge system bars too.
+    MaterialTheme(colorScheme = if (darkTheme) XnetDark else XnetLight) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
 }
 
 /** Dark input containers with a thin blue outline. */
 @Composable
-internal fun xnetFieldColors() = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = MaterialTheme.colorScheme.primary,
-    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+internal fun xnetFieldColors(isError: Boolean = false) = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = if (isError) Bad else MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = if (isError) Bad.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline,
     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     cursorColor = MaterialTheme.colorScheme.primary,
-    focusedLabelColor = MaterialTheme.colorScheme.primary,
+    focusedLabelColor = if (isError) Bad else MaterialTheme.colorScheme.primary,
     unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    errorBorderColor = Bad,
+    errorLabelColor = Bad,
 )
 
 @Composable
