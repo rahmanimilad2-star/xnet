@@ -20,6 +20,7 @@ import com.milad.vpn.R
 import com.milad.vpn.data.ApiException
 import com.milad.vpn.data.ConfigBundle
 import com.milad.vpn.data.Repository
+import com.milad.vpn.data.SnapshotPublishResult
 import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -250,7 +251,11 @@ class AppVpnService : VpnService() {
         // 1) refresh from the backend (bounded; transient failure -> encrypted cache)
         val refreshed = refresh(generation)
         if (refreshed is Refresh.Stopped || !isCurrent(generation)) return null
-        val bundle = Repository.session.loadConfigs()
+        val bundle = when (refreshed) {
+            is Refresh.Fresh -> refreshed.bundle
+            Refresh.Cached -> Repository.session.loadConfigs()
+            Refresh.Stopped -> return null // handled above; keeps the state machine exhaustive
+        }
         val version = bundle?.version
 
         // 2) validate
@@ -621,25 +626,42 @@ class AppVpnService : VpnService() {
         }
         if (res == null) return cacheOrStop(null)
         res.getOrNull()?.let { (account, bundle) ->
-            val saved = owner.ifCurrent(generation) { Repository.session.saveConfigs(bundle) } != null
-            if (!saved) return Refresh.Stopped
-            Repository.publishAccount(account)
+            owner.ifCurrent(generation) {
+                try {
+                    Repository.session.saveConfigs(bundle)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Could not persist ConfigBundle; continuing with the valid backend response", e)
+                }
+                true
+            } ?: return Refresh.Stopped
+            val snapshotResult = owner.ifCurrent(generation) { Repository.publishSubscriptionSnapshot(account, bundle) }
+                ?: return Refresh.Stopped
+            if (ServerSelector.mustStopForSnapshotResult(snapshotResult)) {
+                Log.e(TAG, "Backend account does not match the active session; refusing config refresh")
+                val revoked = owner.ifCurrent(generation) { Repository.logout() } != null
+                if (revoked) shutdown("هویت حساب با نشست فعال مطابقت ندارد.", "UNAUTHORIZED", generation)
+                return Refresh.Stopped
+            }
+            if (snapshotResult != SnapshotPublishResult.SAVED) {
+                Log.w(TAG, "Subscription snapshot unavailable ($snapshotResult); continuing with valid backend config refresh")
+            }
             return Refresh.Fresh(bundle)
         }
         val failure = res.exceptionOrNull()
         val e = failure as? ApiException ?: return cacheOrStop(failure?.message)
-        return when (ServerSelector.classifyRefreshError(e.code)) {
-            ServerSelector.RefreshKind.LOGGED_OUT -> {
+        return when (ServerSelector.refreshFailureAction(e.code, haveCache)) {
+            ServerSelector.RefreshFailureAction.LOGOUT -> {
                 val revoked = owner.ifCurrent(generation) { Repository.logout() } != null
                 if (revoked) shutdown(e.message, e.code, generation)
                 Refresh.Stopped
             }
-            ServerSelector.RefreshKind.DENIED -> {
+            ServerSelector.RefreshFailureAction.DENY -> {
                 owner.ifCurrent(generation) { Repository.session.saveConfigs(ConfigBundle(emptyList(), "", ServerSelector.DEFAULT_SYNC_SECONDS)) }
                 shutdown(e.message, e.code, generation)
                 Refresh.Stopped
             }
-            ServerSelector.RefreshKind.TRANSIENT -> cacheOrStop(e.message)
+            ServerSelector.RefreshFailureAction.USE_CACHE,
+            ServerSelector.RefreshFailureAction.STOP -> cacheOrStop(e.message)
         }
     }
 

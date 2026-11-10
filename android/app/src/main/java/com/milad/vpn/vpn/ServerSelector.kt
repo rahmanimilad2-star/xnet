@@ -1,6 +1,7 @@
 package com.milad.vpn.vpn
 
 import com.milad.vpn.data.ConfigBundle
+import com.milad.vpn.data.SnapshotPublishResult
 import com.milad.vpn.data.VpnConfig
 import org.json.JSONObject
 
@@ -77,6 +78,7 @@ object ServerSelector {
     fun hasNewData(knownVersion: String?, fresh: ConfigBundle): Boolean = fresh.version != knownVersion
 
     enum class RefreshKind { LOGGED_OUT, DENIED, TRANSIENT }
+    enum class RefreshFailureAction { LOGOUT, DENY, USE_CACHE, STOP }
 
     private val DENIAL_CODES = setOf("BLOCKED", "EXPIRED", "QUOTA_EXCEEDED", "NO_CONFIG")
 
@@ -86,6 +88,17 @@ object ServerSelector {
         in DENIAL_CODES -> RefreshKind.DENIED
         else -> RefreshKind.TRANSIENT // NETWORK, timeout, HTTP_5xx, proxy errors, unexpected bodies
     }
+
+    /** Cached configs may cover transient backend outages only; they never override explicit denial. */
+    fun refreshFailureAction(code: String?, hasCachedConfigs: Boolean): RefreshFailureAction = when (classifyRefreshError(code)) {
+        RefreshKind.LOGGED_OUT -> RefreshFailureAction.LOGOUT
+        RefreshKind.DENIED -> RefreshFailureAction.DENY
+        RefreshKind.TRANSIENT -> if (hasCachedConfigs) RefreshFailureAction.USE_CACHE else RefreshFailureAction.STOP
+    }
+
+    /** Only an authenticated-session identity mismatch may stop refresh; display-cache failures may not. */
+    fun mustStopForSnapshotResult(result: SnapshotPublishResult): Boolean =
+        result == SnapshotPublishResult.SESSION_MISMATCH
 
     // ------------------------------------------------------------------ running config vs fresh list
     enum class Impact { NONE, CHANGED, REMOVED }

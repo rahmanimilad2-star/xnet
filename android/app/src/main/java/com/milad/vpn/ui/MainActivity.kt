@@ -40,12 +40,11 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
         setContent {
             var english by remember { mutableStateOf(prefs.getBoolean("english", false)) }
-            var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", true)) }
-            // Draw behind system bars; bar icons follow the in-app dark mode.
-            DisposableEffect(darkMode) {
+            val darkMode = true
+            // Cyber Premium has one dark palette and matching system-bar icons.
+            DisposableEffect(Unit) {
                 val transparent = android.graphics.Color.TRANSPARENT
-                val style = if (darkMode) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
-                this@MainActivity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                this@MainActivity.enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(transparent), navigationBarStyle = SystemBarStyle.dark(transparent))
                 onDispose { }
             }
             CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
@@ -55,7 +54,7 @@ class MainActivity : ComponentActivity() {
                     english = english,
                     onLanguageChange = { english = it; prefs.edit().putBoolean("english", it).apply() },
                     darkMode = darkMode,
-                    onDarkModeChange = { darkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() },
+                    onDarkModeChange = { },
                 )
             }
         }

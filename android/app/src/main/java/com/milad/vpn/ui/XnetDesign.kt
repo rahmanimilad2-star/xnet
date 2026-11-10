@@ -95,8 +95,8 @@ private val XnetLight = lightColorScheme(
 )
 @Composable
 fun AppTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (darkTheme) XnetDark else XnetLight) {
-        // Paint the whole window so both modes cover every pixel (behind status/navigation bars too).
+    MaterialTheme(colorScheme = XnetDark) {
+        // Cyber Premium is intentionally dark-only; paint behind edge-to-edge system bars too.
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
 }

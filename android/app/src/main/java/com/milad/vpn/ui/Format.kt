@@ -32,6 +32,14 @@ object Format {
         }.getOrElse { SimpleDateFormat("yyyy/MM/dd", fa).format(Date(ms)) }
     }
 
+    fun dateTime(ms: Long?): String {
+        if (ms == null) return "—"
+        return runCatching {
+            val locale = android.icu.util.ULocale("fa_IR@calendar=persian")
+            android.icu.text.DateFormat.getDateTimeInstance(android.icu.text.DateFormat.MEDIUM, android.icu.text.DateFormat.SHORT, locale).format(Date(ms))
+        }.getOrElse { SimpleDateFormat("yyyy/MM/dd HH:mm", fa).format(Date(ms)) }
+    }
+
     fun duration(sinceMs: Long?): String {
         if (sinceMs == null) return "—"
         val s = (System.currentTimeMillis() - sinceMs) / 1000

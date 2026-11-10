@@ -7,10 +7,17 @@ on:
   pull_request:
     paths: [ "android/**" ]
   workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "HTTPS backend URL for this Release build"
+        required: true
+        type: string
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      VPN_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VPN_API_BASE_URL }}
     defaults:
       run:
         working-directory: android
@@ -37,12 +44,29 @@ jobs:
       - name: Xray core (libv2ray.aar)
         env:
           GH_TOKEN: ${{ github.token }}
+          XRAY_AAR_SHA256: cf71680b776b9ca583747ba652f816b047a655eab875d8951e6141636d88bbd6
         run: |
           mkdir -p app/libs
           if [ ! -f app/libs/libv2ray.aar ]; then
             gh release download v26.9.30 --repo 2dust/AndroidLibXrayLite --pattern 'libv2ray.aar' --dir app/libs
           fi
-          ls -la app/libs
+          echo "$XRAY_AAR_SHA256  app/libs/libv2ray.aar" | sha256sum --check --status || {
+            echo "ERROR: libv2ray.aar SHA-256 verification failed"
+            exit 1
+          }
+
+      - name: Resolve API base URL
+        env:
+          DISPATCH_API_BASE_URL: ${{ github.event.inputs.api_base_url }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && -z "$DISPATCH_API_BASE_URL" ]]; then
+            echo "ERROR: Enter api_base_url when manually starting the Release workflow"
+            exit 1
+          fi
+          if [[ ! "$VPN_API_BASE_URL" =~ ^https://[^[:space:]]+$ ]]; then
+            echo "ERROR: Set the api_base_url workflow input or the VPN_API_BASE_URL Actions variable to an HTTPS URL"
+            exit 1
+          fi
 
       - name: Generate Gradle wrapper (if missing)
         run: |
@@ -52,6 +76,7 @@ jobs:
           chmod +x gradlew
 
       - name: Decode release keystore
+        if: github.event_name != 'pull_request'
         env:
           VPN_KEYSTORE_B64: ${{ secrets.VPN_KEYSTORE }}
         run: |
@@ -59,30 +84,91 @@ jobs:
           chmod 600 xnet-release.keystore
 
       - name: Build release APK
+        if: github.event_name != 'pull_request'
         env:
           VPN_KEYSTORE: ../xnet-release.keystore
           VPN_KEYSTORE_PASSWORD: ${{ secrets.VPN_KEYSTORE_PASSWORD }}
           VPN_KEY_ALIAS: ${{ secrets.VPN_KEY_ALIAS }}
           VPN_KEY_PASSWORD: ${{ secrets.VPN_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleRelease -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+
+      - name: Build debug APK for pull request
+        if: github.event_name == 'pull_request'
+        run: ./gradlew --no-daemon assembleDebug -PvpnApiBaseUrl="$VPN_API_BASE_URL"
 
       - name: Verify release API base URL
+        if: github.event_name != 'pull_request'
         run: |
-          expected=$(grep -E '^vpnApiBaseUrl=' gradle.properties | cut -d= -f2- | tr -d '[:space:]')
-          f=$(find app/build/generated -name BuildConfig.java -path '*release*' | head -1)
-          grep 'API_BASE_URL' "$f"
+          expected="$VPN_API_BASE_URL"
+          while [[ "$expected" == */ ]]; do expected="${expected%/}"; done
+          mapfile -t build_configs < <(find app/build/generated/source/buildConfig/release -type f -name BuildConfig.java -print)
+          if (( ${#build_configs[@]} != 1 )); then
+            echo "ERROR: Expected exactly one Release BuildConfig.java under the release variant directory; found ${#build_configs[@]}"
+            exit 1
+          fi
+          f="${build_configs[0]}"
           grep -qF "API_BASE_URL = \"$expected\"" "$f" || {
-            echo "ERROR: Release API_BASE_URL does not match gradle.properties ($expected)"
+            echo "ERROR: Release API_BASE_URL does not match the selected workflow URL"
+            exit 1
+          }
+
+      - name: Verify debug API base URL for pull request
+        if: github.event_name == 'pull_request'
+        run: |
+          expected="$VPN_API_BASE_URL"
+          while [[ "$expected" == */ ]]; do expected="${expected%/}"; done
+          mapfile -t build_configs < <(find app/build/generated/source/buildConfig/debug -type f -name BuildConfig.java -print)
+          if (( ${#build_configs[@]} != 1 )); then
+            echo "ERROR: Expected exactly one Debug BuildConfig.java under the debug variant directory; found ${#build_configs[@]}"
+            exit 1
+          fi
+          f="${build_configs[0]}"
+          grep -qF "API_BASE_URL = \"$expected\"" "$f" || {
+            echo "ERROR: Debug API_BASE_URL does not match the selected workflow URL"
             exit 1
           }
 
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      - name: Name and checksum release APK
+        if: github.event_name != 'pull_request'
+        run: |
+          version=$(awk -F'"' '/versionName =/ {print $2; exit}' app/build.gradle.kts)
+          if [[ -z "$version" ]]; then echo "ERROR: Could not read app versionName"; exit 1; fi
+          mkdir -p dist
+          apk="XNET-${version}-release.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/$apk"
+          sha256sum "dist/$apk" > "dist/$apk.sha256"
+
+      - name: Name and checksum pull request debug APK
+        if: github.event_name == 'pull_request'
+        run: |
+          version=$(awk -F'"' '/versionName =/ {print $2; exit}' app/build.gradle.kts)
+          if [[ -z "$version" ]]; then echo "ERROR: Could not read app versionName"; exit 1; fi
+          mkdir -p dist
+          apk="XNET-${version}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/$apk"
+          sha256sum "dist/$apk" > "dist/$apk.sha256"
+
       - name: Upload release APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: app-release
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: |
+            android/dist/XNET-*-release.apk
+            android/dist/XNET-*-release.apk.sha256
           if-no-files-found: error
           retention-days: 3
+
+      - name: Upload pull request debug APK
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnet-pull-request-debug-apk
+          path: |
+            android/dist/XNET-*-debug.apk
+            android/dist/XNET-*-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 7

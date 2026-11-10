@@ -1,5 +1,6 @@
 package com.milad.vpn.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class SubscriptionUsage(
@@ -27,6 +28,8 @@ data class Account(
     /** Backend-computed, display-only upstream Subscription-Userinfo; only sent when usage_known is false. */
     val subscriptionUserinfo: SubscriptionUserinfo? = null,
     val subscriptionUsage: SubscriptionUsage? = null,
+    /** Stable backend user id used to bind an encrypted display snapshot to its owner. */
+    val id: Long? = null,
 ) {
     val isActive get() = status == "ACTIVE"
 
@@ -46,9 +49,76 @@ data class Account(
             usageSyncedAt = if (j.isNull("usage_synced_at")) null else j.getLong("usage_synced_at"),
             usageKnown = j.optBoolean("usage_known", true),
             subscriptionUserinfo = j.optJSONObject("subscription_userinfo")?.let(SubscriptionUserinfo::from),
+            id = if (j.isNull("id") || !j.has("id")) null else j.optLong("id"),
+            subscriptionUsage = j.optJSONObject("subscription_usage")?.let {
+                SubscriptionUsage(
+                    totalBytes = it.optLong("total"), usedBytes = it.optLong("used"),
+                    remainingBytes = if (it.isNull("remaining")) null else it.optLong("remaining"),
+                    unlimited = it.optBoolean("unlimited"),
+                )
+            },
         )
     }
 }
+
+/** Display-only last-known account/subscription values; never an authorization input. */
+data class SubscriptionSnapshot(
+    val account: Account,
+    val subscriptions: List<SubscriptionItemUsage>,
+    val fetchedAtMillis: Long,
+) {
+    val ownerId: Long? get() = account.id
+    fun belongsTo(username: String, userId: Long? = null): Boolean =
+        account.username == username && (userId == null || ownerId == userId)
+
+    fun freshness(nowMillis: Long, backendOnline: Boolean?, maxAgeMillis: Long = 60 * 60 * 1000L): SnapshotFreshness {
+        val age = nowMillis - fetchedAtMillis
+        return if (backendOnline == true && age >= 0L && age <= maxAgeMillis) SnapshotFreshness.FRESH else SnapshotFreshness.STALE
+    }
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("fetched_at", fetchedAtMillis)
+        .put("account", account.toSnapshotJson())
+        .put("subscriptions", JSONArray().apply { subscriptions.forEach { put(it.toSnapshotJson()) } })
+
+    companion object {
+        fun from(j: JSONObject): SubscriptionSnapshot {
+            val items = j.optJSONArray("subscriptions") ?: JSONArray()
+            return SubscriptionSnapshot(
+                account = Account.from(j.getJSONObject("account")),
+                subscriptions = (0 until items.length()).map { SubscriptionItemUsage.from(items.getJSONObject(it)) },
+                fetchedAtMillis = j.getLong("fetched_at"),
+            )
+        }
+    }
+}
+
+enum class SnapshotFreshness { FRESH, STALE }
+
+private fun Account.toSnapshotJson() = JSONObject()
+    .put("id", id ?: JSONObject.NULL)
+    .put("username", username).put("status", status).put("status_message", statusMessage)
+    .put("quota_bytes", quotaBytes).put("unlimited", unlimited).put("used_bytes", usedBytes)
+    .put("upload_bytes", uploadBytes).put("download_bytes", downloadBytes)
+    .put("remaining_bytes", remainingBytes ?: JSONObject.NULL).put("expires_at", expiresAt ?: JSONObject.NULL)
+    .put("days_left", daysLeft ?: JSONObject.NULL).put("usage_synced_at", usageSyncedAt ?: JSONObject.NULL)
+    .put("usage_known", usageKnown)
+    .put("subscription_userinfo", subscriptionUserinfo?.toSnapshotJson() ?: JSONObject.NULL)
+    .put("subscription_usage", subscriptionUsage?.let {
+        JSONObject().put("total", it.totalBytes).put("used", it.usedBytes)
+            .put("remaining", it.remainingBytes ?: JSONObject.NULL).put("unlimited", it.unlimited)
+    } ?: JSONObject.NULL)
+
+private fun SubscriptionUserinfo.toSnapshotJson() = JSONObject()
+    .put("used_bytes", usedBytes).put("total_bytes", totalBytes).put("unlimited", unlimited)
+    .put("remaining_bytes", remainingBytes ?: JSONObject.NULL).put("expire_at", expireAt ?: JSONObject.NULL)
+    .put("days_left", daysLeft ?: JSONObject.NULL).put("updated_at", updatedAt ?: JSONObject.NULL)
+
+private fun SubscriptionItemUsage.toSnapshotJson() = JSONObject()
+    .put("id", id).put("name", name)
+    .put("upload_bytes", uploadBytes ?: JSONObject.NULL).put("download_bytes", downloadBytes ?: JSONObject.NULL)
+    .put("total_bytes", totalBytes ?: JSONObject.NULL).put("expire_at", expireAt ?: JSONObject.NULL)
+    .put("updated_at", updatedAt ?: JSONObject.NULL)
 
 /** account.subscription_userinfo: values computed by the backend from the stored Subscription-Userinfo header. */
 data class SubscriptionUserinfo(

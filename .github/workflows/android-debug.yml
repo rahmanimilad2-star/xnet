@@ -1,0 +1,110 @@
+name: Android Debug APK
+
+on:
+  push:
+    branches: [ main, master ]
+    paths: [ "android/**", ".github/workflows/android-debug.yml" ]
+  pull_request:
+    paths: [ "android/**", ".github/workflows/android-debug.yml" ]
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "HTTPS backend URL (overrides the VPN_API_BASE_URL Actions variable)"
+        required: false
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VPN_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VPN_API_BASE_URL }}
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android SDK 34 + Build Tools 34.0.0
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - name: Gradle 8.14.3
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Resolve API base URL
+        run: |
+          if [[ ! "$VPN_API_BASE_URL" =~ ^https://[^[:space:]]+$ ]]; then
+            echo "ERROR: Set the api_base_url workflow input or the VPN_API_BASE_URL Actions variable to an HTTPS URL"
+            exit 1
+          fi
+
+      - name: Xray core (libv2ray.aar)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          XRAY_AAR_SHA256: cf71680b776b9ca583747ba652f816b047a655eab875d8951e6141636d88bbd6
+        run: |
+          mkdir -p app/libs
+          if [ ! -f app/libs/libv2ray.aar ]; then
+            gh release download v26.9.30 --repo 2dust/AndroidLibXrayLite --pattern 'libv2ray.aar' --dir app/libs
+          fi
+          echo "$XRAY_AAR_SHA256  app/libs/libv2ray.aar" | sha256sum --check --status || {
+            echo "ERROR: libv2ray.aar SHA-256 verification failed"
+            exit 1
+          }
+
+      - name: Generate Gradle wrapper (if missing)
+        run: |
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            gradle wrapper --gradle-version 8.14.3
+          fi
+          chmod +x gradlew
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon assembleDebug -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+
+      - name: Verify debug API base URL
+        run: |
+          expected="$VPN_API_BASE_URL"
+          while [[ "$expected" == */ ]]; do expected="${expected%/}"; done
+          mapfile -t build_configs < <(find app/build/generated/source/buildConfig/debug -type f -name BuildConfig.java -print)
+          if (( ${#build_configs[@]} != 1 )); then
+            echo "ERROR: Expected exactly one Debug BuildConfig.java under the debug variant directory; found ${#build_configs[@]}"
+            exit 1
+          fi
+          f="${build_configs[0]}"
+          grep -qF "API_BASE_URL = \"$expected\"" "$f" || {
+            echo "ERROR: Debug API_BASE_URL does not match the selected workflow URL"
+            exit 1
+          }
+
+      - name: Name and checksum debug APK
+        run: |
+          version=$(awk -F'"' '/versionName =/ {print $2; exit}' app/build.gradle.kts)
+          if [[ -z "$version" ]]; then echo "ERROR: Could not read app versionName"; exit 1; fi
+          mkdir -p dist
+          apk="XNET-${version}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/$apk"
+          sha256sum "dist/$apk" > "dist/$apk.sha256"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnet-debug-apk
+          path: |
+            android/dist/XNET-*-debug.apk
+            android/dist/XNET-*-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 7

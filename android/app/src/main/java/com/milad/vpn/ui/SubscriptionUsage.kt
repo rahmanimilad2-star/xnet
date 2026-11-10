@@ -27,7 +27,14 @@ object SubscriptionUsage {
         data class DaysLeft(val days: Int) : Time
     }
 
-    fun volume(acc: Account): Volume = when {
+    fun volume(acc: Account): Volume {
+        // /api/v1/configs supplies this display-only value alongside the subscription list.
+        // It is copied unchanged by ApiClient; a missing remaining value stays Unknown.
+        acc.subscriptionUsage?.let { usage ->
+            return if (usage.unlimited) Volume.Unlimited(usage.usedBytes)
+            else usage.remainingBytes?.let { Volume.Limited(usage.usedBytes, usage.totalBytes, it) } ?: Volume.Unknown
+        }
+        return when {
         // Panel doesn't measure this user: show the backend's upstream Subscription-Userinfo values if it sent them.
         !acc.usageKnown -> acc.subscriptionUserinfo?.let { u ->
             if (u.unlimited) Volume.Unlimited(u.usedBytes)
@@ -35,6 +42,7 @@ object SubscriptionUsage {
         } ?: Volume.Unknown
         acc.unlimited -> Volume.Unlimited(acc.usedBytes)
         else -> acc.remainingBytes?.let { Volume.Limited(acc.usedBytes, acc.quotaBytes, it) } ?: Volume.Unknown
+        }
     }
 
     /** From the backend's expires_at / days_left / status. days_left is max(0, ceil(...)) on the server, so 0 = expired. */

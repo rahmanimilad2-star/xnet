@@ -25,6 +25,17 @@ class SubscriptionUsageTest {
         assertEquals(0.24f, v.usedFraction, 0.001f)
     }
 
+    @Test fun configsSubscriptionUsageUsesBackendRemainingAsProvided() {
+        val account = acc().copy(
+            subscriptionUsage = com.milad.vpn.data.SubscriptionUsage(
+                totalBytes = 80 * GB, usedBytes = 20 * GB, remainingBytes = 57 * GB, unlimited = false,
+            ),
+        )
+        val value = SubscriptionUsage.volume(account) as Volume.Limited
+        assertEquals(57 * GB, value.remainingBytes)
+        assertEquals(80 * GB, value.quotaBytes)
+    }
+
     @Test fun neverRecomputesRemaining() {
         // remaining_bytes missing for a limited plan -> not derived on the device
         assertEquals(Volume.Unknown, SubscriptionUsage.volume(acc(used = 2 * GB, remaining = null)))

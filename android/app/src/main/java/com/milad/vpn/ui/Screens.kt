@@ -7,6 +7,10 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -16,8 +20,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -112,11 +115,11 @@ fun AppRoot(
     onDarkModeChange: (Boolean) -> Unit,
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    AppTheme(darkTheme = darkMode) {
+    AppTheme(darkTheme = true) {
         if (!ui.loggedIn) {
             LoginScreen(loading = ui.loading, error = if (english && ui.loginErrorCode == "ALREADY_ACTIVE") "This account is already active on another device." else ui.loginError, english = english, onLogin = vm::login)
         } else {
-            MainScaffold(vm, ui, onStartVpn, english, darkMode, onLanguageChange, onDarkModeChange)
+            MainScaffold(vm, ui, onStartVpn, english, true, onLanguageChange, onDarkModeChange)
         }
     }
 }
@@ -240,6 +243,7 @@ fun MainScaffold(
     onDarkModeChange: (Boolean) -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val pageStateHolder = rememberSaveableStateHolder()
     val vpn by vm.vpn.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -273,17 +277,26 @@ fun MainScaffold(
                 .then(if (tab == 0) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))),
         ) {
             if (tab != 0) HomeBackdrop(Cyan, 0.4f)
-            when (tab) {
+            AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                    label = "xnet-page-transition",
+                ) { page -> pageStateHolder.SaveableStateProvider(page) {
+                when (page) {
                 0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 2 }) { vm.toggle(onStartVpn) }
-                1 -> ServersScreen(ui, english, vm::selectConfig, connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null, pingMs = vpn.pingMs, onRefresh = vm::refreshAccountNow)
+                1 -> ServersScreen(ui, english, vm::selectConfig, connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null, pingMs = vpn.pingMs, onRefresh = vm::refreshAccountNow, onProbe = vm::probeServer, canProbe = vpn.phase == Phase.DISCONNECTED)
+                2 -> SubscriptionScreen(ui, english, onRefresh = vm::refreshAccountNow)
                 else -> AccountScreen(
-                    acc = ui.account, english = english, darkMode = darkMode,
+                    acc = ui.subscriptionSnapshot?.account ?: ui.account, english = english, darkMode = darkMode,
+                    snapshotFresh = ui.subscriptionSnapshot?.freshness(System.currentTimeMillis(), ui.backendOnline == true && ui.subscriptionFresh) == com.milad.vpn.data.SnapshotFreshness.FRESH,
+                    snapshotFetchedAt = ui.subscriptionSnapshot?.fetchedAtMillis,
                     supportTelegram = ui.supportTelegram,
                     password = remember(ui.account?.username) { com.milad.vpn.data.Repository.session.password },
                     onLanguageChange = onLanguageChange, onDarkModeChange = onDarkModeChange,
                     onLogout = vm::logout,
                 )
-            }
+                }
+                } }
         }
     }
 }
@@ -291,11 +304,11 @@ fun MainScaffold(
 /** Compact navigation rail with an active cyan signal, not a stock Material bar. */
 @Composable
 private fun XnetBottomBar(tab: Int, english: Boolean, onSelect: (Int) -> Unit) {
-    val labels = if (english) listOf("Home", "Servers", "Account") else listOf("خانه", "سرورها", "حساب")
-    val filled = listOf(Icons.Filled.Home, Icons.Filled.Public, Icons.Filled.Person)
+    val labels = if (english) listOf("Home", "Servers", "Usage", "Account") else listOf("خانه", "سرورها", "مصرف", "حساب")
+    val filled = listOf(Icons.Filled.Home, Icons.Filled.Public, Icons.Filled.DataUsage, Icons.Filled.Person)
     // Keep the same stable icons in both states. The current project dependency set
     // does not expose the outlined Home/Public variants on GitHub Actions.
-    val outlined = listOf(Icons.Filled.Home, Icons.Filled.Public, Icons.Filled.Person)
+    val outlined = filled
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         HorizontalDivider(color = xnetBorder().copy(alpha = .8f))
         Box(
@@ -451,7 +464,9 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 ServerSelector(flagOf(shown?.country ?: ""), name, details.ifBlank { if (english) "Automatic selection" else "انتخاب خودکار" }, accent, vpn.pingMs?.let { "${Format.num(it)} ms" }, vpn.phase == Phase.CONNECTED, onOpenServers)
                 ui.account?.let {
                     Spacer(Modifier.height(16.dp))
-                    SubscriptionStrip(it, ui.subscriptionUsage, english, onOpenAccount)
+                    val snapshot = ui.subscriptionSnapshot
+                    val fresh = snapshot?.freshness(System.currentTimeMillis(), ui.backendOnline == true && ui.subscriptionFresh) == com.milad.vpn.data.SnapshotFreshness.FRESH
+                    SubscriptionStrip(it, ui.subscriptionUsage, english, onOpenAccount, fresh, snapshot?.fetchedAtMillis)
                 }
                 Spacer(Modifier.height(22.dp))
             }
@@ -910,6 +925,8 @@ fun SubscriptionStrip(
     subscriptionUsage: List<com.milad.vpn.data.SubscriptionItemUsage>,
     english: Boolean,
     onOpen: () -> Unit,
+    isFresh: Boolean = true,
+    fetchedAtMillis: Long? = null,
 ) {
     val context = LocalContext.current
 
@@ -919,8 +936,17 @@ fun SubscriptionStrip(
 
     val totalBytes = sub?.totalBytes
     val usedBytes = sub?.usedBytes
+    val accountSubscription = acc.subscriptionUsage
 
-    val volume = if (totalBytes != null && usedBytes != null) {
+    val volume = if (accountSubscription != null) {
+        if (accountSubscription.unlimited) {
+            SubscriptionUsage.Volume.Unlimited(accountSubscription.usedBytes)
+        } else {
+            accountSubscription.remainingBytes?.let {
+                SubscriptionUsage.Volume.Limited(accountSubscription.usedBytes, accountSubscription.totalBytes, it)
+            } ?: SubscriptionUsage.Volume.Unknown
+        }
+    } else if (totalBytes != null && usedBytes != null) {
         if (totalBytes <= 0L) {
             SubscriptionUsage.Volume.Unlimited(usedBytes)
         } else {
@@ -935,17 +961,7 @@ fun SubscriptionStrip(
         SubscriptionUsage.Volume.Unknown
     }
 
-    val time = sub?.expireAt?.let { expireAt ->
-        val now = System.currentTimeMillis()
-        if (expireAt <= now) {
-            SubscriptionUsage.Time.Expired
-        } else {
-            val days = kotlin.math.ceil(
-                (expireAt - now) / 86_400_000.0
-            ).toInt().coerceAtLeast(1)
-            SubscriptionUsage.Time.DaysLeft(days)
-        }
-    } ?: SubscriptionUsage.Time.NoLimit
+    val time = SubscriptionUsage.time(acc)
 
     val hasLimitedVolume = volume is SubscriptionUsage.Volume.Limited
     val usedFraction = (volume as? SubscriptionUsage.Volume.Limited)?.usedFraction ?: 0f
@@ -1044,6 +1060,14 @@ fun SubscriptionStrip(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Text(
+                        (if (fetchedAtMillis == null) { if (english) "NOT CACHED" else "ذخیره‌نشده" } else if (isFresh) { if (english) "LIVE" else "به‌روز" } else { if (english) "STALE" else "قدیمی" }) +
+                            (fetchedAtMillis?.let { " · ${Format.dateTime(it)}" } ?: ""),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isFresh) Cyan else Warn,
+                        maxLines = 1,
+                    )
                 }
 
                 Spacer(Modifier.width(8.dp))
@@ -1097,6 +1121,135 @@ fun SubscriptionStrip(
 }
 
 @Composable
+private fun SubscriptionScreen(ui: UiState, english: Boolean, onRefresh: () -> Unit) {
+    val snapshot = ui.subscriptionSnapshot
+    val acc = snapshot?.account ?: ui.account
+    val subs = snapshot?.subscriptions.orEmpty()
+    val fetchedAt = snapshot?.fetchedAtMillis
+    val isFresh = snapshot?.freshness(System.currentTimeMillis(), ui.backendOnline == true && ui.subscriptionFresh) == com.milad.vpn.data.SnapshotFreshness.FRESH
+    val volume = acc?.let(SubscriptionUsage::volume) ?: SubscriptionUsage.Volume.Unknown
+    val usageRatio = (volume as? SubscriptionUsage.Volume.Limited)?.usedFraction ?: 0f
+    val animatedRatio by animateFloatAsState(usageRatio, tween(700), label = "subscription-chart")
+    val time = acc?.let(SubscriptionUsage::time) ?: SubscriptionUsage.Time.NoLimit
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (english) "SUBSCRIPTION" else "اشتراک", color = muted(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text(if (english) "Usage & validity" else "مصرف و اعتبار", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            IconButton(onClick = onRefresh) {
+                Icon(Icons.Filled.Refresh, if (english) "Refresh subscription" else "به‌روزرسانی اشتراک", tint = Cyan)
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = .96f), border = glassBorder(),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(118.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val stroke = 11.dp.toPx()
+                        drawArc(Cyan.copy(alpha = .13f), -90f, 360f, false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                        if (volume is SubscriptionUsage.Volume.Limited) {
+                            drawArc(Brush.sweepGradient(listOf(Cyan, Brand, Cyan)), -90f, 360f * animatedRatio, false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                        } else if (volume is SubscriptionUsage.Volume.Unlimited) {
+                            drawArc(Brush.sweepGradient(listOf(Cyan, Brand, Cyan)), -90f, 300f, false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (volume is SubscriptionUsage.Volume.Limited) "${(animatedRatio * 100).toInt()}%" else if (volume is SubscriptionUsage.Volume.Unlimited) "∞" else "—", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, color = Cyan)
+                        Text(if (english) "used" else "مصرف", color = muted(), fontSize = 11.sp)
+                    }
+                }
+                Spacer(Modifier.width(18.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(if (english) "DATA BALANCE" else "مانده حجم", color = muted(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(
+                        when (volume) {
+                            SubscriptionUsage.Volume.Unknown -> if (english) "Unavailable" else "نامشخص"
+                            is SubscriptionUsage.Volume.Unlimited -> if (english) "Unlimited" else "نامحدود"
+                            is SubscriptionUsage.Volume.Limited -> Format.bytes(volume.remainingBytes)
+                        },
+                        fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        when (volume) {
+                            SubscriptionUsage.Volume.Unknown -> if (english) "Backend has no usage value" else "اطلاعات حجم در دسترس نیست"
+                            is SubscriptionUsage.Volume.Unlimited -> if (english) "Unlimited plan" else "طرح نامحدود"
+                            is SubscriptionUsage.Volume.Limited -> if (english) "of ${Format.bytes(volume.quotaBytes)} total" else "از ${Format.bytes(volume.quotaBytes)} کل"
+                        }, color = muted(), fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, xnetBorder())) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (english) "VALIDITY" else "اعتبار اشتراک", fontSize = 11.sp, color = muted(), fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                UsageDetailRow(if (english) "Status" else "وضعیت", acc?.let { statusShort(it.status, english) } ?: "—", acc?.let { statusColor(it.status) } ?: muted())
+                UsageDetailRow(if (english) "Remaining" else "زمان باقی‌مانده", when (time) {
+                    SubscriptionUsage.Time.NoLimit -> if (english) "No expiry" else "بدون تاریخ انقضا"
+                    SubscriptionUsage.Time.Expired -> if (english) "Expired" else "منقضی‌شده"
+                    is SubscriptionUsage.Time.DaysLeft -> if (english) "${time.days} days" else "${Format.num(time.days)} روز"
+                })
+                UsageDetailRow(if (english) "Expires" else "تاریخ انقضا", Format.date(acc?.expiresAt ?: acc?.subscriptionUserinfo?.expireAt))
+                UsageDetailRow(if (english) "Traffic updated" else "آخرین همگام‌سازی مصرف", Format.dateTime(acc?.usageSyncedAt ?: acc?.subscriptionUserinfo?.updatedAt))
+            }
+        }
+
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = if (isFresh) Cyan.copy(alpha = .08f) else Warn.copy(alpha = .08f), border = BorderStroke(1.dp, (if (isFresh) Cyan else Warn).copy(alpha = .32f))) {
+            Column(Modifier.padding(14.dp)) {
+                Text(
+                    when {
+                        fetchedAt == null -> if (english) "NO SAVED SNAPSHOT" else "Snapshot ذخیره‌شده‌ای وجود ندارد"
+                        isFresh -> if (english) "FRESH · Backend reachable" else "به‌روز · ارتباط با Backend برقرار است"
+                        else -> if (english) "STALE · Last valid data" else "قدیمی · آخرین داده معتبر"
+                    },
+                    color = if (isFresh) Cyan else Warn, fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    if (fetchedAt == null) { if (english) "No saved subscription snapshot yet" else "هنوز Snapshot معتبری ذخیره نشده است" }
+                    else (if (english) "Last received: " else "آخرین دریافت: ") + Format.dateTime(fetchedAt),
+                    color = muted(), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+
+        if (subs.size > 1) {
+            Text(if (english) "INDIVIDUAL SUBSCRIPTIONS" else "اشتراک‌های جداگانه", color = muted(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+            subs.forEach { item ->
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = glassBorder(.7f)) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(item.name.ifBlank { if (english) "Subscription ${item.id}" else "اشتراک ${item.id}" }, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (item.totalBytes == null) { if (english) "Usage unavailable" else "مصرف نامشخص" }
+                            else if (item.totalBytes <= 0L) { if (english) "${Format.bytes(item.usedBytes)} used · unlimited" else "${Format.bytes(item.usedBytes)} مصرف‌شده · نامحدود" }
+                            else { if (english) "${Format.bytes(item.usedBytes)} used of ${Format.bytes(item.totalBytes)}" else "${Format.bytes(item.usedBytes)} از ${Format.bytes(item.totalBytes)} مصرف‌شده" },
+                            color = muted(), fontSize = 12.sp,
+                        )
+                        Text((if (english) "Expires: " else "انقضا: ") + Format.date(item.expireAt), color = muted(), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun UsageDetailRow(label: String, value: String, valueColor: Color = Color.Unspecified) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = muted(), fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(value, color = valueColor, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
 fun Banner(text: String, color: Color) {
     Surface(
         color = color.copy(alpha = 0.10f), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
@@ -1115,15 +1268,39 @@ fun Banner(text: String, color: Color) {
 private fun localNum(n: Number, english: Boolean): String = if (english) n.toString() else Format.num(n)
 
 @Composable
-fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, connectedId: Long? = null, pingMs: Long? = null, onRefresh: () -> Unit = {}) {
+fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, connectedId: Long? = null, pingMs: Long? = null, onRefresh: () -> Unit = {}, onProbe: (Long) -> Unit = {}, canProbe: Boolean = true) {
     val context = LocalContext.current
     val connectedConfig = ui.configs.firstOrNull { it.id == connectedId }
+    var query by rememberSaveable { mutableStateOf("") }
+    var selectedOnly by rememberSaveable { mutableStateOf(false) }
+    val visibleConfigs = ui.configs.filter { config ->
+        (!selectedOnly || config.id == ui.selectedConfigId) &&
+            (query.isBlank() || listOf(config.name, config.country, config.protocol).any { it.contains(query.trim(), ignoreCase = true) })
+    }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item { RefreshAccountCard(english) { vibrate(context); onRefresh() } }
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                singleLine = true,
+                placeholder = { Text(if (english) "Search country or server" else "جست‌وجوی کشور یا سرور") },
+                leadingIcon = { Icon(Icons.Filled.Search, null, tint = Cyan) },
+                shape = RoundedCornerShape(17.dp),
+                colors = xnetFieldColors(),
+            )
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                FilterChip(selected = !selectedOnly, onClick = { selectedOnly = false }, label = { Text(if (english) "All servers" else "همه سرورها") }, leadingIcon = if (!selectedOnly) ({ Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null)
+                FilterChip(selected = selectedOnly, onClick = { selectedOnly = true }, label = { Text(if (english) "Selected" else "انتخاب‌شده") }, leadingIcon = if (selectedOnly) ({ Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null)
+            }
+        }
         item {
             AutoConnectionCard(
                 english = english,
@@ -1132,7 +1309,7 @@ fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, conne
                 viaName = connectedConfig?.name,
             ) { onSelect(-1) }
         }
-        items(ui.configs, key = { it.id }) { c: VpnConfig ->
+        items(visibleConfigs, key = { it.id }) { c: VpnConfig ->
             ServerRow(
                 flag = flagOf(c.country),
                 title = c.name,
@@ -1143,9 +1320,32 @@ fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, conne
                 selectedLabel = if (english) "SELECTED" else "انتخاب‌شده",
                 spaced = english,
             ) { onSelect(c.id) }
+            val probe = ui.serverProbes[c.id]
+            Row(Modifier.fillMaxWidth().padding(start = 74.dp, end = 8.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                val isConnected = connectedId == c.id
+                val livePing = if (isConnected) pingMs else probe?.pingMs
+                val reachable = if (isConnected) true else probe?.reachable
+                Text(
+                    when {
+                        probe?.checking == true -> if (english) "Testing…" else "در حال بررسی…"
+                        livePing != null -> "${localNum(livePing, english)} ms"
+                        reachable == true -> if (english) "Online" else "آنلاین"
+                        reachable == false -> if (english) "No response" else "بدون پاسخ"
+                        isConnected -> if (english) "Connected" else "متصل"
+                        else -> if (english) "Not checked" else "بررسی‌نشده"
+                    },
+                    color = when { probe?.checking == true -> Cyan; reachable == true -> Ok; reachable == false -> Bad; else -> muted() },
+                    fontSize = 11.sp, modifier = Modifier.weight(1f),
+                )
+                TextButton(enabled = canProbe && probe?.checking != true, onClick = { onProbe(c.id) }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)) {
+                    Text(if (probe?.checking == true) "…" else if (english) "Test" else "آزمایش", fontSize = 11.sp)
+                }
+            }
         }
         if (ui.configs.isEmpty()) {
             item { ServersEmptyState(ui, english) }
+        } else if (visibleConfigs.isEmpty()) {
+            item { Text(if (english) "No server matches this filter." else "سروری با این فیلتر پیدا نشد.", color = muted(), modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center) }
         }
     }
 }
@@ -1365,6 +1565,8 @@ fun AccountScreen(
     onLanguageChange: (Boolean) -> Unit,
     onDarkModeChange: (Boolean) -> Unit,
     onLogout: () -> Unit,
+    snapshotFresh: Boolean = false,
+    snapshotFetchedAt: Long? = null,
     supportTelegram: String = "@Xnetservice2",
     password: String? = null,
 ) {
@@ -1389,6 +1591,29 @@ fun AccountScreen(
         item {
             AccountScreenHeader(english)
         }
+        item {
+            Surface(
+                Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                color = (if (snapshotFresh) Cyan else Warn).copy(alpha = .08f),
+                border = BorderStroke(1.dp, (if (snapshotFresh) Cyan else Warn).copy(alpha = .30f)),
+            ) {
+                Row(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (snapshotFresh) Icons.Filled.CloudDone else Icons.Filled.CloudOff, null, tint = if (snapshotFresh) Cyan else Warn, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            when {
+                                snapshotFetchedAt == null -> if (english) "No saved snapshot" else "Snapshot ذخیره‌شده‌ای وجود ندارد"
+                                snapshotFresh -> if (english) "Fresh backend data" else "اطلاعات به‌روز Backend"
+                                else -> if (english) "Showing last saved data" else "نمایش آخرین اطلاعات ذخیره‌شده"
+                            },
+                            color = if (snapshotFresh) Cyan else Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        )
+                        snapshotFetchedAt?.let { Text(Format.dateTime(it), color = muted(), fontSize = 10.sp) }
+                    }
+                }
+            }
+        }
         if (acc != null) {
             item { SubscriptionPanel(acc, password, english) }
         } else {
@@ -1403,14 +1628,8 @@ fun AccountScreen(
 
         item {
             AccountSettingsCard {
-                SettingRow(icon = if (darkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode, title = if (english) "Dark mode" else "حالت تاریک", subtitle = if (english) "Premium dark interface" else "ظاهر تیره و حرفه‌ای") {
-                    Switch(
-                        checked = darkMode, onCheckedChange = { vibrate(context); onDarkModeChange(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            uncheckedThumbColor = muted(), uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant, uncheckedBorderColor = MaterialTheme.colorScheme.outline,
-                        ),
-                    )
+                SettingRow(icon = Icons.Filled.VerifiedUser, title = if (english) "Account ID" else "شناسه حساب", subtitle = if (english) "Backend identity" else "شناسه کاربر در Backend") {
+                    Text(acc?.id?.toString() ?: "—", fontWeight = FontWeight.Bold, color = Cyan, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingRow(icon = Icons.Filled.Translate, title = if (english) "Language" else "زبان", subtitle = if (english) "App language and direction" else "زبان و جهت نمایش برنامه") {
