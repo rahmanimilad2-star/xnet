@@ -53,7 +53,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milad.vpn.R
 import com.milad.vpn.vpn.Phase
 import com.milad.vpn.vpn.VpnStatus
-import kotlinx.coroutines.delay
 
 // ------------------------------------------------------------------------------------ tokens
 internal const val DEVELOPER_NAME = "M.R"
@@ -278,19 +277,18 @@ fun MainScaffold(
                 .then(if (tab == 0) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))),
         ) {
             if (tab != 0) HomeBackdrop(Cyan, 0.4f)
-            AnimatedContent(
+            HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 2 }, onToggle = { vm.toggle(onStartVpn) }, active = tab == 0)
+            if (tab != 0) AnimatedContent(
+                    modifier = Modifier.fillMaxSize(),
                     targetState = tab,
                     transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
                     label = "xnet-page-transition",
                 ) { page -> pageStateHolder.SaveableStateProvider(page) {
                 when (page) {
-                0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 2 }) { vm.toggle(onStartVpn) }
                 1 -> ServersScreen(ui, english, vm::selectConfig, connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null, pingMs = vpn.pingMs, onRefresh = vm::refreshAccountNow, onProbe = vm::probeServer, canProbe = vpn.phase == Phase.DISCONNECTED)
                 2 -> SubscriptionScreen(ui, english, onRefresh = vm::refreshAccountNow)
                 else -> AccountScreen(
                     acc = ui.subscriptionSnapshot?.account ?: ui.account, english = english, darkMode = darkMode,
-                    snapshotFresh = ui.subscriptionSnapshot?.freshness(System.currentTimeMillis(), ui.backendOnline == true && ui.subscriptionFresh) == com.milad.vpn.data.SnapshotFreshness.FRESH,
-                    snapshotFetchedAt = ui.subscriptionSnapshot?.fetchedAtMillis,
                     supportTelegram = ui.supportTelegram,
                     password = remember(ui.account?.username) { com.milad.vpn.data.Repository.session.password },
                     onLanguageChange = onLanguageChange, onDarkModeChange = onDarkModeChange,

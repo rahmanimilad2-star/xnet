@@ -43,11 +43,9 @@ private fun localNum(n: Number, english: Boolean): String = if (english) n.toStr
 fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, connectedId: Long? = null, pingMs: Long? = null, onRefresh: () -> Unit = {}, onProbe: (Long) -> Unit = {}, canProbe: Boolean = true) {
     val context = LocalContext.current
     val connectedConfig = ui.configs.firstOrNull { it.id == connectedId }
-    var query by rememberSaveable { mutableStateOf("") }
     var selectedOnly by rememberSaveable { mutableStateOf(false) }
     val visibleConfigs = ui.configs.filter { config ->
-        (!selectedOnly || config.id == ui.selectedConfigId) &&
-            (query.isBlank() || listOf(config.name, config.country, config.protocol).any { it.contains(query.trim(), ignoreCase = true) })
+        !selectedOnly || config.id == ui.selectedConfigId
     }
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -55,18 +53,6 @@ fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, conne
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item { RefreshAccountCard(ui, english) { vibrate(context); onRefresh() } }
-        item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                singleLine = true,
-                placeholder = { Text(if (english) "Search country or server" else "جست‌وجوی کشور یا سرور") },
-                leadingIcon = { Icon(Icons.Filled.Search, null, tint = Cyan) },
-                shape = RoundedCornerShape(17.dp),
-                colors = xnetFieldColors(),
-            )
-        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
                 FilterChip(selected = !selectedOnly, onClick = { selectedOnly = false }, label = { Text(if (english) "All servers" else "همه سرورها") }, leadingIcon = if (!selectedOnly) ({ Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null)
@@ -88,31 +74,20 @@ fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, conne
                 sub = listOf(c.country, c.protocol.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
                 selected = ui.selectedConfigId == c.id,
                 connectedLabel = if (connectedId == c.id) (if (english) "Connected" else "متصل") else null,
-                pingText = if (connectedId == c.id) pingMs?.let { "${localNum(it, english)} ms" } else null,
+                pingText = (if (connectedId == c.id) pingMs else ui.serverProbes[c.id]?.pingMs)?.let { "${localNum(it, english)} ms" },
                 selectedLabel = if (english) "SELECTED" else "انتخاب‌شده",
                 spaced = english,
+                probeLabel = when {
+                    connectedId == c.id -> if (english) "Connected" else "متصل"
+                    ui.serverProbes[c.id]?.checking == true -> if (english) "Testing" else "در حال تست"
+                    ui.serverProbes[c.id]?.reachable == false -> if (english) "No response" else "بدون پاسخ"
+                    ui.serverProbes[c.id]?.reachable == true -> if (english) "Online" else "آنلاین"
+                    else -> if (english) "Not tested" else "بررسی‌نشده"
+                },
+                canProbe = canProbe,
+                probing = ui.serverProbes[c.id]?.checking == true,
+                onProbe = { onProbe(c.id) },
             ) { onSelect(c.id) }
-            val probe = ui.serverProbes[c.id]
-            Row(Modifier.fillMaxWidth().padding(start = 74.dp, end = 8.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                val isConnected = connectedId == c.id
-                val livePing = if (isConnected) pingMs else probe?.pingMs
-                val reachable = if (isConnected) true else probe?.reachable
-                Text(
-                    when {
-                        probe?.checking == true -> if (english) "Testing…" else "در حال بررسی…"
-                        livePing != null -> "${localNum(livePing, english)} ms"
-                        reachable == true -> if (english) "Online" else "آنلاین"
-                        reachable == false -> if (english) "No response" else "بدون پاسخ"
-                        isConnected -> if (english) "Connected" else "متصل"
-                        else -> if (english) "Not checked" else "بررسی‌نشده"
-                    },
-                    color = when { probe?.checking == true -> Cyan; reachable == true -> Ok; reachable == false -> Bad; else -> muted() },
-                    fontSize = 11.sp, modifier = Modifier.weight(1f),
-                )
-                TextButton(enabled = canProbe && probe?.checking != true, onClick = { onProbe(c.id) }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp)) {
-                    Text(if (probe?.checking == true) "…" else if (english) "Test" else "آزمایش", fontSize = 11.sp)
-                }
-            }
         }
         if (ui.configs.isEmpty()) {
             item { ServersEmptyState(ui, english) }
@@ -268,6 +243,7 @@ fun ServerRow(
     flag: String, title: String, sub: String, selected: Boolean,
     connectedLabel: String? = null, pingText: String? = null,
     selectedLabel: String? = null, spaced: Boolean = false,
+    probeLabel: String? = null, canProbe: Boolean = true, probing: Boolean = false, onProbe: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -284,12 +260,12 @@ fun ServerRow(
     Row(
         Modifier.fillMaxWidth().clip(shape).background(surface).border(stroke, shape)
             .clickable(role = Role.Button) { vibrate(context); onClick() }
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(p.iconTile)
-                .border(1.dp, if (selected || connected) accent.copy(alpha = 0.75f) else p.cardBorder, RoundedCornerShape(14.dp)),
+            Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(p.iconTile)
+                .border(1.dp, if (selected || connected) accent.copy(alpha = 0.75f) else p.cardBorder, RoundedCornerShape(13.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = p.accent, modifier = Modifier.size(23.dp)) else Text(flag, fontSize = 22.sp)
@@ -322,15 +298,23 @@ fun ServerRow(
                 }
             }
         }
-        if (connected && pingText != null) {
-            Spacer(Modifier.width(7.dp))
-            Text(
-                pingText,
-                color = p.okText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
+        if (probeLabel != null) {
+            Spacer(Modifier.width(6.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(pingText ?: probeLabel, color = when {
+                    probing -> p.accent
+                    connected -> p.okText
+                    probeLabel.contains("response", true) || probeLabel.contains("پاسخ") -> Bad
+                    else -> muted()
+                }, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                if (pingText != null) Text(probeLabel, color = p.autoMuted, fontSize = 9.sp, maxLines = 1)
+                if (!connected) TextButton(
+                    enabled = canProbe && !probing,
+                    onClick = onProbe,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier.height(23.dp),
+                ) { Text(if (probing) "…" else if (spaced) "Test" else "تست", fontSize = 10.sp, lineHeight = 12.sp) }
+            }
         }
         Spacer(Modifier.width(10.dp))
         Icon(

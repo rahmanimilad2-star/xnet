@@ -3,11 +3,9 @@ package com.milad.vpn.ui
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -28,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -36,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.milad.vpn.R
-import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.vpn.Phase
 import com.milad.vpn.vpn.VpnStatus
 import kotlinx.coroutines.delay
@@ -65,7 +64,7 @@ private fun phaseLook(vpn: VpnStatus, english: Boolean): PhaseLook = if (vpn.pha
 }
 
 @Composable
-fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () -> Unit, onOpenAccount: () -> Unit = {}, onToggle: () -> Unit) {
+fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () -> Unit, onOpenAccount: () -> Unit = {}, onToggle: () -> Unit, active: Boolean = true) {
     val context = LocalContext.current
     val look = phaseLook(vpn, english)
     val accent by animateColorAsState(look.color, tween(420), label = "homeAccent")
@@ -79,7 +78,12 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
         Phase.CONNECTING, Phase.RECONNECTING -> vpn.detail?.takeIf { !english } ?: if (english) "Negotiating secure tunnel" else "در حال برقراری تونل امن"
         Phase.DISCONNECTED -> if (vpn.isError) (if (english) "Tap the orb to try again" else "برای تلاش دوباره گوی را لمس کنید") else if (english) "Tap the orb to connect" else "برای اتصال، گوی را لمس کنید"
     }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(
+        Modifier.fillMaxSize()
+            .graphicsLayer { alpha = if (active) 1f else 0f }
+            .then(if (active) Modifier else Modifier.clearAndSetSemantics {})
+            .background(MaterialTheme.colorScheme.background),
+    ) {
         HomeBackdrop(accent, if (vpn.phase == Phase.CONNECTED) .95f else .34f)
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
@@ -142,10 +146,10 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         Text(if (english) look.label.uppercase() else look.label, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(hint, color = muted(), fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    ConnectionOrb(vpn.phase, look, onToggle, 164.dp)
+                    ConnectionOrb(vpn.phase, look, onToggle, 164.dp, active)
                     if (vpn.phase == Phase.CONNECTED) {
                         var tick by remember { mutableIntStateOf(0) }
-                        LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
+                        LaunchedEffect(active) { if (active) while (true) { delay(1000); tick++ } }
                         key(tick) { Text(Format.duration(vpn.connectedSince), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
@@ -169,21 +173,32 @@ private fun HomeSectionLabel(text: String) { Text(text, Modifier.fillMaxWidth(),
 @Composable
 private fun ServerSelector(flag: String, title: String, sub: String, accent: Color, ping: String?, connected: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
-    Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { vibrate(context); onClick() }, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, accent.copy(alpha = .28f)), shadowElevation = 0.dp) {
+    Surface(Modifier.fillMaxWidth().heightIn(min = 90.dp).clip(RoundedCornerShape(20.dp)).clickable { vibrate(context); onClick() }, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, accent.copy(alpha = .28f)), shadowElevation = 0.dp) {
         Row(Modifier.padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = .11f)).border(1.dp, accent.copy(alpha = .36f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = accent, modifier = Modifier.size(23.dp)) else Text(flag, fontSize = 20.sp) }; Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(sub, color = muted(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) { ping?.let { Text(it, color = muted(), fontSize = 11.sp) }; if (connected) { Box(Modifier.size(6.dp).clip(CircleShape).background(Ok)); Text("LIVE", color = Ok, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) } } }; Icon(Icons.Filled.Tune, null, tint = accent, modifier = Modifier.size(19.dp)) }
     }
 }
 
 @Composable
-private fun ConnectionOrb(phase: Phase, look: PhaseLook, onClick: () -> Unit, buttonSize: Dp = 250.dp) {
+private fun ConnectionOrb(phase: Phase, look: PhaseLook, onClick: () -> Unit, buttonSize: Dp = 250.dp, active: Boolean = true) {
     val context = LocalContext.current
     val c1 by animateColorAsState(look.color, tween(420), label = "buttonAccent")
     val c2 by animateColorAsState(look.deep, tween(420), label = "buttonDeep")
     val busy = phase == Phase.CONNECTING || phase == Phase.RECONNECTING
     val connected = phase == Phase.CONNECTED
-    val transition = rememberInfiniteTransition(label = "connectionRings")
-    val phaseSweep by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "phaseSweep")
-    val ripple by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "ripple")
+    val phaseSweep = remember { Animatable(0f) }
+    val ripple = remember { Animatable(0f) }
+    LaunchedEffect(active, busy) {
+        if (active && busy) while (true) {
+            phaseSweep.animateTo(360f, tween(2400, easing = LinearEasing))
+            phaseSweep.snapTo(0f)
+        }
+    }
+    LaunchedEffect(active, busy) {
+        if (active && busy) while (true) {
+            ripple.animateTo(1f, tween(2600, easing = LinearEasing))
+            ripple.snapTo(0f)
+        }
+    }
     var pressed by remember { mutableStateOf(false) }
     val pressScale by animateFloatAsState(if (pressed) 0.94f else 1f, tween(120), label = "pressScale")
     LaunchedEffect(pressed) { if (pressed) { delay(140); pressed = false } }
@@ -197,8 +212,8 @@ private fun ConnectionOrb(phase: Phase, look: PhaseLook, onClick: () -> Unit, bu
             drawCircle(c1.copy(alpha = if (connected) 0.64f else 0.28f), outer * 1.06f, center, style = Stroke(2.5f))
             drawCircle(c1.copy(alpha = 0.18f), outer * 0.88f, center, style = Stroke(1f))
             if (busy) {
-                drawArc(c1.copy(alpha = 0.9f), phaseSweep, 85f, false, Offset(center.x - outer, center.y - outer), androidx.compose.ui.geometry.Size(outer * 2f, outer * 2f), style = Stroke(4f, cap = StrokeCap.Round))
-                drawCircle(c1.copy(alpha = (1f - ripple) * 0.35f), inner + (outer - inner) * ripple, center, style = Stroke(2f))
+                drawArc(c1.copy(alpha = 0.9f), phaseSweep.value, 85f, false, Offset(center.x - outer, center.y - outer), androidx.compose.ui.geometry.Size(outer * 2f, outer * 2f), style = Stroke(4f, cap = StrokeCap.Round))
+                drawCircle(c1.copy(alpha = (1f - ripple.value) * 0.35f), inner + (outer - inner) * ripple.value, center, style = Stroke(2f))
             }
         }
         Box(

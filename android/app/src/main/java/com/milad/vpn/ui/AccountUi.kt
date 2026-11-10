@@ -39,8 +39,6 @@ fun AccountScreen(
     onLanguageChange: (Boolean) -> Unit,
     onDarkModeChange: (Boolean) -> Unit,
     onLogout: () -> Unit,
-    snapshotFresh: Boolean = false,
-    snapshotFetchedAt: Long? = null,
     supportTelegram: String = "@Xnetservice2",
     password: String? = null,
 ) {
@@ -59,34 +57,11 @@ fun AccountScreen(
                     ),
                 ),
             ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 0.dp, end = 16.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         item {
             AccountScreenHeader(english)
-        }
-        item {
-            Surface(
-                Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                color = (if (snapshotFresh) Cyan else Warn).copy(alpha = .08f),
-                border = BorderStroke(1.dp, (if (snapshotFresh) Cyan else Warn).copy(alpha = .30f)),
-            ) {
-                Row(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (snapshotFresh) Icons.Filled.CloudDone else Icons.Filled.CloudOff, null, tint = if (snapshotFresh) Cyan else Warn, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            when {
-                                snapshotFetchedAt == null -> if (english) "No saved snapshot" else "Snapshot ذخیره‌شده‌ای وجود ندارد"
-                                snapshotFresh -> if (english) "Fresh backend data" else "اطلاعات به‌روز Backend"
-                                else -> if (english) "Showing last saved data" else "نمایش آخرین اطلاعات ذخیره‌شده"
-                            },
-                            color = if (snapshotFresh) Cyan else Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        )
-                        snapshotFetchedAt?.let { Text(Format.dateTime(it), color = muted(), fontSize = 10.sp) }
-                    }
-                }
-            }
         }
         if (acc != null) {
             item { SubscriptionPanel(acc, password, english) }

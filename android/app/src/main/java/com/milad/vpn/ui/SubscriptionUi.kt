@@ -28,11 +28,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.milad.vpn.R
 import com.milad.vpn.data.Account
 
 
@@ -403,6 +401,7 @@ fun SubscriptionStrip(
     fetchedAtMillis: Long? = null,
 ) {
     val context = LocalContext.current
+    val cardShape = RoundedCornerShape(20.dp)
 
     // This is the authenticated user's subscription_usage from /api/v1/configs.
     // RefreshAccountNow() refreshes this data online before calling refresh().
@@ -471,21 +470,20 @@ fun SubscriptionStrip(
     Surface(
         Modifier
             .fillMaxWidth()
-            .widthIn(max = 300.dp)
-            .wrapContentWidth(Alignment.CenterHorizontally)
-            .clip(CardShape)
+            .heightIn(min = 90.dp)
+            .clip(cardShape)
             .clickable {
                 vibrate(context)
                 onOpen()
             },
-        shape = CardShape,
+        shape = cardShape,
         color = MaterialTheme.colorScheme.surface,
         border = glassBorder(),
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 15.dp, vertical = 13.dp)
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -493,8 +491,8 @@ fun SubscriptionStrip(
             ) {
                 Box(
                     Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .background(
                             Brush.linearGradient(
                                 listOf(Brand, BrandDeep)
@@ -515,16 +513,7 @@ fun SubscriptionStrip(
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (english) "Subscription usage" else "مصرف اشتراک",
-                        color = muted(),
-                        maxLines = 1,
-                    )
-
-                    Text(
-                        volumeTitle,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        color = muted(), fontSize = 11.sp, maxLines = 1,
                     )
 
                     Text(
@@ -534,13 +523,23 @@ fun SubscriptionStrip(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+
+                    Text(
+                        daysText ?: volumeTitle,
+                        fontSize = 10.sp,
+                        color = if (daysText != null) daysColor else muted(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
                     Text(
                         (if (fetchedAtMillis == null) { if (english) "NOT CACHED" else "ذخیره‌نشده" } else if (isFresh) { if (english) "LIVE" else "به‌روز" } else { if (english) "STALE" else "قدیمی" }) +
                             (fetchedAtMillis?.let { " · ${Format.dateTime(it)}" } ?: ""),
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isFresh) Cyan else Warn,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -559,36 +558,17 @@ fun SubscriptionStrip(
             }
 
             if (hasLimitedVolume) {
-                Spacer(Modifier.height(10.dp))
-
+                Spacer(Modifier.height(4.dp))
                 Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(muted().copy(alpha = 0.18f))
+                    Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+                        .background(muted().copy(alpha = 0.18f)),
                 ) {
                     Box(
-                        Modifier
-                            .fillMaxWidth(usedFraction)
-                            .fillMaxHeight()
+                        Modifier.fillMaxWidth(usedFraction).fillMaxHeight()
                             .clip(RoundedCornerShape(3.dp))
-                            .background(
-                                if (usedFraction >= 0.9f) Bad else Brand
-                            ),
+                            .background(if (usedFraction >= 0.9f) Bad else Brand),
                     )
                 }
-            }
-
-            if (daysText != null) {
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    daysText,
-                    fontSize = 12.sp,
-                    color = daysColor,
-                    maxLines = 1,
-                )
             }
         }
     }
