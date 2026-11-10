@@ -306,7 +306,8 @@ jobs:
           release_id="$(printf '%s' "$release_payload" | gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" --input - --jq '.id')"
 
           gh release upload "$tag" "$APK_PATH" "$CHECKSUM_PATH" --repo "$GITHUB_REPOSITORY"
-          asset_response="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets" --jq '[.[][]]')"
+          asset_pages="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets")"
+          asset_response="$(jq '[.[][]]' <<< "$asset_pages")"
           actual_assets="$(jq -r '.[].name' <<< "$asset_response" | LC_ALL=C sort)"
           expected_assets="$(printf '%s\n' "$APK_NAME" "${APK_NAME}.sha256" | LC_ALL=C sort)"
           uploaded_count="$(jq '[.[] | select(.state == "uploaded")] | length' <<< "$asset_response")"
