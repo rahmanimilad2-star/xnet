@@ -1,0 +1,332 @@
+name: Android Debug APK
+
+on:
+  push:
+    branches: [ main, master ]
+    paths: [ "android/**", ".github/workflows/android-debug.yml" ]
+  pull_request:
+    paths: [ "android/**", ".github/workflows/android-debug.yml" ]
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "HTTPS backend URL (overrides the VPN_API_BASE_URL Actions variable)"
+        required: false
+        type: string
+
+jobs:
+  validate_debug:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    env:
+      VPN_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VPN_API_BASE_URL }}
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android SDK 34 + Build Tools 34.0.0
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - name: Gradle 8.14.3
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Resolve API base URL
+        run: |
+          if [[ ! "$VPN_API_BASE_URL" =~ ^https://[^[:space:]]+$ ]]; then
+            echo "ERROR: Set the api_base_url workflow input or the VPN_API_BASE_URL Actions variable to an HTTPS URL"
+            exit 1
+          fi
+
+      - name: Xray core (libv2ray.aar)
+        env:
+          XRAY_AAR_SHA256: cf71680b776b9ca583747ba652f816b047a655eab875d8951e6141636d88bbd6
+        run: |
+          mkdir -p app/libs
+          if [ ! -f app/libs/libv2ray.aar ]; then
+            curl --fail --location --retry 3 \
+              --output app/libs/libv2ray.aar \
+              https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.9.30/libv2ray.aar
+          fi
+          echo "$XRAY_AAR_SHA256  app/libs/libv2ray.aar" | sha256sum --check --status || {
+            echo "ERROR: libv2ray.aar SHA-256 verification failed"
+            exit 1
+          }
+
+      - name: Generate Gradle wrapper (if missing)
+        run: |
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            gradle wrapper --gradle-version 8.14.3
+          fi
+          chmod +x gradlew
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon assembleDebug -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+
+      - name: Verify debug API base URL
+        run: |
+          expected="$VPN_API_BASE_URL"
+          while [[ "$expected" == */ ]]; do expected="${expected%/}"; done
+          mapfile -t build_configs < <(find app/build/generated/source/buildConfig/debug -type f -name BuildConfig.java -print)
+          if (( ${#build_configs[@]} != 1 )); then
+            echo "ERROR: Expected exactly one Debug BuildConfig.java under the debug variant directory; found ${#build_configs[@]}"
+            exit 1
+          fi
+          f="${build_configs[0]}"
+          grep -qF "API_BASE_URL = \"$expected\"" "$f" || {
+            echo "ERROR: Debug API_BASE_URL does not match the selected workflow URL"
+            exit 1
+          }
+
+      - name: Name and checksum debug APK
+        run: |
+          version=$(awk -F'"' '/versionName =/ {print $2; exit}' app/build.gradle.kts)
+          if [[ -z "$version" ]]; then echo "ERROR: Could not read app versionName"; exit 1; fi
+          mkdir -p dist
+          apk="XNET-${version}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/$apk"
+          sha256sum "dist/$apk" > "dist/$apk.sha256"
+
+  publish_debug:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    concurrency:
+      group: xnet-debug-prerelease-${{ github.run_number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    env:
+      VPN_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VPN_API_BASE_URL }}
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android SDK 34 + Build Tools 34.0.0
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - name: Gradle 8.14.3
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Resolve API base URL
+        run: |
+          if [[ ! "$VPN_API_BASE_URL" =~ ^https://[^[:space:]]+$ ]]; then
+            echo "ERROR: Set the api_base_url workflow input or the VPN_API_BASE_URL Actions variable to an HTTPS URL"
+            exit 1
+          fi
+
+      - name: Xray core (libv2ray.aar)
+        env:
+          XRAY_AAR_SHA256: cf71680b776b9ca583747ba652f816b047a655eab875d8951e6141636d88bbd6
+        run: |
+          mkdir -p app/libs
+          if [ ! -f app/libs/libv2ray.aar ]; then
+            curl --fail --location --retry 3 \
+              --output app/libs/libv2ray.aar \
+              https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.9.30/libv2ray.aar
+          fi
+          echo "$XRAY_AAR_SHA256  app/libs/libv2ray.aar" | sha256sum --check --status || {
+            echo "ERROR: libv2ray.aar SHA-256 verification failed"
+            exit 1
+          }
+
+      - name: Generate Gradle wrapper (if missing)
+        run: |
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            gradle wrapper --gradle-version 8.14.3
+          fi
+          chmod +x gradlew
+
+      - name: Read app version
+        id: app_version
+        run: |
+          mapfile -t version_codes < <(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)[[:space:]]*$/\1/p' app/build.gradle.kts)
+          mapfile -t version_names < <(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"[[:space:]]*$/\1/p' app/build.gradle.kts)
+          if (( ${#version_codes[@]} != 1 || ${#version_names[@]} != 1 )); then
+            echo "ERROR: Expected exactly one versionCode and versionName in app/build.gradle.kts"
+            exit 1
+          fi
+          if [[ ! "${version_codes[0]}" =~ ^[1-9][0-9]*$ || ! "${version_names[0]}" =~ ^[0-9]+(\.[0-9]+){1,3}([+-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "ERROR: app version values are not valid for a Debug release tag"
+            exit 1
+          fi
+          echo "version_code=${version_codes[0]}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${version_names[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon assembleDebug -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+
+      - name: Verify debug API base URL
+        run: |
+          expected="$VPN_API_BASE_URL"
+          while [[ "$expected" == */ ]]; do expected="${expected%/}"; done
+          mapfile -t build_configs < <(find app/build/generated/source/buildConfig/debug -type f -name BuildConfig.java -print)
+          if (( ${#build_configs[@]} != 1 )); then
+            echo "ERROR: Expected exactly one Debug BuildConfig.java under the debug variant directory; found ${#build_configs[@]}"
+            exit 1
+          fi
+          f="${build_configs[0]}"
+          grep -qF "API_BASE_URL = \"$expected\"" "$f" || {
+            echo "ERROR: Debug API_BASE_URL does not match the selected workflow URL"
+            exit 1
+          }
+
+      - name: Package APK and checksum
+        id: package_apk
+        env:
+          VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
+        run: |
+          mkdir -p dist
+          apk="XNET-${VERSION_NAME}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/$apk"
+          test -s "dist/$apk"
+          sha256sum "dist/$apk" > "dist/$apk.sha256"
+          sha256sum --check "dist/$apk.sha256"
+          echo "apk_path=dist/$apk" >> "$GITHUB_OUTPUT"
+          echo "checksum_path=dist/$apk.sha256" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$apk" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Debug prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ steps.app_version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
+          APK_PATH: ${{ steps.package_apk.outputs.apk_path }}
+          CHECKSUM_PATH: ${{ steps.package_apk.outputs.checksum_path }}
+          APK_NAME: ${{ steps.package_apk.outputs.apk_name }}
+        run: |
+          tag="debug-v${VERSION_NAME}-run${GITHUB_RUN_NUMBER}"
+          tag_marker="XNET_DEBUG_TAG_RUN:${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}:${GITHUB_SHA}"
+          release_marker="<!-- XNET_DEBUG_RELEASE_RUN:${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}:${GITHUB_SHA} -->"
+          publication_complete=false
+
+          cleanup_failed_publication() {
+            status=$?
+            if [[ "$status" -eq 0 || "$publication_complete" == true ]]; then
+              exit "$status"
+            fi
+
+            echo "Publication failed; checking for this run's incomplete draft and tag."
+            can_delete_tag=true
+            release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" 2>/dev/null || true)"
+            if [[ -n "$release_json" ]]; then
+              release_id="$(jq -r '.id // empty' <<< "$release_json")"
+              release_owned="$(jq -r --arg marker "$release_marker" --arg tag "$tag" --arg sha "$GITHUB_SHA" \
+                'select(.draft == true and .tag_name == $tag and .target_commitish == $sha and (.body // "" | contains($marker))) | .id // empty' \
+                <<< "$release_json")"
+              if [[ -n "$release_id" && "$release_id" == "$release_owned" ]]; then
+                if ! gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/${release_id}" >/dev/null 2>&1; then
+                  echo "WARNING: Could not remove this run's incomplete draft Release."
+                  can_delete_tag=false
+                fi
+              else
+                echo "WARNING: Release ownership could not be confirmed; leaving it and its tag untouched."
+                can_delete_tag=false
+              fi
+            fi
+
+            if [[ "$can_delete_tag" == true ]]; then
+              ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" 2>/dev/null || true)"
+              if [[ -n "$ref_json" ]]; then
+                ref_type="$(jq -r '.object.type // empty' <<< "$ref_json")"
+                ref_sha="$(jq -r '.object.sha // empty' <<< "$ref_json")"
+                if [[ "$ref_type" == "tag" && -n "$ref_sha" ]]; then
+                  tag_object="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${ref_sha}" 2>/dev/null || true)"
+                  if [[ -n "$tag_object" ]] && jq -e --arg marker "$tag_marker" --arg tag "$tag" --arg sha "$GITHUB_SHA" \
+                    'select(.tag == $tag and .message == $marker and .object.type == "commit" and .object.sha == $sha)' \
+                    <<< "$tag_object" >/dev/null; then
+                    if ! gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" >/dev/null 2>&1; then
+                      echo "WARNING: Could not remove this run's incomplete tag."
+                    fi
+                  else
+                    echo "WARNING: Tag ownership could not be confirmed; leaving it untouched."
+                  fi
+                else
+                  echo "WARNING: Tag is not the annotated tag created by this workflow; leaving it untouched."
+                fi
+              fi
+            fi
+            exit "$status"
+          }
+          trap cleanup_failed_publication EXIT
+
+          matching_refs="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${tag}" --jq '.[].ref')"
+          if printf '%s\n' "$matching_refs" | grep -Fxq "refs/tags/$tag"; then
+            echo "ERROR: Tag already exists; refusing to replace or move it: $tag"
+            exit 1
+          fi
+
+          title="XNET Debug ${VERSION_NAME} (${VERSION_CODE}) · Run ${GITHUB_RUN_NUMBER}"
+          tagger_date="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          tag_payload="$(jq -n --arg tag "$tag" --arg message "$tag_marker" --arg sha "$GITHUB_SHA" --arg date "$tagger_date" \
+            '{tag: $tag, message: $message, object: $sha, type: "commit", tagger: {name: "GitHub Actions", email: "github-actions[bot]@users.noreply.github.com", date: $date}}')"
+          tag_object_sha="$(printf '%s' "$tag_payload" | gh api --method POST "repos/${GITHUB_REPOSITORY}/git/tags" --input - --jq '.sha')"
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f "ref=refs/tags/${tag}" -f "sha=${tag_object_sha}" >/dev/null
+
+          printf -v notes 'Debug APK for XNET %s (versionCode %s).\nCommit: %s\nThis is a prerelease test build and is not the production-signed release.\n%s' \
+            "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SHA" "$release_marker"
+          release_payload="$(jq -n --arg tag "$tag" --arg target "$GITHUB_SHA" --arg title "$title" --arg body "$notes" \
+            '{tag_name: $tag, target_commitish: $target, name: $title, body: $body, draft: true, prerelease: true}')"
+          release_id="$(printf '%s' "$release_payload" | gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" --input - --jq '.id')"
+
+          gh release upload "$tag" "$APK_PATH" "$CHECKSUM_PATH" --repo "$GITHUB_REPOSITORY"
+          asset_response="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets" --jq '[.[][]]')"
+          actual_assets="$(jq -r '.[].name' <<< "$asset_response" | LC_ALL=C sort)"
+          expected_assets="$(printf '%s\n' "$APK_NAME" "${APK_NAME}.sha256" | LC_ALL=C sort)"
+          uploaded_count="$(jq '[.[] | select(.state == "uploaded")] | length' <<< "$asset_response")"
+          if [[ "$actual_assets" != "$expected_assets" || "$uploaded_count" != "2" ]]; then
+            echo "ERROR: Draft Debug release does not contain exactly the APK and its SHA256 file"
+            exit 1
+          fi
+
+          release_before_publish="$(gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}")"
+          jq -e --arg marker "$release_marker" --arg tag "$tag" --arg sha "$GITHUB_SHA" \
+            'select(.draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $sha and (.body // "" | contains($marker)))' \
+            <<< "$release_before_publish" >/dev/null
+
+          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}")"
+          ref_sha="$(jq -r '.object.sha' <<< "$ref_json")"
+          tag_object="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${ref_sha}")"
+          jq -e --arg marker "$tag_marker" --arg tag "$tag" --arg sha "$GITHUB_SHA" \
+            'select(.tag == $tag and .message == $marker and .object.type == "commit" and .object.sha == $sha)' \
+            <<< "$tag_object" >/dev/null
+
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+            -F draft=false -F prerelease=true >/dev/null
+          publication_complete=true
