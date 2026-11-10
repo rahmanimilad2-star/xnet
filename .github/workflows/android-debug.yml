@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       api_base_url:
-        description: "HTTPS backend URL (overrides the VPN_API_BASE_URL Actions variable)"
+        description: "HTTPS backend URL (overrides the VPN_API_BASE_URL Actions variable and default)"
         required: false
         type: string
 
@@ -20,7 +20,7 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     env:
-      VPN_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VPN_API_BASE_URL }}
+      VPN_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VPN_API_BASE_URL || 'https://core.xnetify.ir' }}
     defaults:
       run:
         working-directory: android
@@ -114,7 +114,7 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     env:
-      VPN_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VPN_API_BASE_URL }}
+      VPN_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VPN_API_BASE_URL || 'https://core.xnetify.ir' }}
     defaults:
       run:
         working-directory: android
