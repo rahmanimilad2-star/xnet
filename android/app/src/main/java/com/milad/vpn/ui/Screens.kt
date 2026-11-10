@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -172,7 +174,7 @@ fun LoginScreen(loading: Boolean, error: String?, english: Boolean, onLogin: (St
                     OutlinedTextField(
                         value = pass, onValueChange = { pass = it },
                         label = { Text(if (english) "Password" else "رمز عبور") },
-                        leadingIcon = { Icon(Icons.Filled.LockOutline, null, tint = if (error != null) Bad else MaterialTheme.colorScheme.primary) },
+                        leadingIcon = { Icon(Icons.Filled.Lock, null, tint = if (error != null) Bad else MaterialTheme.colorScheme.primary) },
                         singleLine = true, enabled = !loading, shape = RoundedCornerShape(15.dp), colors = xnetFieldColors(isError = error != null),
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
