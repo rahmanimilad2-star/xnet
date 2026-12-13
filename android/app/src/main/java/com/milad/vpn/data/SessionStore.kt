@@ -127,6 +127,20 @@ class SessionStore(context: Context) {
         ).apply()
     }
 
+    fun saveManualConfig(config: VpnConfig) {
+        val list = loadManualConfigs().filterNot { it.id == config.id || it.outbound == config.outbound }.toMutableList()
+        list.add(config)
+        val arr = JSONArray().apply { list.forEach { put(it.toJson()) } }
+        prefs.edit().putString("manual_configs", arr.toString()).apply()
+    }
+
+    fun loadManualConfigs(): List<VpnConfig> = prefs.getString("manual_configs", null)?.let { raw ->
+        runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) }
+        }.getOrDefault(emptyList())
+    } ?: emptyList()
+
     fun loadConfigs(): ConfigBundle? = prefs.getString("configs", null)?.let {
         runCatching {
             val j = JSONObject(it)
@@ -140,7 +154,9 @@ class SessionStore(context: Context) {
                     (0 until usage.length()).map { i -> SubscriptionItemUsage.from(usage.getJSONObject(i)) },
                 supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
             )
-        }.getOrNull()
+        }.getOrNull()?.let { bundle ->
+            bundle.copy(configs = (bundle.configs + loadManualConfigs()).distinctBy { it.id })
+        }
     }
 
     /** Token of a sign-out that couldn't reach the server yet (offline); retried later. */
