@@ -1694,10 +1694,9 @@ fun ServerRow(
                     .padding(horizontal = 15.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                {
-                    // Server identity is already represented by the flag in its name.
-                    // Do not add the crossed-out globe tile from the reference image.
-                    Column(
+                // Server identity is already represented by the flag in its name.
+                // Do not add the crossed-out globe tile from the reference image.
+                Column(
                             Modifier.weight(1f).padding(horizontal = 4.dp),
                             horizontalAlignment = Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1743,12 +1742,19 @@ fun ServerRow(
                                 ),
                             )
                         }
-                        if (connected && connectedLabel != null) {
-                            Text(connectedLabel, color = p.okText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    Column(
+                if (connected && connectedLabel != null) {
+                    Text(
+                        connectedLabel,
+                        color = p.okText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
+                        ),
+                    )
+                }
+            }
+            Column(
                         Modifier.width(76.dp),
                         horizontalAlignment = Alignment.Start,
                         verticalArrangement = Arrangement.Center,
