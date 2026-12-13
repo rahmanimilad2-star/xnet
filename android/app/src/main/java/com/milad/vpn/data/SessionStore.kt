@@ -13,6 +13,13 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import com.milad.vpn.data.Account
 
+/** A locally imported subscription URL and the config IDs currently owned by it. */
+data class ManualSubscription(
+    val url: String,
+    val configIds: List<Long>,
+    val updatedAt: Long,
+)
+
 /**
  * Encrypted on-device storage (AES-256, key in Android Keystore).
  * Stores the session token and (for the in-app Subscription Details view) the user's own login
@@ -143,13 +150,71 @@ class SessionStore(context: Context) {
         prefs.edit().putString("manual_configs", arr.toString()).apply()
     }
 
+    fun loadManualSubscriptions(): List<ManualSubscription> =
+        prefs.getString("manual_subscriptions", null)?.let { raw ->
+            runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).map { i ->
+                    val item = arr.getJSONObject(i)
+                    val ids = item.optJSONArray("config_ids") ?: JSONArray()
+                    ManualSubscription(
+                        url = item.getString("url"),
+                        configIds = (0 until ids.length()).map { ids.getLong(it) },
+                        updatedAt = item.optLong("updated_at"),
+                    )
+                }
+            }.getOrDefault(emptyList())
+        } ?: emptyList()
+
+    /**
+     * Atomically replace only the configs belonging to this subscription.
+     * Other subscriptions and manually imported configs are retained; an empty/invalid
+     * parse must be rejected by the caller before this method is invoked.
+     */
+    fun replaceManualSubscription(url: String, configs: List<VpnConfig>): List<VpnConfig> {
+        require(url.isNotBlank() && configs.isNotEmpty()) { "اشتراک یا فهرست کانفیگ‌ها خالی است." }
+        val subscriptions = loadManualSubscriptions()
+        val previous = subscriptions.firstOrNull { it.url == url }
+        val otherOwnedIds = subscriptions.filterNot { it.url == url }.flatMap { it.configIds }.toSet()
+        val current = loadManualConfigs()
+        val retained = current.filterNot { it.id in previous?.configIds.orEmpty() && it.id !in otherOwnedIds }.toMutableList()
+        val stored = configs.map { incoming ->
+            retained.firstOrNull { it.outbound == incoming.outbound }
+                ?: incoming.also { retained.add(it) }
+        }.distinctBy { it.outbound }
+        val record = ManualSubscription(url, stored.map { it.id }, System.currentTimeMillis() / 1000L)
+        val updatedSubscriptions = (subscriptions.filterNot { it.url == url } + record)
+        val configArray = JSONArray().apply { retained.forEach { put(it.toJson()) } }
+        val subscriptionArray = JSONArray().apply {
+            updatedSubscriptions.forEach { item ->
+                put(JSONObject().put("url", item.url)
+                    .put("config_ids", JSONArray(item.configIds))
+                    .put("updated_at", item.updatedAt))
+            }
+        }
+        prefs.edit()
+            .putString("manual_configs", configArray.toString())
+            .putString("manual_subscriptions", subscriptionArray.toString())
+            .apply()
+        return stored
+    }
+
     /** Remove one locally imported config without touching provider-managed configs. */
     fun deleteManualConfig(id: Long): Boolean {
         val current = loadManualConfigs()
         if (current.none { it.id == id }) return false
         val remaining = current.filterNot { it.id == id }
         val arr = JSONArray().apply { remaining.forEach { put(it.toJson()) } }
-        prefs.edit().putString("manual_configs", arr.toString()).apply()
+        val subscriptions = loadManualSubscriptions().map { it.copy(configIds = it.configIds.filterNot { configId -> configId == id }) }
+        val subscriptionArray = JSONArray().apply {
+            subscriptions.forEach { item ->
+                put(JSONObject().put("url", item.url)
+                    .put("config_ids", JSONArray(item.configIds))
+                    .put("updated_at", item.updatedAt))
+            }
+        }
+        prefs.edit().putString("manual_configs", arr.toString())
+            .putString("manual_subscriptions", subscriptionArray.toString()).apply()
         return true
     }
 
