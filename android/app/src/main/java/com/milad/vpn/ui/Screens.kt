@@ -1580,9 +1580,10 @@ fun ServerRow(
     val context = LocalContext.current
     val p = serverPalette()
     val connected = connectedLabel != null
-    val revealWidth = 104.dp
+    // Physical-right delete action: drag the row left to reveal it.
+    val revealWidth = 64.dp
     val revealPx = with(androidx.compose.ui.platform.LocalDensity.current) { revealWidth.toPx() }
-    val swipeOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    var swipeOffset by remember { mutableFloatStateOf(0f) }
     val swipeScope = rememberCoroutineScope()
     var confirmDelete by remember { mutableStateOf(false) }
     val accent = if (connected) p.okText else p.accent
@@ -1605,24 +1606,24 @@ fun ServerRow(
             .background(cardSurface)
             .border(1.dp, cardBorder.copy(alpha = .9f), cardShape)
     ) {
-        // Delete is always revealed from the physical right edge, like V2Box.
+        // Solid delete action stays pinned to the physical right edge while the row slides left.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             if (deletable) {
-                Row(
-                    Modifier.fillMaxSize()
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF8F1725), Color(0xFFE54858)))),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    Modifier.fillMaxSize().background(Color(0xFFF04444)),
+                    contentAlignment = Alignment.CenterEnd,
                 ) {
-                    Column(
+                    Box(
                         Modifier.width(revealWidth).fillMaxHeight()
                             .clickable { confirmDelete = true },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Delete, null, tint = Color.White, modifier = Modifier.size(25.dp))
-                        Spacer(Modifier.height(4.dp))
-                        Text(if (english) "Delete" else "حذف", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = if (english) "Delete" else "حذف",
+                            tint = Color.White,
+                            modifier = Modifier.size(25.dp),
+                        )
                     }
                 }
             }
@@ -1630,34 +1631,36 @@ fun ServerRow(
             CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
             Row(
                 Modifier.fillMaxWidth()
-                    .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
-                    .pointerInput(deletable, revealPx) {
+                    .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+                    .then(
                         if (deletable) {
-                            detectHorizontalDragGestures(
-                                onHorizontalDrag = { change, amount ->
-                                    if (amount < 0f || swipeOffset.value < 0f) {
-                                        change.consume()
-                                        swipeScope.launch {
-                                            swipeOffset.snapTo((swipeOffset.value + amount).coerceIn(-revealPx, 0f))
-                                        }
-                                    }
+                            Modifier.draggable(
+                                orientation = androidx.compose.foundation.gestures.Orientation.Horizontal,
+                                state = androidx.compose.foundation.gestures.rememberDraggableState { delta ->
+                                    swipeOffset = (swipeOffset + delta).coerceIn(-revealPx, 0f)
                                 },
-                                onDragEnd = {
+                                onDragStopped = { velocity ->
+                                    val reveal = swipeOffset <= -revealPx * 0.32f || velocity < -900f
+                                    val target = if (reveal) -revealPx else 0f
                                     swipeScope.launch {
-                                        val reveal = swipeOffset.value <= -revealPx * 0.32f
-                                        swipeOffset.animateTo(if (reveal) -revealPx else 0f, tween(180))
+                                        androidx.compose.animation.core.Animatable(swipeOffset).animateTo(
+                                            targetValue = target,
+                                            animationSpec = tween(220),
+                                        ) { swipeOffset = value }
                                     }
-                                },
-                                onDragCancel = {
-                                    swipeScope.launch { swipeOffset.animateTo(0f, tween(160)) }
                                 },
                             )
-                        }
-                    }
+                        } else Modifier
+                    )
                     .background(cardSurface)
                     .clickable(role = Role.Button) {
-                        if (swipeOffset.value < -revealPx * 0.25f) {
-                            swipeScope.launch { swipeOffset.animateTo(0f, tween(180)) }
+                        if (swipeOffset < -revealPx * 0.25f) {
+                            swipeScope.launch {
+                                androidx.compose.animation.core.Animatable(swipeOffset).animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(200),
+                                ) { swipeOffset = value }
+                            }
                         } else {
                             vibrate(context)
                             onClick()
