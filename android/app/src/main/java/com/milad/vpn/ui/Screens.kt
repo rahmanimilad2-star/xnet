@@ -1343,7 +1343,7 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, onCli
     )
     Row(
         Modifier.fillMaxWidth().clip(shape).background(p.cardSurface).border(1.dp, p.cardBorder, shape)
-            .clickable(role = Role.Button, onClick = onClick).padding(14.dp),
+            .clickable(enabled = !loading, role = Role.Button, onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
