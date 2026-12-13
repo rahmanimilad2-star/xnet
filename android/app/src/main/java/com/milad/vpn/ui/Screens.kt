@@ -1493,13 +1493,24 @@ fun ServerRow(
     val swipeScope = rememberCoroutineScope()
     var confirmDelete by remember { mutableStateOf(false) }
     val accent = if (connected) p.okText else p.accent
+    // Keep the familiar server-card surface; use green only as a restrained live/connected state.
+    val cardSurface = when {
+        connected -> p.okChip.copy(alpha = if (isDarkTheme()) 0.42f else 0.62f)
+        selected -> p.selectedSurface
+        else -> p.cardSurface
+    }
+    val cardBorder = when {
+        connected -> p.okBorder
+        selected -> p.selectedBorder
+        else -> p.cardBorder
+    }
 
     val cardShape = RoundedCornerShape(18.dp)
     Box(
         Modifier.fillMaxWidth().heightIn(min = 88.dp)
             .clip(cardShape)
-            .background(p.cardSurface)
-            .border(1.dp, p.cardBorder.copy(alpha = .85f), cardShape)
+            .background(cardSurface)
+            .border(1.dp, cardBorder.copy(alpha = .9f), cardShape)
     ) {
         // Delete is always revealed from the physical right edge, like V2Box.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -1549,7 +1560,7 @@ fun ServerRow(
                             )
                         }
                     }
-                    .background(p.cardSurface)
+                    .background(cardSurface)
                     .clickable(role = Role.Button) {
                         if (swipeOffset.value < -revealPx * 0.25f) {
                             swipeScope.launch { swipeOffset.animateTo(0f, tween(180)) }
@@ -1561,18 +1572,13 @@ fun ServerRow(
                     .padding(horizontal = 15.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Box(
-                        Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-                            .background(p.iconTile),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = p.accent, modifier = Modifier.size(25.dp))
-                        else Text(flag, fontSize = 25.sp)
-                    }
-                    Spacer(Modifier.width(13.dp))
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl
+                ) {
+                    // Server identity is already represented by the flag in its name.
+                    // Do not add the crossed-out globe tile from the reference image.
                     Column(
-                        Modifier.weight(1f).padding(horizontal = 12.dp),
+                        Modifier.weight(1f).padding(horizontal = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
