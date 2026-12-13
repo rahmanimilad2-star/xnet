@@ -632,25 +632,37 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, accent:
                 }
             }
             Spacer(Modifier.width(13.dp))
-            Column(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    title,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    sub,
-                    color = muted(),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        title,
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Left,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                        ),
+                    )
+                    Text(
+                        sub,
+                        modifier = Modifier.fillMaxWidth(),
+                        color = muted(),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Left,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                        ),
+                    )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -669,6 +681,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, accent:
                                 textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
                             ),
                         )
+                    }
                     }
                 }
             }
@@ -1658,28 +1671,29 @@ fun ServerRow(
                 ) {
                     // Server identity is already represented by the flag in its name.
                     // Do not add the crossed-out globe tile from the reference image.
-                    Column(
-                        Modifier.weight(1f).padding(horizontal = 4.dp),
-                        horizontalAlignment = Alignment.Start,
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Column(
+                            Modifier.weight(1f).padding(horizontal = 4.dp),
+                            horizontalAlignment = Alignment.Start,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Text(
-                                title,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = if (english) TextAlign.Left else TextAlign.Start,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
-                                ),
-                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    title,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Left,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                                    ),
+                                )
                             if (selected || connected) {
                                 Spacer(Modifier.width(5.dp))
                                 Icon(
@@ -1696,7 +1710,7 @@ fun ServerRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 color = muted(),
                                 fontSize = 12.sp,
-                                textAlign = if (english) TextAlign.Left else TextAlign.Start,
+                                textAlign = TextAlign.Left,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall.copy(
@@ -1706,6 +1720,7 @@ fun ServerRow(
                         }
                         if (connected && connectedLabel != null) {
                             Text(connectedLabel, color = p.okText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                     Column(
