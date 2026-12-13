@@ -17,7 +17,7 @@ object Repository {
         _account.value = session.loadAccount()
     }
 
-    val isLoggedIn get() = session.token != null || session.offlineMode
+    val isLoggedIn get() = session.token != null || session.offlineMode || session.guestMode
 
     /** Latest account from ANY successful /api/v1/configs refresh (UI or VPN service). */
     private val _account = MutableStateFlow<Account?>(null)
