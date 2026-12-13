@@ -469,7 +469,7 @@ class AppVpnService : VpnService() {
                 } else if (!health.failure()) {
                     nextHealthAt = System.currentTimeMillis() + HEALTH_RETRY_MS // temporary request failure
                 } else {
-                    val reachable = Repository.api.reachable()
+                    val reachable = if (Repository.session.offlineMode || Repository.session.guestMode) false else Repository.api.reachable()
                     if (!isCurrent(generation)) return null
                     when (ServerSelector.classifyTunnelFailure(net.validated, reachable)) {
                         ServerSelector.TunnelVerdict.TUNNEL_DOWN ->
