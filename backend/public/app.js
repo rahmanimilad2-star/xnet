@@ -230,7 +230,7 @@
     cache.groups = g.groups; cache.configs = c.configs; cache.servers = []; cache.subs = sub.subscriptions;
   }
   const groupOptions = (sel) => `<option value="">— بدون گروه —</option>${cache.groups.map((g) => `<option value="${g.id}" ${g.id === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}`;
-  const configChecklist = (selected = []) => `<div class="checklist">${cache.configs.filter((c) => c.scope === 'users').map((c) => `
+  const configChecklist = (selected = []) => `<div class="checklist">${cache.configs.filter((c) => c.scope === 'users' && c.source === 'manual' && !c.subscription_id).map((c) => `
       <label><input type="checkbox" name="config_ids" value="${c.id}" ${selected.includes(c.id) ? 'checked' : ''}> ${esc(c.name)} <span class="muted">${esc(c.country)} · ${esc(c.protocol)}${c.enabled ? '' : ' · غیرفعال'}</span></label>`).join('') || '<span class="muted">کانفیگی با دامنه «کاربران خاص» وجود ندارد</span>'}</div>`;
   const groupName = (id) => cache.groups.find((g) => g.id === id)?.name;
 

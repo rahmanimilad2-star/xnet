@@ -350,6 +350,12 @@ function parseUserBody(b, partial) {
 }
 function userAssignConfigs(userId, configIds) {
   const db = getDb();
+  if (configIds.length) {
+    const rows = db.prepare(`SELECT id,source,subscription_id FROM configs WHERE id IN (${configIds.map(() => '?').join(',')})`).all(...configIds);
+    if (rows.some((row) => row.source !== 'manual' || row.subscription_id != null)) {
+      throw new HttpError(400, 'DERIVED_CONFIG_READ_ONLY', 'کانفیگ‌های مشتق‌شده از Subscription مستقیماً قابل تخصیص نیستند؛ دامنه تخصیص را از خود Subscription مدیریت کنید.');
+    }
+  }
   db.prepare('DELETE FROM config_users WHERE user_id=?').run(userId);
   const ins = db.prepare('INSERT INTO config_users(config_id,user_id) VALUES (?,?)');
   for (const c of configIds) ins.run(c, userId);
@@ -581,6 +587,7 @@ r.post('/api/admin/configs/bulk', requireAdmin, (ctx) => {
 
 r.put('/api/admin/configs/:id', requireAdmin, (ctx) => {
   const c = getConfigOr404(+ctx.params.id);
+  if (c.source === 'subscription' || c.subscription_id != null) throw new HttpError(409, 'DERIVED_CONFIG_READ_ONLY', 'این کانفیگ از Subscription ساخته شده است؛ فقط خود Subscription قابل ویرایش است.');
   const b = parseConfigBody(ctx.body, true);
   const set = []; const vals = [];
   const put = (col, val) => { set.push(`${col}=?`); vals.push(val); };
@@ -602,6 +609,7 @@ r.put('/api/admin/configs/:id', requireAdmin, (ctx) => {
 
 r.delete('/api/admin/configs/:id', requireAdmin, (ctx) => {
   const c = getConfigOr404(+ctx.params.id);
+  if (c.source === 'subscription' || c.subscription_id != null) throw new HttpError(409, 'DERIVED_CONFIG_READ_ONLY', 'این کانفیگ از Subscription ساخته شده است؛ برای حذف آن خود Subscription را مدیریت کنید.');
   getDb().prepare('DELETE FROM configs WHERE id=?').run(c.id);
   audit(`admin:${ctx.admin.username}`, 'config.delete', `config:${c.id}`, { name: c.name }, ctx.ip);
   return { ok: true };

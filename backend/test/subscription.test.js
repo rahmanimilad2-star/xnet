@@ -63,6 +63,19 @@ test('app gets those configs from OUR API; the subscription URL is never exposed
   assert.ok(!raw.includes('trojan://') && !raw.includes('vless://'), 'only ready outbounds, no admin data');
 });
 
+test('subscription-derived configs cannot be edited, deleted or individually assigned', async () => {
+  const derived = getDb().prepare('SELECT id FROM configs WHERE subscription_id=? ORDER BY id LIMIT 1').get(subId);
+  assert.ok(derived);
+  let r = await call('PUT', `/api/admin/configs/${derived.id}`, { body: { name: 'manual override' } });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.error.code, 'DERIVED_CONFIG_READ_ONLY');
+  r = await call('DELETE', `/api/admin/configs/${derived.id}`);
+  assert.equal(r.status, 409);
+  r = await call('PUT', '/api/admin/users/1', { body: { config_ids: [derived.id] } });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error.code, 'DERIVED_CONFIG_READ_ONLY');
+});
+
 test('refresh keeps unchanged config ids (no forced reconnect), adds new, removes deleted', async () => {
   const before = (await call('GET', '/api/v1/configs', { auth: token })).body.configs;
   const nlId = before.find((c) => c.name === 'NL-sub').id;

@@ -96,5 +96,6 @@ test('deleting a user removes only XNET-owned records', async () => {
   const response = await call('DELETE', `/api/admin/users/${userId}`);
   assert.equal(response.status, 200);
   assert.equal(getDb().prepare('SELECT COUNT(*) n FROM users WHERE id=?').get(userId).n, 0);
-  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM configs').get().n, 0);
+  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM configs').get().n, 1, 'manual config remains available for reassignment');
+  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM config_users WHERE user_id=?').get(userId).n, 0);
 });
