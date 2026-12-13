@@ -184,7 +184,7 @@ fun LoginScreen(
             if (canReturnToGuest) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                     TextButton(onClick = onReturnToGuest) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        Icon(Icons.Filled.ArrowBack, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text(if (english) "Back to guest mode" else "بازگشت به حالت مهمان")
                     }
