@@ -111,7 +111,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun fetchSubscription(address: String): String = withContext(Dispatchers.IO) {
         val url = URL(address)
-        require(url.protocol.equals("https", true) || url.protocol.equals("http", true)) { "فقط لینک اشتراک HTTP یا HTTPS قابل دریافت است." }
+        require(url.protocol.equals("https", true)) { "برای حفظ امنیت، لینک اشتراک باید HTTPS باشد." }
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 12_000
             readTimeout = 18_000
