@@ -30,6 +30,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.consume
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,6 +45,11 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -117,7 +125,16 @@ fun AppRoot(
     val ui by vm.ui.collectAsStateWithLifecycle()
     AppTheme(darkTheme = darkMode) {
         if (!ui.loggedIn) {
-            LoginScreen(loading = ui.loading, error = if (english && ui.loginErrorCode == "ALREADY_ACTIVE") "This account is already active on another device." else ui.loginError, english = english, offlineAvailable = vm.canContinueOffline, onLogin = vm::login, onImportConfig = vm::importConfig)
+            LoginScreen(
+                loading = ui.loading,
+                error = if (english && ui.loginErrorCode == "ALREADY_ACTIVE") "This account is already active on another device." else ui.loginError,
+                english = english,
+                offlineAvailable = vm.canContinueOffline,
+                onLogin = vm::login,
+                onImportConfig = vm::importConfig,
+                canReturnToGuest = vm.canReturnToGuest,
+                onReturnToGuest = vm::returnToGuest,
+            )
         } else {
             MainScaffold(vm, ui, onStartVpn, english, darkMode, onLanguageChange, onDarkModeChange)
         }
@@ -126,7 +143,18 @@ fun AppRoot(
 
 // ------------------------------------------------------------------------------------ login
 @Composable
-fun LoginScreen(loading: Boolean, error: String?, english: Boolean, offlineAvailable: Boolean = false, onLogin: (String, String) -> Unit, onContinueOffline: () -> Unit = {}, onImportConfig: suspend (String) -> String? = { "Import is unavailable" }) {
+fun LoginScreen(
+    loading: Boolean,
+    error: String?,
+    english: Boolean,
+    offlineAvailable: Boolean = false,
+    onLogin: (String, String) -> Unit,
+    onContinueOffline: () -> Unit = {},
+    onImportConfig: suspend (String) -> String? = { "Import is unavailable" },
+    canReturnToGuest: Boolean = false,
+    onReturnToGuest: () -> Unit = {},
+) {
+    BackHandler(enabled = canReturnToGuest) { onReturnToGuest() }
     var user by rememberSaveable { mutableStateOf(com.milad.vpn.data.Repository.session.username.orEmpty()) }
     var pass by remember { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
@@ -154,6 +182,15 @@ fun LoginScreen(loading: Boolean, error: String?, english: Boolean, offlineAvail
                 .padding(horizontal = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (canReturnToGuest) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                    TextButton(onClick = onReturnToGuest) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (english) "Back to guest mode" else "بازگشت به حالت مهمان")
+                    }
+                }
+            }
             Spacer(Modifier.height(42.dp))
             Box(
                 Modifier
@@ -348,7 +385,14 @@ fun MainScaffold(
             if (tab != 0) HomeBackdrop(Cyan, 0.4f)
             when (tab) {
                 0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 2 }) { vm.toggle(onStartVpn) }
-                1 -> ServersScreen(ui, english, vm::selectConfig, connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null, pingMs = vpn.pingMs, onRefresh = vm::refreshAccountNow, onImportConfig = vm::importConfig)
+                1 -> ServersScreen(
+                    ui, english, vm::selectConfig,
+                    connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null,
+                    pingMs = vpn.pingMs,
+                    onRefresh = vm::refreshAccountNow,
+                    onImportConfig = vm::importConfig,
+                    onDeleteConfig = vm::deleteManualConfig,
+                )
                 else -> AccountScreen(
                     acc = ui.account, english = english, darkMode = darkMode,
                     supportTelegram = ui.supportTelegram,
@@ -1216,11 +1260,16 @@ fun Banner(text: String, color: Color) {
 private fun localNum(n: Number, english: Boolean): String = if (english) n.toString() else Format.num(n)
 
 @Composable
-fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, connectedId: Long? = null, pingMs: Long? = null, onRefresh: () -> Unit = {}, onImportConfig: suspend (String) -> String? = { "Import is unavailable" }) {
+fun ServersScreen(
+    ui: UiState, english: Boolean, onSelect: (Long) -> Unit,
+    connectedId: Long? = null, pingMs: Long? = null,
+    onRefresh: () -> Unit = {},
+    onImportConfig: suspend (String) -> String? = { "Import is unavailable" },
+    onDeleteConfig: (Long) -> Unit = {},
+) {
     val context = LocalContext.current
     var showImport by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
-    var importError by remember { mutableStateOf<String?>(null) }
     if (showImport) {
         ConfigImportDialog(
             english = english, value = importText,
@@ -1233,7 +1282,7 @@ fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, conne
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { RefreshAccountCard(english, loading = ui.isRefreshing) { vibrate(context); onRefresh() } }
         item {
@@ -1251,27 +1300,25 @@ fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, conne
         }
         item {
             AutoConnectionCard(
-                english = english,
-                selected = ui.selectedConfigId < 0,
+                english = english, selected = ui.selectedConfigId < 0,
                 active = connectedId != null && ui.selectedConfigId < 0,
                 viaName = connectedConfig?.name,
             ) { onSelect(-1) }
         }
         items(ui.configs, key = { it.id }) { c: VpnConfig ->
             ServerRow(
-                flag = flagOf(c.country),
-                title = c.name,
+                flag = flagOf(c.country), title = c.name,
                 sub = listOf(c.country, c.protocol.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
                 selected = ui.selectedConfigId == c.id,
                 connectedLabel = if (connectedId == c.id) (if (english) "Connected" else "متصل") else null,
                 pingText = if (connectedId == c.id) pingMs?.let { "${localNum(it, english)} ms" } else null,
                 selectedLabel = if (english) "SELECTED" else "انتخاب‌شده",
-                spaced = english,
+                spaced = english, english = english,
+                deletable = c.id in ui.manualConfigIds,
+                onDelete = { onDeleteConfig(c.id) },
             ) { onSelect(c.id) }
         }
-        if (ui.configs.isEmpty()) {
-            item { ServersEmptyState(ui, english) }
-        }
+        if (ui.configs.isEmpty()) item { ServersEmptyState(ui, english) }
     }
 }
 
@@ -1427,75 +1474,164 @@ fun ServerRow(
     flag: String, title: String, sub: String, selected: Boolean,
     connectedLabel: String? = null, pingText: String? = null,
     selectedLabel: String? = null, spaced: Boolean = false,
-    onClick: () -> Unit,
+    english: Boolean = false, deletable: Boolean = false,
+    onDelete: () -> Unit = {}, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val p = serverPalette()
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(23.dp)
     val connected = connectedLabel != null
-    val surface = if (selected) p.selectedSurface else p.cardSurface
-    val stroke = when {
-        connected -> BorderStroke(2.dp, p.okBorder)
-        selected -> BorderStroke(1.5.dp, p.selectedBorder)
-        else -> BorderStroke(1.dp, p.cardBorder)
-    }
+    var revealed by rememberSaveable(title) { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var dragDistance by remember { mutableFloatStateOf(0f) }
+    val revealWidth = 82.dp
+    val foregroundOffset by animateDpAsState(
+        targetValue = if (revealed && deletable) -revealWidth else 0.dp,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "serverSwipeOffset",
+    )
     val accent = if (connected) p.okText else p.accent
-    Row(
-        Modifier.fillMaxWidth().clip(shape).background(surface).border(stroke, shape)
-            .clickable(role = Role.Button) { vibrate(context); onClick() }
-            .height(88.dp)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(p.iconTile)
-                .border(1.dp, if (selected || connected) accent.copy(alpha = 0.75f) else p.cardBorder, RoundedCornerShape(14.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = p.accent, modifier = Modifier.size(23.dp)) else Text(flag, fontSize = 22.sp)
-        }
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-            Text(
-                title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            if (sub.isNotBlank()) Text(sub, color = muted(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (selected && !connected && selectedLabel != null) {
-                Text(
-                    selectedLabel, color = p.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                    letterSpacing = if (spaced) 1.2.sp else 0.sp, maxLines = 1,
-                )
+    val surface = if (selected) p.selectedSurface else p.cardSurface
+    val borderColor by animateColorAsState(
+        targetValue = when { connected -> p.okBorder; selected -> p.selectedBorder; else -> p.cardBorder },
+        animationSpec = tween(260), label = "serverBorder",
+    )
+    val pulse = rememberInfiniteTransition(label = "serverSelectedPulse")
+    val glow by pulse.animateFloat(
+        initialValue = 0.10f, targetValue = 0.28f,
+        animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "serverSelectedGlow",
+    )
+    Box(Modifier.fillMaxWidth().heightIn(min = 104.dp).clip(shape)) {
+        // The swipe action is anchored to the physical right in both UI languages.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            if (deletable) {
+                Row(
+                    Modifier.fillMaxSize()
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF8F1725), Color(0xFFE54858))))
+                        .padding(end = 8.dp),
+                    horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        Modifier.width(revealWidth).fillMaxHeight().clickable { confirmDelete = true },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Filled.DeleteOutline, null, tint = Color.White, modifier = Modifier.size(25.dp))
+                        Spacer(Modifier.height(3.dp))
+                        Text(if (english) "Delete" else "حذف", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-        }
-        if (connected) {
-            Spacer(Modifier.width(8.dp))
-            Column(
-                Modifier.clip(RoundedCornerShape(12.dp)).background(p.okChip).border(1.dp, p.okBorder.copy(alpha = .6f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
-                horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp),
+            Row(
+                Modifier.fillMaxWidth()
+                    .offset(x = foregroundOffset)
+                    .pointerInput(deletable, revealed) {
+                        if (deletable) detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, amount ->
+                                if (amount < 0f || revealed) {
+                                    change.consume()
+                                    dragDistance = (dragDistance + amount).coerceIn(-revealWidth.toPx(), 0f)
+                                }
+                            },
+                            onDragEnd = {
+                                revealed = dragDistance < -revealWidth.toPx() * 0.42f
+                                dragDistance = 0f
+                            },
+                            onDragCancel = { dragDistance = 0f },
+                        )
+                    }
+                    .offset { IntOffset(dragDistance.roundToInt(), 0) }
+                    .clip(shape)
+                    .background(Brush.linearGradient(listOf(surface, if (selected) p.selectedSurface.copy(alpha = .96f) else surface)))
+                    .border(
+                        BorderStroke(
+                            if (selected || connected) 1.7.dp else 1.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    borderColor.copy(alpha = if (selected) 0.75f + glow else 0.9f),
+                                    p.accent.copy(alpha = if (selected) 0.34f + glow else 0.20f),
+                                    borderColor.copy(alpha = 0.75f),
+                                )
+                            ),
+                        ), shape,
+                    )
+                    .clickable(role = Role.Button) {
+                        if (revealed) revealed = false else { vibrate(context); onClick() }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(p.okText))
-                    Spacer(Modifier.width(5.dp))
-                    Text(connectedLabel!!, color = p.okText, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+                    Box(
+                        Modifier.size(52.dp).clip(RoundedCornerShape(17.dp))
+                            .background(Brush.linearGradient(listOf(p.iconTile, p.iconTile.copy(alpha = if (selected) .72f else 1f))))
+                            .border(1.dp, accent.copy(alpha = if (selected || connected) .55f else .20f), RoundedCornerShape(17.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = p.accent, modifier = Modifier.size(25.dp))
+                        else Text(flag, fontSize = 25.sp)
+                    }
+                    Spacer(Modifier.width(13.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            title, color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 15.sp, fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                textDirection = if (english) androidx.compose.ui.text.style.TextDirection.Ltr
+                                else androidx.compose.ui.text.style.TextDirection.Rtl,
+                            ),
+                        )
+                        if (sub.isNotBlank()) {
+                            Surface(color = p.iconTile, shape = RoundedCornerShape(7.dp), border = BorderStroke(1.dp, p.cardBorder.copy(alpha = .7f))) {
+                                Text(
+                                    sub, Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    color = muted(), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        textDirection = if (english) androidx.compose.ui.text.style.TextDirection.Ltr
+                                        else androidx.compose.ui.text.style.TextDirection.Rtl,
+                                    ),
+                                )
+                            }
+                        }
+                        if (selected && !connected && selectedLabel != null) {
+                            Text(selectedLabel, color = p.accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = if (spaced) 1.1.sp else 0.sp, maxLines = 1)
+                        }
+                    }
+                    if (connected) {
+                        Column(
+                            Modifier.clip(RoundedCornerShape(11.dp)).background(p.okChip)
+                                .border(1.dp, p.okBorder.copy(alpha = .55f), RoundedCornerShape(11.dp))
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(p.okText))
+                                Text(connectedLabel.orEmpty(), color = p.okText, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            if (pingText != null) Text(pingText, color = p.okText, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                        }
+                    } else if (selected) Icon(Icons.Filled.CheckCircle, null, tint = accent, modifier = Modifier.size(23.dp))
+                    else Icon(Icons.Filled.ChevronRight, null, tint = muted().copy(alpha = .75f), modifier = Modifier.size(22.dp))
                 }
             }
         }
-        if (connected && pingText != null) {
-            Spacer(Modifier.width(7.dp))
-            Text(
-                pingText,
-                color = p.okText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Icon(
-            if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null,
-            tint = if (selected) accent else muted().copy(alpha = 0.7f), modifier = Modifier.size(23.dp),
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            icon = { Icon(Icons.Filled.DeleteOutline, null, tint = Bad) },
+            title = { Text(if (english) "Delete personal config?" else "حذف کانفیگ شخصی؟") },
+            text = { Text(if (english) "This removes the imported config from this device only." else "این کانفیگ فقط از همین گوشی حذف می‌شود و به حساب مرکزی دست زده نمی‌شود.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; revealed = false; onDelete() }) {
+                    Text(if (english) "Delete" else "حذف", color = Bad, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(if (english) "Cancel" else "انصراف") } },
+            containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp),
         )
     }
 }

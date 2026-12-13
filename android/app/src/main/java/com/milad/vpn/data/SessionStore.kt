@@ -143,6 +143,16 @@ class SessionStore(context: Context) {
         prefs.edit().putString("manual_configs", arr.toString()).apply()
     }
 
+    /** Remove one locally imported config without touching provider-managed configs. */
+    fun deleteManualConfig(id: Long): Boolean {
+        val current = loadManualConfigs()
+        if (current.none { it.id == id }) return false
+        val remaining = current.filterNot { it.id == id }
+        val arr = JSONArray().apply { remaining.forEach { put(it.toJson()) } }
+        prefs.edit().putString("manual_configs", arr.toString()).apply()
+        return true
+    }
+
     fun loadManualConfigs(): List<VpnConfig> = prefs.getString("manual_configs", null)?.let { raw ->
         runCatching {
             val arr = JSONArray(raw)

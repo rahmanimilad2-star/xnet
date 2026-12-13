@@ -30,6 +30,7 @@ data class UiState(
     val loginErrorCode: String? = null, // xnet-single-device-v1
     val account: Account? = Repository.account.value,
     val configs: List<VpnConfig> = Repository.session.loadConfigs()?.configs.orEmpty(),
+    val manualConfigIds: Set<Long> = Repository.session.loadManualConfigs().map { it.id }.toSet(),
     val subscriptionUsage: List<com.milad.vpn.data.SubscriptionItemUsage> = Repository.session.loadConfigs()?.subscriptionUsage.orEmpty(),
     val supportTelegram: String = Repository.session.loadConfigs()?.supportTelegram ?: "@Xnetservice2",
     val isRefreshing: Boolean = false,
@@ -49,6 +50,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val vpn = VpnState.status
     private var syncJob: Job? = null
     private var manualRefreshJob: Job? = null
+    private var returnToGuestAfterLoginScreen = false
+
+    val canReturnToGuest: Boolean get() = returnToGuestAfterLoginScreen
 
     init {
         if (Repository.session.offlineMode || Repository.session.guestMode) {
@@ -89,8 +93,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun importConfig(raw: String): String? {
         return try {
             val input = raw.trim()
-            val payload = if (input.startsWith("http://", true) || input.startsWith("https://", true)) fetchSubscription(input) else input
-            val imported = com.milad.vpn.data.ShareLinkParser.parseMany(payload)
+            val isUrl = input.startsWith("http://", true) || input.startsWith("https://", true)
+            val imported = if (isUrl) {
+                var parsed: List<VpnConfig>? = null
+                var lastError: Exception? = null
+                for (candidate in subscriptionCandidates(input)) {
+                    try {
+                        parsed = com.milad.vpn.data.ShareLinkParser.parseMany(fetchSubscription(candidate))
+                        break
+                    } catch (e: Exception) {
+                        lastError = e
+                    }
+                }
+                parsed ?: throw (lastError ?: IllegalArgumentException("اشتراک قابل‌خواندن نیست."))
+            } else {
+                com.milad.vpn.data.ShareLinkParser.parseMany(input)
+            }
             imported.forEach { Repository.session.saveManualConfig(it) }
             val all = Repository.session.loadConfigs()?.configs.orEmpty().ifEmpty { Repository.session.loadManualConfigs() }
             val selected = imported.first()
@@ -100,6 +118,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _ui.value = _ui.value.copy(
                 loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
                 configs = (all + imported).distinctBy { it.id },
+                manualConfigIds = Repository.session.loadManualConfigs().map { it.id }.toSet(),
                 selectedConfigId = selected.id,
                 info = if (wasLoggedIn) "${imported.size} کانفیگ به فهرست سرورها اضافه شد."
                     else "${imported.size} کانفیگ اشتراک وارد شد؛ حساب مرکزی XNET متصل نیست.",
@@ -107,6 +126,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (vpn.value.phase != Phase.DISCONNECTED) AppVpnService.reload(getApplication())
             null
         } catch (e: Exception) { e.message ?: "لینک اشتراک یا کانفیگ معتبر نیست." }
+    }
+
+    /**
+     * Rain subscription endpoints offer explicit raw-link and Base64-link formats.
+     * The generic /sub/{token} response depends on User-Agent; use deterministic formats first.
+     */
+    private fun subscriptionCandidates(address: String): List<String> {
+        val url = URL(address)
+        if (!url.host.equals("api.rain.fail", ignoreCase = true)) return listOf(address)
+        val parts = url.path.trimEnd('/').split('/').filter { it.isNotBlank() }
+        if (parts.size != 2 || parts[0] != "sub" || parts[1].isBlank()) return listOf(address)
+        val base = "${url.protocol}://${url.authority}${url.path.trimEnd('/')}"
+        val query = url.query?.let { "?$it" }.orEmpty()
+        return listOf("$base/links$query", "$base/links_base64$query", address).distinct()
     }
 
     private suspend fun fetchSubscription(address: String): String = withContext(Dispatchers.IO) {
@@ -117,7 +150,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             readTimeout = 18_000
             instanceFollowRedirects = true
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "XNET-Android/2.2.7")
+            setRequestProperty("User-Agent", "XNET-Android/2.2.8")
             setRequestProperty("Accept", "text/plain, */*")
         }
         try {
@@ -140,12 +173,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } finally { connection.disconnect() }
     }
 
-    /** Return from local guest mode to login without deleting imported configs. */
+    /** Open account login from guest mode while retaining a reversible return path. */
     fun openLogin() {
+        returnToGuestAfterLoginScreen = Repository.session.guestMode
         syncJob?.cancel()
         Repository.session.guestMode = false
         _ui.value = _ui.value.copy(loggedIn = false, loading = false, loginError = null,
             loginErrorCode = null, account = null, configs = emptyList(), info = null)
+    }
+
+    /** Back navigation restores guest mode and its local configs without deleting anything. */
+    fun returnToGuest() {
+        if (!returnToGuestAfterLoginScreen) return
+        returnToGuestAfterLoginScreen = false
+        Repository.session.guestMode = true
+        Repository.session.offlineMode = false
+        val cached = Repository.session.loadConfigs()
+        _ui.value = _ui.value.copy(
+            loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
+            account = null, configs = cached?.configs.orEmpty(),
+            manualConfigIds = Repository.session.loadManualConfigs().map { it.id }.toSet(),
+            subscriptionUsage = cached?.subscriptionUsage.orEmpty(),
+            supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
+            selectedConfigId = Repository.session.selectedConfigId,
+            info = "حالت کانفیگ شخصی فعال است؛ حساب مرکزی متصل نیست.",
+        )
+    }
+
+    /** Delete only a config imported on this device. */
+    fun deleteManualConfig(id: Long) {
+        if (!Repository.session.deleteManualConfig(id)) return
+        val remaining = Repository.session.loadConfigs()?.configs.orEmpty()
+        val wasSelected = Repository.session.selectedConfigId == id
+        if (wasSelected) Repository.session.selectedConfigId = -1L
+        _ui.value = _ui.value.copy(
+            configs = remaining,
+            manualConfigIds = Repository.session.loadManualConfigs().map { it.id }.toSet(),
+            selectedConfigId = Repository.session.selectedConfigId,
+            info = "کانفیگ شخصی حذف شد.",
+        )
+        if (wasSelected && vpn.value.phase != Phase.DISCONNECTED) {
+            if (remaining.isEmpty()) AppVpnService.stop(getApplication())
+            else AppVpnService.reload(getApplication())
+        }
     }
 
     fun login(username: String, password: String) {
@@ -319,6 +389,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         manualRefreshJob?.cancel()
         syncJob?.cancel()
         Repository.logout()
+        returnToGuestAfterLoginScreen = false
         _ui.value = UiState(loggedIn = false, configs = emptyList())
         if (token != null) {
             Repository.session.pendingRelease = token
