@@ -23,6 +23,21 @@ class SessionStore(context: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
+    /** Explicit local-only mode. No server authentication is implied by this flag. */
+    var offlineMode: Boolean
+        get() = prefs.getBoolean("offline_mode", false)
+        set(v) = prefs.edit().putBoolean("offline_mode", v).apply()
+
+    /** Offline continuation is offered only for a previously cached, apparently usable account/config set. */
+    fun canContinueOffline(nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
+        val account = loadAccount() ?: return false
+        val bundle = loadConfigs() ?: return false
+        if (bundle.configs.isEmpty() || account.status != "ACTIVE") return false
+        if (account.expiresAt != null && account.expiresAt <= nowSeconds) return false
+        if (account.usageKnown && !account.unlimited && account.remainingBytes != null && account.remainingBytes <= 0L) return false
+        return true
+    }
+
     var token: String?
         get() = prefs.getString("token", null)
         set(v) = prefs.edit().putString("token", v).apply()
