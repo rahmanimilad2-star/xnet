@@ -23,7 +23,7 @@ data class UiState(
     val loading: Boolean = false,
     val loginError: String? = null,
     val loginErrorCode: String? = null, // xnet-single-device-v1
-    val account: Account? = Repository.account.value,
+    val account: Account? = null,
     val configs: List<VpnConfig> = Repository.session.loadConfigs()?.configs.orEmpty(),
     val subscriptionUsage: List<com.milad.vpn.data.SubscriptionItemUsage> = emptyList(),
     val supportTelegram: String = "@Xnetservice2",
@@ -60,8 +60,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Repository.session.token = token
                 Repository.session.username = acc.username
                 Repository.session.password = password
-                Repository.session.saveAccount(acc)
-                Repository.publishAccount(acc)
                 _ui.value = UiState(loggedIn = true, account = acc)
                 startSync()
             } catch (e: ApiException) {
@@ -102,7 +100,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val (acc, bundle) = Repository.api.configs()
             val oldVersion = Repository.session.loadConfigs()?.version
             Repository.session.saveConfigs(bundle)
-            Repository.session.saveAccount(acc)
             Repository.publishAccount(acc)
             _ui.value = _ui.value.copy(
                 account = acc,

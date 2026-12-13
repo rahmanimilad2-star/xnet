@@ -45,6 +45,10 @@ data class Account(
         .put("usage_synced_at", usageSyncedAt ?: JSONObject.NULL)
         .put("usage_known", usageKnown)
         .put("subscription_userinfo", subscriptionUserinfo?.toJson() ?: JSONObject.NULL)
+        .put("subscription_usage", subscriptionUsage?.let {
+            JSONObject().put("total_bytes", it.totalBytes).put("used_bytes", it.usedBytes)
+                .put("remaining_bytes", it.remainingBytes ?: JSONObject.NULL).put("unlimited", it.unlimited)
+        } ?: JSONObject.NULL)
 
     companion object {
         fun from(j: JSONObject) = Account(
@@ -62,6 +66,14 @@ data class Account(
             usageSyncedAt = if (j.isNull("usage_synced_at")) null else j.getLong("usage_synced_at"),
             usageKnown = j.optBoolean("usage_known", true),
             subscriptionUserinfo = j.optJSONObject("subscription_userinfo")?.let(SubscriptionUserinfo::from),
+            subscriptionUsage = j.optJSONObject("subscription_usage")?.let { u ->
+                SubscriptionUsage(
+                    totalBytes = u.optLong("total_bytes"),
+                    usedBytes = u.optLong("used_bytes"),
+                    remainingBytes = if (u.isNull("remaining_bytes")) null else u.getLong("remaining_bytes"),
+                    unlimited = u.optBoolean("unlimited"),
+                )
+            },
         )
     }
 }

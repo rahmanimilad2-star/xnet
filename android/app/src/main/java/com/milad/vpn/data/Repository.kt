@@ -14,7 +14,6 @@ object Repository {
     fun init(ctx: Context) {
         session = SessionStore(ctx.applicationContext)
         api = ApiClient { session.token }
-        _account.value = session.loadAccount()
     }
 
     val isLoggedIn get() = session.token != null
