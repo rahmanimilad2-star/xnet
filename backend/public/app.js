@@ -224,10 +224,10 @@
   };
 
   // -------------------------------------------------------------- users
-  let cache = { groups: [], configs: [], users: [], servers: [], subs: [] };
+  let cache = { groups: [], configs: [], users: [], subs: [] };
   async function loadRefs() {
     const [g, c, sub] = await Promise.all([api('GET', '/api/admin/groups'), api('GET', '/api/admin/configs'), api('GET', '/api/admin/subscriptions')]);
-    cache.groups = g.groups; cache.configs = c.configs; cache.servers = []; cache.subs = sub.subscriptions;
+    cache.groups = g.groups; cache.configs = c.configs; cache.subs = sub.subscriptions;
   }
   const groupOptions = (sel) => `<option value="">— بدون گروه —</option>${cache.groups.map((g) => `<option value="${g.id}" ${g.id === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}`;
   const configChecklist = (selected = []) => `<div class="checklist">${cache.configs.filter((c) => c.scope === 'users' && c.source === 'manual' && !c.subscription_id).map((c) => `
@@ -386,7 +386,7 @@
   // Presentation-only grouping. Every config stays an independent record in the backend;
   // the page just shows them under the thing that really owns them:
   //   1. configs with subscription_id        -> grouped under that Subscription
-  //   2. 3X-UI configs of exactly one user   -> grouped under that user (no subscription link)
+  //   2. Legacy user-scoped configs -> grouped under that user (no subscription link)
   //   3. everything else (manual, shared)    -> listed individually
   const subHealth = (x) => (!x.enabled ? badge('غیرفعال') : x.last_error ? `<span class="badge warn" title="${esc(x.last_error)}">خطا</span>` : x.last_fetch_at ? badge('فعال', 'ok') : badge('دریافت نشده', 'warn'));
   const regionName = (() => { try { const d = new Intl.DisplayNames(['fa'], { type: 'region' }); return (cc) => { try { return d.of(cc); } catch { return cc; } }; } catch { return (cc) => cc; } })();
@@ -448,7 +448,7 @@
   };
   const moreMenu = (items) => `<details class="more"><summary class="btn sm ghost" aria-label="بیشتر">⋯</summary><div class="menu">${items}</div></details>`;
   function groupRow(g) {
-    const kindLabel = g.kind === 'sub' ? 'Subscription' : '3X-UI · کانفیگ‌های کاربر';
+    const kindLabel = g.kind === 'sub' ? 'Subscription' : 'کانفیگ‌های اختصاصی کاربر';
     return `<div class="group-row" data-key="${g.key}">
       <div class="g-main">
         <span class="act-ic">${ic(g.kind === 'sub' ? 'link' : 'users')}</span>
@@ -471,13 +471,16 @@
     </div>`;
   }
   /** One config inside a group's detail view, with its own actions. */
-  const configRow = (c) => { const l = locationOf(c); return `<div class="list-row cfg-row" data-cid="${c.id}">
+  const configRow = (c) => {
+    const l = locationOf(c), derived = c.source === 'subscription' || !!c.subscription_id;
+    return `<div class="list-row cfg-row" data-cid="${c.id}">
       <div class="main"><span class="loc-flag">${l.flag || ic('link')}</span><div><strong>${esc(l.label)}</strong><small><bdi class="mono">${esc(c.protocol)}</bdi> · <bdi class="mono">${esc(c.endpoint)}</bdi> · اولویت ${fa(c.priority)}${l.label !== c.name ? ` · ${esc(c.name)}` : ''}</small></div></div>
-      <div class="btn-group">${c.enabled ? badge('فعال', 'ok') : badge('غیرفعال')}
+      <div class="btn-group">${derived ? badge('مشتق‌شده از Subscription') : c.enabled ? badge('فعال', 'ok') : badge('غیرفعال')}
         <button class="btn sm ghost" data-copy="${esc(c.link || '')}">کپی</button>
-        <button class="btn sm ghost" data-cact="edit">ویرایش</button>
+        ${derived ? '' : `<button class="btn sm ghost" data-cact="edit">ویرایش</button>
         <button class="btn sm ghost" data-cact="toggle">${c.enabled ? 'غیرفعال' : 'فعال'}</button>
-        <button class="btn sm ghost" data-cact="del">حذف</button></div></div>`; };
+        <button class="btn sm ghost" data-cact="del">حذف</button>`}</div></div>`;
+  };
 
   async function configAction(act, c) {
     if (act === 'edit') { closeModal(); configForm(c); return false; }
@@ -550,13 +553,13 @@
     const s = g.sub;
     openModal(g.kind === 'sub' ? `Subscription · ${g.title}` : `کانفیگ‌های ${g.title}`, `
       <div class="ud-stats">
-        <div class="ud-stat"><span>وضعیت</span><strong>${s ? (s.enabled ? (s.last_error ? 'خطا' : 'فعال') : 'غیرفعال') : `${fa(g.configs.filter((c) => c.enabled).length)} فعال`}</strong><small class="trunc">${esc(s?.last_error || (s ? `آخرین دریافت: ${fa(s.last_count)} کانفیگ` : 'از 3X-UI'))}</small></div>
+        <div class="ud-stat"><span>وضعیت</span><strong>${s ? (s.enabled ? (s.last_error ? 'خطا' : 'فعال') : 'غیرفعال') : `${fa(g.configs.filter((c) => c.enabled).length)} فعال`}</strong><small class="trunc">${esc(s?.last_error || (s ? `آخرین دریافت: ${fa(s.last_count)} کانفیگ` : 'کانفیگ دستی'))}</small></div>
         <div class="ud-stat"><span>کانفیگ‌ها</span><strong>${fa(g.configs.length)}</strong><small>${fa(g.configs.filter((c) => !c.enabled).length)} غیرفعال</small></div>
-        <div class="ud-stat"><span>آخرین به‌روزرسانی</span><strong>${s ? ago(s.last_fetch_at) : '—'}</strong><small>${s ? fmtDate(s.last_fetch_at) : 'Provisioning خودکار'}</small></div>
+        <div class="ud-stat"><span>آخرین به‌روزرسانی</span><strong>${s ? ago(s.last_fetch_at) : '—'}</strong><small>${s ? fmtDate(s.last_fetch_at) : 'کانفیگ اختصاصی کاربر'}</small></div>
         <div class="ud-stat"><span>تخصیص</span><strong class="trunc">${esc(g.scope.split(' · ')[0])}</strong><small class="trunc">${esc(s && s.scope === 'users' ? usernames(s.user_ids).join('، ') || '—' : g.scope.split(' · ')[1] || g.title)}</small></div>
       </div>
       ${g.url ? `<section class="ud-section"><header><h3>لینک Subscription</h3><span class="muted">آدرس واقعی ذخیره‌شده</span></header><div class="list-row">${copyField(g.url, 'کپی لینک')}</div></section>` : ''}
-      <section class="ud-section"><header><h3>کانفیگ‌ها</h3><span class="muted">${fa(g.configs.length)} مورد · هر کدام جدا قابل مدیریت</span></header>
+      <section class="ud-section"><header><h3>کانفیگ‌ها</h3><span class="muted">${fa(g.configs.length)} مورد · کانفیگ‌های Subscription از منبع اصلی مدیریت می‌شوند</span></header>
         <div id="group-configs">${g.configs.map(configRow).join('') || '<div class="list-empty">کانفیگی در این گروه نیست</div>'}</div>
       </section>
       ${s ? `<div class="form-actions"><button class="btn primary" id="sub-refresh">${ic('refresh')}به‌روزرسانی الان</button><button class="btn" id="sub-edit">ویرایش Subscription</button><span class="spacer"></span><button class="btn danger" id="sub-del">حذف</button></div>` : ''}
