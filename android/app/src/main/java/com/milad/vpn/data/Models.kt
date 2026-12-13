@@ -158,6 +158,15 @@ data class SubscriptionItemUsage(
             return (total - used).coerceAtLeast(0L)
         }
 
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("name", name)
+        .put("upload_bytes", uploadBytes ?: JSONObject.NULL)
+        .put("download_bytes", downloadBytes ?: JSONObject.NULL)
+        .put("total_bytes", totalBytes ?: JSONObject.NULL)
+        .put("expire_at", expireAt ?: JSONObject.NULL)
+        .put("updated_at", updatedAt ?: JSONObject.NULL)
+
     companion object {
         fun from(j: JSONObject) = SubscriptionItemUsage(
             id = j.getLong("id"),
