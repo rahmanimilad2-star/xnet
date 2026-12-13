@@ -30,14 +30,14 @@ for (const subnet of [
 ]) blockedAddresses.addSubnet(subnet[0], subnet[1], 'ipv6');
 
 function isPublicAddress(address) {
-  const family = net.isIP(String(address || '').replace(/^\\[|\\]$/g, ''));
+  const family = net.isIP(String(address || '').replace(/^\[|\]$/g, ''));
   if (!family) return false;
-  const ip = String(address).replace(/^\\[|\\]$/g, '');
+  const ip = String(address).replace(/^\[|\]$/g, '');
   return !blockedAddresses.check(ip, family === 4 ? 'ipv4' : 'ipv6');
 }
 
 async function resolveSubscriptionHost(hostname, { allowPrivate = false } = {}) {
-  const host = String(hostname || '').replace(/^\\[|\\]$/g, '');
+  const host = String(hostname || '').replace(/^\[|\]$/g, '');
   const literalFamily = net.isIP(host);
   const records = literalFamily ? [{ address: host, family: literalFamily }] : await dns.lookup(host, { all: true, verbatim: true });
   if (!records.length) throw new Error('دامنه Subscription به IP معتبر resolve نشد');
@@ -69,7 +69,9 @@ function fetchText(urlStr, redirects = 3, withHeaders = false, fromHttps = false
     }, (res) => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
         res.resume();
-        const next = new URL(res.headers.location, u);
+        let next;
+        try { next = new URL(res.headers.location, u); }
+        catch { return reject(new Error('مسیر تغییر مسیر Subscription نامعتبر است')); }
         return resolve(fetchText(next.toString(), redirects - 1, withHeaders, fromHttps || u.protocol === 'https:'));
       }
       if (res.statusCode !== 200) { res.resume(); return reject(new Error(`HTTP ${res.statusCode}`)); }
