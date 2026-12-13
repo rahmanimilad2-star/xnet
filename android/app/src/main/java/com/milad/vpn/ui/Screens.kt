@@ -544,7 +544,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 } else {
                     com.milad.vpn.data.Repository.session.username?.let { username ->
                         Spacer(Modifier.height(16.dp))
-                        AccountIdentityFallback(username, english, onOpenAccount)
+                        AccountIdentityFallback(username, english, onOpenAccount, com.milad.vpn.data.Repository.session.guestMode)
                     }
                 }
                 Spacer(Modifier.height(22.dp))
@@ -1602,8 +1602,8 @@ fun AccountScreen(
             title = { Text(if (english) "Sign out?" else "خروج از حساب؟") },
             text = {
                 Text(
-                    if (english) "The VPN will disconnect and your login will be removed from this device."
-                    else "اتصال قطع و اطلاعات ورود از این دستگاه پاک می‌شود.",
+                    if (english) "The VPN will disconnect and this device will return to the login screen. Saved personal configs stay available."
+                    else "اتصال قطع می‌شود و به صفحه ورود برمی‌گردید؛ کانفیگ‌های شخصی ذخیره‌شده باقی می‌مانند.",
                 )
             },
             confirmButton = {
