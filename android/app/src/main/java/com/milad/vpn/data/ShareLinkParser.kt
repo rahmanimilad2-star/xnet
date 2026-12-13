@@ -18,7 +18,7 @@ object ShareLinkParser {
     private fun decode(s: String): String = URLDecoder.decode(s.replace("+", "%2B"), "UTF-8")
     private fun fragment(s: String?): String = s?.let { runCatching { decode(it) }.getOrDefault(it) }.orEmpty()
     private fun b64(s: String): String {
-        val clean = s.trim().replace('-', '+').replace('_', '/')
+        val clean = s.filterNot { it.isWhitespace() }.replace('-', '+').replace('_', '/')
         val padded = clean + "=".repeat((4 - clean.length % 4) % 4)
         val bytes = runCatching { Base64.getDecoder().decode(padded) }
             .getOrElse { Base64.getUrlDecoder().decode(padded) }
