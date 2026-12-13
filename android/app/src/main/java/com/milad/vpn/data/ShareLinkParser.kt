@@ -162,7 +162,7 @@ object ShareLinkParser {
             else -> throw IllegalArgumentException("پروتکل پشتیبانی نمی‌شود؛ VLESS، VMess، Trojan و Shadowsocks قابل قبول‌اند")
         }
         if (name.isBlank()) name = "$scheme · $address"
-        val id = -System.currentTimeMillis().coerceAtLeast(1L)
+        val id = 1_000_000_000_000L + System.currentTimeMillis()
         return VpnConfig(id = id, name = name, country = "", protocol = scheme, priority = 0, outbound = out.toString())
     }
 }
