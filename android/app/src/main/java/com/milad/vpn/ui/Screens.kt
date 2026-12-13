@@ -1486,149 +1486,153 @@ fun ServerRow(
 ) {
     val context = LocalContext.current
     val p = serverPalette()
-    val shape = RoundedCornerShape(23.dp)
     val connected = connectedLabel != null
-    var revealed by remember { mutableStateOf(false) }
+    val revealWidth = 104.dp
+    val revealPx = with(androidx.compose.ui.platform.LocalDensity.current) { revealWidth.toPx() }
+    val swipeOffset = remember { androidx.compose.animation.core.Animatable(0f) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var dragDistance by remember { mutableFloatStateOf(0f) }
-    val revealWidth = 82.dp
-    val foregroundOffset by animateDpAsState(
-        targetValue = if (revealed && deletable) -revealWidth else 0.dp,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "serverSwipeOffset",
-    )
     val accent = if (connected) p.okText else p.accent
-    val surface = if (selected) p.selectedSurface else p.cardSurface
-    val borderColor by animateColorAsState(
-        targetValue = when { connected -> p.okBorder; selected -> p.selectedBorder; else -> p.cardBorder },
-        animationSpec = tween(260), label = "serverBorder",
-    )
-    // Animate only the selected emphasis; avoid one perpetual animation per server row.
-    val glow by animateFloatAsState(
-        targetValue = if (selected) 0.18f else 0f,
-        animationSpec = tween(260),
-        label = "serverSelectedGlow",
-    )
-    Box(Modifier.fillMaxWidth().heightIn(min = 98.dp).clip(shape)) {
-        // The swipe action is anchored to the physical right in both UI languages.
+
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 84.dp).clip(RoundedCornerShape(3.dp))
+    ) {
+        // Delete is always revealed from the physical right edge, like V2Box.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             if (deletable) {
                 Row(
                     Modifier.fillMaxSize()
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF8F1725), Color(0xFFE54858))))
-                        .padding(end = 8.dp),
-                    horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF8F1725), Color(0xFFE54858)))),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(
-                        Modifier.width(revealWidth).fillMaxHeight().clickable { confirmDelete = true },
+                        Modifier.width(revealWidth).fillMaxHeight()
+                            .clickable { confirmDelete = true },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(Icons.Filled.DeleteOutline, null, tint = Color.White, modifier = Modifier.size(25.dp))
-                        Spacer(Modifier.height(3.dp))
-                        Text(if (english) "Delete" else "حذف", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.Delete, null, tint = Color.White, modifier = Modifier.size(25.dp))
+                        Spacer(Modifier.height(4.dp))
+                        Text(if (english) "Delete" else "حذف", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-            CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+
             Row(
                 Modifier.fillMaxWidth()
-                    .offset { IntOffset(foregroundOffset.roundToPx(), 0) }
-                    .pointerInput(deletable, revealed) {
-                        if (deletable) detectHorizontalDragGestures(
-                            onHorizontalDrag = { change, amount ->
-                                if (amount < 0f || revealed) {
-                                    change.consume()
-                                    dragDistance = (dragDistance + amount).coerceIn(-revealWidth.toPx(), 0f)
-                                }
-                            },
-                            onDragEnd = {
-                                revealed = dragDistance < -revealWidth.toPx() * 0.42f
-                                dragDistance = 0f
-                            },
-                            onDragCancel = { dragDistance = 0f },
-                        )
+                    .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                    .pointerInput(deletable, revealPx) {
+                        if (deletable) {
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { change, amount ->
+                                    if (amount < 0f || swipeOffset.value < 0f) {
+                                        change.consume()
+                                        launch {
+                                            swipeOffset.snapTo((swipeOffset.value + amount).coerceIn(-revealPx, 0f))
+                                        }
+                                    }
+                                },
+                                onDragEnd = {
+                                    launch {
+                                        val reveal = swipeOffset.value <= -revealPx * 0.32f
+                                        swipeOffset.animateTo(if (reveal) -revealPx else 0f, tween(180))
+                                    }
+                                },
+                                onDragCancel = {
+                                    launch { swipeOffset.animateTo(0f, tween(160)) }
+                                },
+                            )
+                        }
                     }
-                    .offset { IntOffset(dragDistance.roundToInt(), 0) }
-                    .clip(shape)
-                    .background(Brush.linearGradient(listOf(surface, if (selected) p.selectedSurface.copy(alpha = .96f) else surface)))
-                    .border(
-                        BorderStroke(
-                            if (selected || connected) 1.7.dp else 1.dp,
-                            Brush.linearGradient(
-                                listOf(
-                                    borderColor.copy(alpha = if (selected) 0.75f + glow else 0.9f),
-                                    p.accent.copy(alpha = if (selected) 0.34f + glow else 0.20f),
-                                    borderColor.copy(alpha = 0.75f),
-                                )
-                            ),
-                        ), shape,
-                    )
+                    .background(MaterialTheme.colorScheme.background)
                     .clickable(role = Role.Button) {
-                        if (revealed) revealed = false else { vibrate(context); onClick() }
+                        if (swipeOffset.value < -revealPx * 0.25f) {
+                            launch { swipeOffset.animateTo(0f, tween(180)) }
+                        } else {
+                            vibrate(context)
+                            onClick()
+                        }
                     }
-                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                    .padding(horizontal = 15.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
                     Box(
-                        Modifier.size(52.dp).clip(RoundedCornerShape(17.dp))
-                            .background(Brush.linearGradient(listOf(p.iconTile, p.iconTile.copy(alpha = if (selected) .72f else 1f))))
-                            .border(1.dp, accent.copy(alpha = if (selected || connected) .55f else .20f), RoundedCornerShape(17.dp)),
+                        Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                            .background(p.iconTile),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = p.accent, modifier = Modifier.size(25.dp))
                         else Text(flag, fontSize = 25.sp)
                     }
                     Spacer(Modifier.width(13.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(
-                            title, color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 15.sp, fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            textAlign = TextAlign.Start,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                textDirection = if (english) androidx.compose.ui.text.style.TextDirection.Ltr
-                                else androidx.compose.ui.text.style.TextDirection.Rtl,
-                            ),
-                        )
-                        if (sub.isNotBlank()) {
-                            Surface(color = p.iconTile, shape = RoundedCornerShape(7.dp), border = BorderStroke(1.dp, p.cardBorder.copy(alpha = .7f))) {
-                                Text(
-                                    sub, Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                    color = muted(), fontSize = 10.sp, textAlign = TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        textDirection = if (english) androidx.compose.ui.text.style.TextDirection.Ltr
-                                        else androidx.compose.ui.text.style.TextDirection.Rtl,
-                                    ),
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                title,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Start,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    textDirection = if (english) androidx.compose.ui.text.style.TextDirection.Ltr
+                                    else androidx.compose.ui.text.style.TextDirection.Rtl,
+                                ),
+                            )
+                            if (selected || connected) {
+                                Spacer(Modifier.width(5.dp))
+                                Icon(
+                                    if (connected) Icons.Filled.Verified else Icons.Filled.Star,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                         }
-                        if (selected && !connected && selectedLabel != null) {
-                            Text(selectedLabel, color = p.accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = if (spaced) 1.1.sp else 0.sp, maxLines = 1)
+                        if (sub.isNotBlank()) {
+                            Text(
+                                sub,
+                                color = muted(),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    textDirection = if (english) androidx.compose.ui.text.style.TextDirection.Ltr
+                                    else androidx.compose.ui.text.style.TextDirection.Rtl,
+                                ),
+                            )
+                        }
+                        if (connected && connectedLabel != null) {
+                            Text(connectedLabel, color = p.okText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    if (connected) {
-                        Column(
-                            Modifier.clip(RoundedCornerShape(11.dp)).background(p.okChip)
-                                .border(1.dp, p.okBorder.copy(alpha = .55f), RoundedCornerShape(11.dp))
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(Modifier.size(6.dp).clip(CircleShape).background(p.okText))
-                                Text(connectedLabel.orEmpty(), color = p.okText, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                            if (pingText != null) Text(pingText, color = p.okText, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        if (pingText != null) {
+                            Text(pingText, color = if (connected) p.okText else muted(), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
-                    } else if (selected) Icon(Icons.Filled.CheckCircle, null, tint = accent, modifier = Modifier.size(23.dp))
-                    else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted().copy(alpha = .75f), modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(7.dp))
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = muted().copy(alpha = .8f),
+                        modifier = Modifier.size(25.dp),
+                    )
                 }
-            }
             }
         }
     }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f), thickness = 0.7.dp)
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -1636,12 +1640,13 @@ fun ServerRow(
             title = { Text(if (english) "Delete personal config?" else "حذف کانفیگ شخصی؟") },
             text = { Text(if (english) "This removes the imported config from this device only." else "این کانفیگ فقط از همین گوشی حذف می‌شود و به حساب مرکزی دست زده نمی‌شود.") },
             confirmButton = {
-                TextButton(onClick = { confirmDelete = false; revealed = false; onDelete() }) {
+                TextButton(onClick = { confirmDelete = false; onDelete() }) {
                     Text(if (english) "Delete" else "حذف", color = Bad, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(if (english) "Cancel" else "انصراف") } },
-            containerColor = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(22.dp),
         )
     }
 }
