@@ -32,7 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.consume
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -1614,7 +1613,7 @@ fun ServerRow(
                             if (pingText != null) Text(pingText, color = p.okText, fontSize = 9.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                         }
                     } else if (selected) Icon(Icons.Filled.CheckCircle, null, tint = accent, modifier = Modifier.size(23.dp))
-                    else Icon(Icons.Filled.ChevronRight, null, tint = muted().copy(alpha = .75f), modifier = Modifier.size(22.dp))
+                    else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted().copy(alpha = .75f), modifier = Modifier.size(22.dp))
                 }
             }
         }
