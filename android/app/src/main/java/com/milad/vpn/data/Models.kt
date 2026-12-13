@@ -30,6 +30,22 @@ data class Account(
 ) {
     val isActive get() = status == "ACTIVE"
 
+    fun toJson(): JSONObject = JSONObject()
+        .put("username", username)
+        .put("status", status)
+        .put("status_message", statusMessage)
+        .put("quota_bytes", quotaBytes)
+        .put("unlimited", unlimited)
+        .put("used_bytes", usedBytes)
+        .put("upload_bytes", uploadBytes)
+        .put("download_bytes", downloadBytes)
+        .put("remaining_bytes", remainingBytes ?: JSONObject.NULL)
+        .put("expires_at", expiresAt ?: JSONObject.NULL)
+        .put("days_left", daysLeft ?: JSONObject.NULL)
+        .put("usage_synced_at", usageSyncedAt ?: JSONObject.NULL)
+        .put("usage_known", usageKnown)
+        .put("subscription_userinfo", subscriptionUserinfo?.toJson() ?: JSONObject.NULL)
+
     companion object {
         fun from(j: JSONObject) = Account(
             username = j.getString("username"),
@@ -60,6 +76,15 @@ data class SubscriptionUserinfo(
     val daysLeft: Int?,
     val updatedAt: Long?,
 ) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("used_bytes", usedBytes)
+        .put("total_bytes", totalBytes)
+        .put("unlimited", unlimited)
+        .put("remaining_bytes", remainingBytes ?: JSONObject.NULL)
+        .put("expire_at", expireAt ?: JSONObject.NULL)
+        .put("days_left", daysLeft ?: JSONObject.NULL)
+        .put("updated_at", updatedAt ?: JSONObject.NULL)
+
     companion object {
         fun from(j: JSONObject) = SubscriptionUserinfo(
             usedBytes = j.optLong("used_bytes"),
