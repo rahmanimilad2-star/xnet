@@ -8,6 +8,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -353,6 +354,7 @@ private fun XnetBottomBar(tab: Int, english: Boolean, onSelect: (Int) -> Unit) {
                     )
                     val iconScale by animateFloatAsState(if (sel) 1.13f else 0.94f, tween(260, easing = FastOutSlowInEasing), label = "navIconScale")
                     val iconLift by animateFloatAsState(if (sel) -2f else 0f, tween(260, easing = FastOutSlowInEasing), label = "navIconLift")
+                    val markerWidth by animateDpAsState(if (sel) 18.dp else 4.dp, tween(260, easing = FastOutSlowInEasing), label = "navMarkerWidth")
                     Column(
                         Modifier
                             .weight(1f)
@@ -380,7 +382,7 @@ private fun XnetBottomBar(tab: Int, english: Boolean, onSelect: (Int) -> Unit) {
                         Spacer(Modifier.height(2.dp))
                         Box(
                             Modifier
-                                .width(if (sel) 18.dp else 4.dp)
+                                .width(markerWidth)
                                 .height(3.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(if (sel) tint else tint.copy(alpha = 0.35f)),
@@ -696,6 +698,8 @@ private fun DetailRow(
 fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
     val context = LocalContext.current
     var reveal by rememberSaveable { mutableStateOf(false) }
+    val expiryDays = acc.subscriptionUserinfo?.daysLeft ?: acc.daysLeft
+    val expiresSoon = expiryDays != null && expiryDays <= 3
 
     Surface(
         Modifier.fillMaxWidth(),
@@ -925,10 +929,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                         Icon(
                             Icons.Filled.Event,
                             contentDescription = null,
-                            tint = if (
-                                acc.expiresAt != null &&
-                                (acc.daysLeft ?: 99) <= 3
-                            ) Bad else MaterialTheme.colorScheme.primary,
+                            tint = if (expiresSoon) Bad else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(21.dp)
                         )
                         Spacer(Modifier.width(12.dp))
@@ -940,10 +941,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                             )
                             Text(
                                 expiryLine(acc, english),
-                                color = if (
-                                    acc.expiresAt != null &&
-                                    (acc.daysLeft ?: 99) <= 3
-                                ) Bad else MaterialTheme.colorScheme.onSurface,
+                                color = if (expiresSoon) Bad else MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
