@@ -1,6 +1,6 @@
 package com.milad.vpn.data
 
-import android.util.Base64
+import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -20,7 +20,9 @@ object ShareLinkParser {
     private fun b64(s: String): String {
         val clean = s.trim().replace('-', '+').replace('_', '/')
         val padded = clean + "=".repeat((4 - clean.length % 4) % 4)
-        return String(Base64.decode(padded, Base64.DEFAULT), StandardCharsets.UTF_8)
+        val bytes = runCatching { Base64.getDecoder().decode(padded) }
+            .getOrElse { Base64.getUrlDecoder().decode(padded) }
+        return String(bytes, StandardCharsets.UTF_8)
     }
     private fun hostPort(host: String?, port: Int): Pair<String, Int> {
         val h = host?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotBlank() }
