@@ -13,6 +13,7 @@ import com.milad.vpn.vpn.VpnState
 import com.milad.vpn.vpn.VpnStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -100,8 +101,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 var lastError: Exception? = null
                 for (candidate in subscriptionCandidates(input)) {
                     try {
-                        result = com.milad.vpn.data.ShareLinkParser.parseMany(fetchSubscription(candidate))
-                        break
+                        val candidateConfigs = com.milad.vpn.data.ShareLinkParser.parseMany(fetchSubscription(candidate))
+                        if (candidateConfigs.isNotEmpty()) {
+                            result = candidateConfigs
+                            break
+                        }
+                        lastError = IllegalArgumentException("این آدرس پاسخ داد، اما کانفیگ قابل‌استفاده‌ای در آن نبود.")
                     } catch (e: Exception) {
                         lastError = e
                     }
@@ -157,8 +162,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             readTimeout = 18_000
             instanceFollowRedirects = true
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "XNET-Android/2.2.8")
+            setRequestProperty("User-Agent", "XNET-Android/${com.milad.vpn.BuildConfig.VERSION_NAME}")
             setRequestProperty("Accept", "text/plain, */*")
+            setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+            setRequestProperty("Pragma", "no-cache")
         }
         try {
             val status = connection.responseCode
@@ -290,6 +297,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAccountNow() {
         if (manualRefreshJob?.isActive == true) return
         manualRefreshJob = viewModelScope.launch {
+            val refreshStartedAt = System.currentTimeMillis()
             _ui.value = _ui.value.copy(isRefreshing = true, info = null)
             var accountError: String? = null
             try {
@@ -325,13 +333,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val subscriptions = Repository.session.loadManualSubscriptions()
                 if (subscriptions.isNotEmpty()) {
-                    val (updated, failed) = refreshSavedSubscriptions()
+                    val (updated, failed, failureDetail) = refreshSavedSubscriptions()
                     val summary = when {
                         failed == 0 -> "$updated اشتراک شخصی با موفقیت بروزرسانی شد."
-                        updated == 0 -> "بروزرسانی اشتراک‌های شخصی ناموفق بود؛ کانفیگ‌های قبلی حفظ شدند."
-                        else -> "$updated اشتراک بروزرسانی شد؛ $failed اشتراک ناموفق بود و اطلاعات قبلی آن حفظ شد."
+                        updated == 0 -> "بروزرسانی اشتراک‌های شخصی ناموفق بود؛ کانفیگ‌های قبلی حفظ شدند. ${failureDetail.orEmpty()}"
+                        else -> "$updated اشتراک بروزرسانی شد؛ $failed اشتراک ناموفق بود و اطلاعات قبلی آن حفظ شد. ${failureDetail.orEmpty()}"
                     }
-                    _ui.value = _ui.value.copy(info = listOfNotNull(accountError, summary).joinToString(" "))
+                    _ui.value = _ui.value.copy(info = listOfNotNull(accountError, summary).filter { it.isNotBlank() }.joinToString(" "))
+                } else if (Repository.session.loadManualConfigs().isNotEmpty()) {
+                    val message = "برای بروزرسانی خودکار این کانفیگ‌ها، لینک اشتراک را یک‌بار دیگر از «افزودن لینک» وارد کنید."
+                    _ui.value = _ui.value.copy(info = listOfNotNull(accountError, message).joinToString(" "))
                 } else if (Repository.session.guestMode) {
                     _ui.value = _ui.value.copy(info = accountError ?: "لینک سابسکریپشن ذخیره‌شده‌ای برای بروزرسانی وجود ندارد.")
                 } else if (accountError != null) {
@@ -340,16 +351,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 _ui.value = _ui.value.copy(info = listOfNotNull(accountError, e.message ?: "بروزرسانی اشتراک‌های شخصی انجام نشد.").joinToString(" "))
             } finally {
-                _ui.value = _ui.value.copy(isRefreshing = false)
+                withContext(NonCancellable) {
+                    val remaining = 700L - (System.currentTimeMillis() - refreshStartedAt)
+                    if (remaining > 0L) delay(remaining)
+                    _ui.value = _ui.value.copy(isRefreshing = false)
+                }
             }
         }
     }
 
     /** Each URL is fetched and parsed before its old configs are replaced. Failed URLs keep their cache. */
-    private suspend fun refreshSavedSubscriptions(): Pair<Int, Int> {
+    private suspend fun refreshSavedSubscriptions(): Triple<Int, Int, String?> {
         val subscriptions = Repository.session.loadManualSubscriptions()
         var updated = 0
         var failed = 0
+        var failureDetail: String? = null
         var selectedOutbound: String? = null
         val selectedId = Repository.session.selectedConfigId
 
@@ -364,8 +380,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 var lastError: Exception? = null
                 for (candidate in subscriptionCandidates(subscription.url)) {
                     try {
-                        parsed = com.milad.vpn.data.ShareLinkParser.parseMany(fetchSubscription(candidate))
-                        break
+                        val candidateConfigs = com.milad.vpn.data.ShareLinkParser.parseMany(fetchSubscription(candidate))
+                        if (candidateConfigs.isNotEmpty()) {
+                            parsed = candidateConfigs
+                            break
+                        }
+                        lastError = IllegalArgumentException("پاسخ لینک دریافت شد، اما کانفیگ قابل‌استفاده‌ای در آن نبود.")
                     } catch (e: Exception) {
                         lastError = e
                     }
@@ -374,8 +394,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 require(fresh.isNotEmpty()) { "اشتراک جدید خالی است؛ اطلاعات قبلی حفظ شد." }
                 Repository.session.replaceManualSubscription(subscription.url, fresh)
                 updated++
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 failed++
+                if (failureDetail == null) failureDetail = e.message
             }
         }
 
@@ -397,7 +418,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (updated > 0 && vpn.value.phase != Phase.DISCONNECTED) {
             runCatching { AppVpnService.reload(getApplication()) }
         }
-        return updated to failed
+        return Triple(updated, failed, failureDetail)
     }
 
     private suspend fun refresh(): Int {
