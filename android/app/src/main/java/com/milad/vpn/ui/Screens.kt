@@ -693,7 +693,7 @@ private fun expiryLine(acc: Account, english: Boolean): String {
         acc.status == "EXPIRED" || d <= 0 -> if (english) " · expired" else " · منقضی شده"
         else -> if (english) " · $d days left" else " · ${Format.num(d)} روز مانده"
     }
-    return "${if (english) "Expires" else "انقضا"} ${Format.date(expiry)}$left
+    return "${if (english) "Expires" else "انقضا"} ${Format.date(expiry)}$left"
 }
 
 private fun copyToClipboard(context: Context, label: String, text: String, sensitive: Boolean, english: Boolean) {
