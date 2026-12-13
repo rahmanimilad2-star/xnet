@@ -25,8 +25,9 @@ data class UiState(
     val loginErrorCode: String? = null, // xnet-single-device-v1
     val account: Account? = Repository.account.value,
     val configs: List<VpnConfig> = Repository.session.loadConfigs()?.configs.orEmpty(),
-    val subscriptionUsage: List<com.milad.vpn.data.SubscriptionItemUsage> = emptyList(),
-    val supportTelegram: String = "@Xnetservice2",
+    val subscriptionUsage: List<com.milad.vpn.data.SubscriptionItemUsage> = Repository.session.loadConfigs()?.subscriptionUsage.orEmpty(),
+    val supportTelegram: String = Repository.session.loadConfigs()?.supportTelegram ?: "@Xnetservice2",
+    val isRefreshing: Boolean = false,
     val selectedConfigId: Long = Repository.session.selectedConfigId,
     /** message for the subscription/config problem (quota, expiry, no config…) */
     val blockMessage: String? = null,
@@ -87,12 +88,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAccountNow() {
         if (manualRefreshJob?.isActive == true) return
         manualRefreshJob = viewModelScope.launch {
+            _ui.value = _ui.value.copy(isRefreshing = true, info = null)
             try {
                 Repository.api.refreshSubscription()
                 refresh()
             } catch (e: ApiException) {
                 if (e.code == "UNAUTHORIZED") logout(releaseOnServer = false)
                 else _ui.value = _ui.value.copy(info = e.message)
+            } finally {
+                _ui.value = _ui.value.copy(isRefreshing = false)
             }
         }
     }
