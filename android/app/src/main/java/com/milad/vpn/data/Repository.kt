@@ -25,7 +25,7 @@ object Repository {
     fun publishAccount(a: Account) { _account.value = a }
 
     fun logout() {
-        session.clear()
-        _account.value = null
+        session.clearAuthenticationPreservingOfflineData()
+        _account.value = session.loadAccount()
     }
 }
