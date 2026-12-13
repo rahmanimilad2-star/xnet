@@ -6,7 +6,6 @@ const sec = require('./security');
 const { parseLink, describeLink, LinkError } = require('./links');
 const { GB, getUsage, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES } = require('./services');
 const stats = require('./stats');
-const prov = require('./provision');
 const pg = require('./pasarguard');
 const guardPanel = require('./guard');
 const subs = require('./subscriptions');
@@ -106,8 +105,7 @@ function adminUserView(u) {
     device_session_expires_at: sessions.status(u.id, u.token_version).expires_at,
     config_ids: configIds, allowed_config_count: allowedConfigs(u).length,
     online: (acc.rate_up_bps + acc.rate_down_bps) > 0,
-    xui_clients: prov.clientsOf(u.id).map((c) => ({ server: c.server_name, inbound_id: c.inbound_id, protocol: c.protocol, email: c.email, enabled: !!c.enabled_on_xui, used_bytes: Math.max(0, c.up_bytes - c.base_up) + Math.max(0, c.down_bytes - c.base_down), last_error: c.last_error })),
-    provision_error: u.provision_error ? JSON.parse(u.provision_error) : null,
+    xui_clients: [], provision_error: null, // compatibility fields only; no external XUI calls
     subscriptions: getDb().prepare("SELECT id,name,url,enabled,last_error,last_count FROM subscriptions WHERE scope='users' AND user_ids LIKE ?").all(`%${u.id}%`),
     last_login_at: u.last_login_at, last_seen_at: u.last_seen_at, created_at: u.created_at, updated_at: u.updated_at,
   };
@@ -319,7 +317,7 @@ r.get('/api/admin/dashboard', requireAdmin, () => {
     if (u.last_connect_at && now - u.last_connect_at < 86400000) counts.connected_24h++;
   }
   const cfg = db.prepare('SELECT COUNT(*) total, SUM(enabled) enabled FROM configs').get();
-  const servers = db.prepare('SELECT id,name,country,enabled,last_sync_at,last_sync_error FROM servers ORDER BY id').all();
+  const servers = []; // no 3X-UI operational dependency
   return { users: counts, total_traffic_bytes: traffic, configs: { total: cfg.total, enabled: cfg.enabled || 0 }, servers };
 });
 
@@ -343,23 +341,11 @@ function parseUserBody(b, partial) {
     expires_at: b.expires_at === null ? null : v.int(b.expires_at, 'تاریخ انقضا', { min: 0, optional: true }),
     days: v.int(b.days, 'تعداد روز', { min: 0, max: 36500, optional: true }),
     group_id: b.group_id === null ? null : v.int(b.group_id, 'گروه', { min: 1, optional: true }),
-    xui_email: b.xui_email === null || b.xui_email === '' ? null : v.str(b.xui_email, 'ایمیل 3X-UI', { max: 128, re: /^[^\s/]+$/, optional: true }),
     note: v.str(b.note, 'یادداشت', { max: 500, optional: true }),
     config_ids: v.ids(b.config_ids, 'کانفیگ‌ها', { optional: true }),
-    provision_server_id: b.provision_server_id == null || b.provision_server_id === '' ? null : v.int(b.provision_server_id, 'سرور Provisioning', { min: 1, optional: true }),
-    provision_inbound_id: b.provision_inbound_id == null || b.provision_inbound_id === '' ? null : v.int(b.provision_inbound_id, 'Inbound Provisioning', { min: 1, optional: true }),
-    auto_provision: v.bool(b.auto_provision, 'ساخت خودکار', { optional: true }),
   };
   if (out.group_id) checkIdsExist('groups', [out.group_id], 'گروه‌ها');
   checkIdsExist('configs', out.config_ids, 'کانفیگ‌ها');
-  if (!partial && out.provision_server_id != null) {
-    const server = getDb().prepare('SELECT * FROM servers WHERE id=? AND enabled=1').get(out.provision_server_id);
-    if (!server) throw new HttpError(400, 'VALIDATION', 'سرور Provisioning معتبر یا فعال نیست');
-    const targets = prov.provisionTargets(server);
-    if (out.provision_inbound_id != null && !targets.includes(out.provision_inbound_id)) {
-      throw new HttpError(400, 'VALIDATION', 'Inbound انتخاب‌شده برای این سرور مجاز نیست');
-    }
-  }
   return out;
 }
 function userAssignConfigs(userId, configIds) {
@@ -390,21 +376,14 @@ r.post('/api/admin/users', requireAdmin, async (ctx) => {
 
   const id = tx((db) => {
     const res = db.prepare(`INSERT INTO users(username,password_hash,status,quota_bytes,expires_at,xui_email,group_id,note,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(b.username, sec.hashPassword(b.password), b.status || 'active', gbToBytes(quotaGb), expires, b.xui_email ?? null, b.group_id ?? null, b.note || '', now, now);
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(b.username, sec.hashPassword(b.password), b.status || 'active', gbToBytes(quotaGb), expires, null, b.group_id ?? null, b.note || '', now, now);
     const uid = Number(res.lastInsertRowid);
     if (b.config_ids) userAssignConfigs(uid, b.config_ids);
     return uid;
   });
   audit(`admin:${ctx.admin.username}`, 'user.create', `user:${id}`, { username: b.username }, ctx.ip);
-  // Automatically create this user's clients on the selected 3X-UI inbounds (with quota + expiry).
-  const provision = b.auto_provision === false
-    ? { created: [], errors: [], skipped: true }
-    : await prov.provisionUser(getUserOr404(id), {
-      server_id: b.provision_server_id,
-      inbound_id: b.provision_inbound_id,
-    });
   ctx.status = 201;
-  return { user: adminUserView(getUserOr404(id)), provision };
+  return { user: adminUserView(getUserOr404(id)), provision: { created: [], errors: [], skipped: true } };
 });
 
 r.put('/api/admin/users/:id', requireAdmin, async (ctx) => {
@@ -421,16 +400,13 @@ r.put('/api/admin/users/:id', requireAdmin, async (ctx) => {
   if (b.expires_at !== undefined) put('expires_at', b.expires_at);
   else if (b.days !== undefined) put('expires_at', b.days ? Date.now() + b.days * 86400000 : null);
   if (b.group_id !== undefined) put('group_id', b.group_id);
-  if (b.xui_email !== undefined) put('xui_email', b.xui_email);
   if (b.note !== undefined) put('note', b.note);
   tx(() => {
     if (set.length) db.prepare(`UPDATE users SET ${set.join(',')}, updated_at=? WHERE id=?`).run(...vals, Date.now(), u.id);
     if (b.config_ids) userAssignConfigs(u.id, b.config_ids);
   });
   audit(`admin:${ctx.admin.username}`, 'user.update', `user:${u.id}`, { fields: changed.concat(b.config_ids ? ['config_ids'] : []) }, ctx.ip);
-  let xui_errors = [];
-  if (changed.some((c) => ['status', 'quota_bytes', 'expires_at'].includes(c))) xui_errors = await prov.pushLimits(getUserOr404(u.id));
-  return { user: adminUserView(getUserOr404(u.id)), xui_errors };
+  return { user: adminUserView(getUserOr404(u.id)), xui_errors: [] };
 });
 
 r.post('/api/admin/users/:id/renew', requireAdmin, async (ctx) => {
@@ -446,10 +422,7 @@ r.post('/api/admin/users/:id/renew', requireAdmin, async (ctx) => {
     if (reset) db.prepare('UPDATE user_server_usage SET base_up=up_bytes, base_down=down_bytes WHERE user_id=?').run(u.id);
   });
   audit(`admin:${ctx.admin.username}`, 'user.renew', `user:${u.id}`, { add_days: addDays, add_gb: addGb, reset_usage: reset }, ctx.ip);
-  const xui_errors = [];
-  if (reset) xui_errors.push(...await prov.resetTraffic(getUserOr404(u.id)));
-  xui_errors.push(...await prov.pushLimits(getUserOr404(u.id)));
-  return { user: adminUserView(getUserOr404(u.id)), xui_errors };
+  return { user: adminUserView(getUserOr404(u.id)), xui_errors: [] };
 });
 
 // Free a user's device slot (lost / reset phone). Their current token stops working.
@@ -462,21 +435,17 @@ r.post('/api/admin/users/:id/release-device', requireAdmin, (ctx) => {
 
 r.delete('/api/admin/users/:id', requireAdmin, async (ctx) => {
   const u = getUserOr404(+ctx.params.id);
-  const cfgIds = prov.clientsOf(u.id).map((c) => c.config_id).filter(Boolean);
-  const xui_errors = await prov.deprovisionUser(u.id);
+  const legacyConfigIds = getDb().prepare("SELECT config_id FROM user_clients WHERE user_id=? AND config_id IS NOT NULL").all(u.id).map((x) => x.config_id);
   tx((db) => {
     db.prepare('DELETE FROM users WHERE id=?').run(u.id);
-    for (const cid of cfgIds) db.prepare('DELETE FROM configs WHERE id=?').run(cid); // per-user generated configs
+    for (const cid of legacyConfigIds) db.prepare("DELETE FROM configs WHERE id=? AND source='xui'").run(cid);
   });
-  audit(`admin:${ctx.admin.username}`, 'user.delete', `user:${u.id}`, { username: u.username, xui_errors: xui_errors.length }, ctx.ip);
-  return { ok: true, xui_errors };
+  audit(`admin:${ctx.admin.username}`, 'user.delete', `user:${u.id}`, { username: u.username, legacy_configs_removed: legacyConfigIds.length }, ctx.ip);
+  return { ok: true, xui_errors: [] };
 });
 
-r.post('/api/admin/users/:id/provision', requireAdmin, async (ctx) => {
-  const u = getUserOr404(+ctx.params.id);
-  const provision = await prov.provisionUser(u);
-  audit(`admin:${ctx.admin.username}`, 'user.provision', `user:${u.id}`, { created: provision.created.length, errors: provision.errors.length }, ctx.ip);
-  return { user: adminUserView(getUserOr404(u.id)), provision };
+r.post('/api/admin/users/:id/provision', requireAdmin, () => {
+  throw new HttpError(410, 'PROVISIONING_DISABLED', 'ساخت خودکار 3X-UI غیرفعال است؛ کانفیگ‌ها از Subscription دریافت می‌شوند.');
 });
 
 // ---- groups
@@ -696,71 +665,12 @@ r.delete('/api/admin/subscriptions/:id', requireAdmin, (ctx) => {
   return { ok: true };
 });
 
-// ---- 3X-UI servers (stats source)
-const serverView = (s) => ({ id: s.id, name: s.name, country: s.country, xui_url: s.xui_url, xui_username: s.xui_username, has_password: !!s.xui_password_enc, enabled: !!s.enabled, last_sync_at: s.last_sync_at, last_sync_error: s.last_sync_error,
-  public_host: s.public_host || '', effective_host: prov.publicHost(s), provision_inbounds: prov.provisionTargets(s),
-  client_count: getDb().prepare('SELECT COUNT(*) n FROM user_clients WHERE server_id=?').get(s.id).n });
-function parseServerBody(b, partial) {
-  const opt = { optional: partial };
-  const url = v.str(b.xui_url, 'آدرس پنل 3X-UI', { max: 300, optional: true });
-  if (url) { try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { throw new HttpError(400, 'VALIDATION', 'آدرس پنل 3X-UI نامعتبر است'); } }
-  return {
-    name: v.str(b.name, 'نام سرور', { min: 1, max: 100, ...opt }),
-    country: v.str(b.country, 'کشور', { max: 64, optional: true }),
-    xui_url: url, xui_username: v.str(b.xui_username, 'نام کاربری 3X-UI', { max: 100, optional: true }),
-    xui_password: v.str(b.xui_password, 'رمز 3X-UI', { max: 200, optional: true }),
-    enabled: v.bool(b.enabled, 'وضعیت', { optional: true }),
-    public_host: v.str(b.public_host, 'آدرس عمومی سرور', { max: 253, re: /^[a-zA-Z0-9.:\-\[\]]*$/, optional: true }),
-    provision_inbounds: v.ids(b.provision_inbounds, 'inboundها', { optional: true }),
-  };
-}
-r.get('/api/admin/servers', requireAdmin, () => ({ servers: getDb().prepare('SELECT * FROM servers ORDER BY id').all().map(serverView) }));
-r.post('/api/admin/servers', requireAdmin, (ctx) => {
-  const b = parseServerBody(ctx.body, false); const now = Date.now();
-  const res = getDb().prepare('INSERT INTO servers(name,country,xui_url,xui_username,xui_password_enc,enabled,public_host,provision_inbounds,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .run(b.name, b.country || '', b.xui_url || '', b.xui_username || '', sec.encryptSecret(b.xui_password || ''), b.enabled === false ? 0 : 1, b.public_host || '', JSON.stringify(b.provision_inbounds || []), now, now);
-  audit(`admin:${ctx.admin.username}`, 'server.create', `server:${res.lastInsertRowid}`, { name: b.name }, ctx.ip);
-  ctx.status = 201;
-  return { server: serverView(getDb().prepare('SELECT * FROM servers WHERE id=?').get(res.lastInsertRowid)) };
-});
-r.put('/api/admin/servers/:id', requireAdmin, (ctx) => {
-  const s = getDb().prepare('SELECT * FROM servers WHERE id=?').get(+ctx.params.id);
-  if (!s) throw new HttpError(404, 'NOT_FOUND', 'سرور پیدا نشد');
-  const b = parseServerBody(ctx.body, true);
-  const set = []; const vals = [];
-  const put = (c, val) => { set.push(`${c}=?`); vals.push(val); };
-  if (b.name !== undefined) put('name', b.name);
-  if (b.country !== undefined) put('country', b.country);
-  if (b.xui_url !== undefined) put('xui_url', b.xui_url);
-  if (b.xui_username !== undefined) put('xui_username', b.xui_username);
-  if (b.xui_password) put('xui_password_enc', sec.encryptSecret(b.xui_password));
-  if (b.enabled !== undefined) put('enabled', b.enabled ? 1 : 0);
-  if (b.public_host !== undefined) put('public_host', b.public_host);
-  if (b.provision_inbounds !== undefined) put('provision_inbounds', JSON.stringify(b.provision_inbounds));
-  getDb().prepare(`UPDATE servers SET ${set.concat('updated_at=?').join(',')} WHERE id=?`).run(...vals, Date.now(), s.id);
-  audit(`admin:${ctx.admin.username}`, 'server.update', `server:${s.id}`, { fields: Object.keys(ctx.body).filter((k) => k !== 'xui_password') }, ctx.ip);
-  return { server: serverView(getDb().prepare('SELECT * FROM servers WHERE id=?').get(s.id)) };
-});
-r.delete('/api/admin/servers/:id', requireAdmin, (ctx) => {
-  const res = getDb().prepare('DELETE FROM servers WHERE id=?').run(+ctx.params.id);
-  if (!res.changes) throw new HttpError(404, 'NOT_FOUND', 'سرور پیدا نشد');
-  audit(`admin:${ctx.admin.username}`, 'server.delete', `server:${ctx.params.id}`, null, ctx.ip);
-  return { ok: true };
-});
-// Test the connection and list inbounds (to choose where user clients are created).
-r.get('/api/admin/servers/:id/inbounds', requireAdmin, async (ctx) => {
-  const s = getDb().prepare('SELECT * FROM servers WHERE id=?').get(+ctx.params.id);
-  if (!s) throw new HttpError(404, 'NOT_FOUND', 'سرور پیدا نشد');
-  try {
-    const x = prov.clientFor(s); await x.login();
-    const list = await x.listInbounds();
-    return { inbounds: list.map((i) => ({ id: i.id, remark: i.remark, protocol: i.protocol, port: i.port, enable: i.enable,
-      network: i.streamSettings.network || 'tcp', security: i.streamSettings.security || 'none', clients: (i.settings.clients || []).length,
-      supported: ['vless', 'vmess', 'trojan', 'shadowsocks'].includes(i.protocol) })) };
-  } catch (e) {
-    throw new HttpError(502, 'XUI_ERROR', `اتصال به 3X-UI ناموفق بود: ${e.message}`);
-  }
-});
+// Legacy 3X-UI endpoints are disabled. Existing rows are preserved, never contacted.
+r.get('/api/admin/servers', requireAdmin, () => ({ servers: [] }));
+r.post('/api/admin/servers', requireAdmin, () => { throw new HttpError(410, 'XUI_DISABLED', 'مدیریت 3X-UI غیرفعال است.'); });
+r.put('/api/admin/servers/:id', requireAdmin, () => { throw new HttpError(410, 'XUI_DISABLED', 'مدیریت 3X-UI غیرفعال است.'); });
+r.delete('/api/admin/servers/:id', requireAdmin, () => { throw new HttpError(410, 'XUI_DISABLED', 'رکوردهای قدیمی برای جلوگیری از حذف ناخواسته حفظ شده‌اند.'); });
+r.get('/api/admin/servers/:id/inbounds', requireAdmin, () => { throw new HttpError(410, 'XUI_DISABLED', 'اتصال به 3X-UI غیرفعال است.'); });
 r.post('/api/admin/stats/sync', requireAdmin, async (ctx) => {
   const result = await stats.syncAll(() => {});
   audit(`admin:${ctx.admin.username}`, 'stats.manual_sync', null, result, ctx.ip);

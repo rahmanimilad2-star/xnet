@@ -113,4 +113,4 @@ async function syncMappedUsage(baseUrl, apiKey) {
   return { synced: updates.length, missing: missing.length };
 }
 
-module.exports = { normalizeBaseUrl, getStoredSettings, testConnection, listSubscriptions, trafficBreakdown, syncMappedUsage };
+module.exports = { normalizeBaseUrl, getStoredSettings, safeSubscription, testConnection, listSubscriptions, trafficBreakdown, syncMappedUsage };

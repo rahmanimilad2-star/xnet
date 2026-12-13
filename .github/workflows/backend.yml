@@ -24,5 +24,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: JavaScript syntax checks
+        run: for file in src/*.js public/app.js test/*.js; do node --check "$file"; done
       - name: Backend regression tests
         run: npm test

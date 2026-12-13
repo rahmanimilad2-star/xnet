@@ -13,12 +13,6 @@
   };
   const fmtSpeed = (bps) => `${fmtBytes(bps || 0)}/s`;
   const fb = (b) => `<bdi>${fmtBytes(b)}</bdi>`; // traffic value isolated for correct RTL order
-  const provisionMsg = (p) => {
-    if (!p) return '';
-    if (!p.created.length && !p.errors.length) return ''; // no auto-provisioning configured (e.g. manual configs only)
-    return ` · ${p.created.length.toLocaleString('fa-IR')} کلاینت در 3X-UI ساخته شد${p.errors.length ? ` · ${p.errors.length.toLocaleString('fa-IR')} خطا: ${p.errors[0].error}` : ''}`;
-  };
-  const xuiErr = (r) => (r?.xui_errors?.length ? ` · خطای 3X-UI: ${r.xui_errors[0].error}` : '');
   const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
   const fmtDay = (ms) => (ms ? new Date(ms).toLocaleDateString('fa-IR') : 'نامحدود');
   const toDateInput = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
@@ -35,9 +29,9 @@
   const hostOf = (url) => { try { return new URL(url).host; } catch { return url || ''; } };
   const initial = (name) => esc(String(name || '?').trim().charAt(0) || '?');
   const STATUS = { ACTIVE: ['فعال', 'ok'], BLOCKED: ['مسدود', 'bad'], EXPIRED: ['منقضی', 'warn'], QUOTA_EXCEEDED: ['اتمام حجم', 'warn'] };
-  const SOURCE = { manual: 'دستی', subscription: 'Subscription', xui: '3X-UI خودکار' };
+  const SOURCE = { manual: 'دستی', subscription: 'Subscription', xui: 'قدیمی' };
   const SCOPE = { all: 'همه کاربران', groups: 'گروه‌ها', users: 'کاربران خاص' };
-  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', servers: 'سرورها', configs: 'لینک‌ها و کانفیگ‌ها', groups: 'گروه‌ها', audit: 'رویدادها', settings: 'تنظیمات' };
+  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', providers: 'پنل‌های خارجی', configs: 'لینک‌ها و کانفیگ‌ها', groups: 'گروه‌ها', audit: 'رویدادها', settings: 'تنظیمات' };
 
   // Small stroke icon set (inline SVG; no external assets, CSP-safe).
   const P = {
@@ -62,9 +56,9 @@
   const copyField = (value, label = 'کپی') => `<div class="copy-field"><bdi class="mono" title="${esc(value)}">${esc(truncMid(value, 64))}</bdi><button type="button" class="btn sm" data-copy="${esc(value)}">${ic('copy')}${esc(label)}</button></div>`;
   /** Widths are applied through the CSSOM (inline style attributes are blocked by the CSP). */
   const paint = (root = document) => $$('[data-pct]', root).forEach((el) => { el.style.width = `${Math.max(0, Math.min(100, +el.dataset.pct || 0))}%`; });
-  const usagePct = (u) => (u.unlimited || !u.quota_bytes ? 0 : Math.min(100, (u.used_bytes / u.quota_bytes) * 100));
+  const usagePct = (u) => (!u.usage_known || u.unlimited || !u.quota_bytes ? null : Math.min(100, (u.used_bytes / u.quota_bytes) * 100));
   const usageBar = (u, cls = '') => {
-    if (u.unlimited) return '';
+    if (!u.usage_known || u.unlimited) return '';
     const p = usagePct(u);
     return `<div class="bar ${cls} ${p >= 100 ? 'full' : p >= 80 ? 'warn' : ''}"><i data-pct="${p}"></i></div>`;
   };
@@ -154,18 +148,14 @@
   $$('#sidebar a').forEach((a) => a.addEventListener('click', () => { go(a.dataset.page); setMenu(false); }));
 
   /** Header status chip: derived only from real server sync data. */
-  async function refreshStatus(servers) {
+  async function refreshStatus() {
     const el = $('#sys-status');
     try {
-      const list = servers || (await api('GET', '/api/admin/servers')).servers;
-      const active = list.filter((s) => s.enabled);
-      const bad = active.filter((s) => s.last_sync_error).length;
-      const ok = active.filter((s) => s.last_sync_at && !s.last_sync_error).length;
-      if (!active.length) { el.className = 'badge'; el.textContent = 'سرور فعالی ثبت نشده'; }
-      else if (bad) { el.className = 'badge bad'; el.textContent = `${fa(bad)} سرور با خطا`; }
-      else if (ok === active.length) { el.className = 'badge ok'; el.textContent = `${fa(ok)} سرور متصل`; }
-      else { el.className = 'badge warn'; el.textContent = `${fa(active.length - ok)} سرور بررسی نشده`; }
-    } catch { el.className = 'badge'; el.textContent = 'وضعیت سرورها نامشخص'; }
+      const [g, p] = await Promise.all([api('GET', '/api/admin/guard/status'), api('GET', '/api/admin/pasarguard/status')]);
+      const count = Number(!!g.configured) + Number(!!p.configured);
+      el.className = count === 2 ? 'badge ok' : count === 1 ? 'badge warn' : 'badge';
+      el.textContent = count ? `${fa(count)} پنل خارجی تنظیم شده` : 'پنل خارجی تنظیم نشده';
+    } catch { el.className = 'badge'; el.textContent = 'وضعیت پنل‌ها نامشخص'; }
   }
 
   const pages = {};
@@ -201,25 +191,20 @@
       api('GET', '/api/admin/users').catch(() => ({ users: [] })),
       api('GET', '/api/admin/audit?limit=8').catch(() => ({ logs: [] })),
     ]);
-    const healthy = d.servers.filter((x) => x.enabled && x.last_sync_at && !x.last_sync_error).length;
     const stat = (label, value, sub, icon, cls = '') => `<div class="card stat"><div class="stat-top"><span class="l">${esc(label)}</span><span class="stat-ic ${cls}">${ic(icon)}</span></div><div><div class="n">${value}</div><div class="s">${sub}</div></div></div>`;
-    const recentUsers = ur.users.slice(0, 6).map((u) => `<div class="list-row"><div class="main"><span class="avatar">${initial(u.username)}</span><div><strong>${esc(u.username)}</strong><small>${u.unlimited ? 'نامحدود' : `${fb(u.used_bytes)} از ${fb(u.quota_bytes)}`} · ${fmtDay(u.expires_at)}</small></div></div>${statusBadge(u.status)}</div>`).join('') || '<div class="list-empty">هنوز کاربری ساخته نشده</div>';
+    const recentUsers = ur.users.slice(0, 6).map((u) => `<div class="list-row"><div class="main"><span class="avatar">${initial(u.username)}</span><div><strong>${esc(u.username)}</strong><small>${!u.usage_known ? 'مصرف نامشخص' : u.unlimited ? 'نامحدود' : `${fb(u.used_bytes)} از ${fb(u.quota_bytes)}`} · ${fmtDay(u.expires_at)}</small></div></div>${statusBadge(u.status)}</div>`).join('') || '<div class="list-empty">هنوز کاربری ساخته نشده</div>';
     const activity = ar.logs.map((l) => `<div class="list-row"><div class="main"><span class="act-ic">${ic('activity')}</span><div><strong>${esc(ACTIONS[l.action] || l.action)}</strong><small><bdi class="mono">${esc(l.actor)}</bdi>${l.target ? ` · <bdi class="mono">${esc(l.target)}</bdi>` : ''}</small></div></div><span class="muted">${ago(l.created_at)}</span></div>`).join('') || '<div class="list-empty">رویدادی ثبت نشده</div>';
     $('#page').innerHTML = `
-      ${pageHead('داشبورد', 'نمای کلی کاربران، سرورها و سرویس', `<button class="btn" id="sync-btn">${ic('refresh')}همگام‌سازی آمار</button>`)}
+      ${pageHead('داشبورد', 'نمای کلی کاربران، اشتراک‌ها و پنل‌های خارجی', `<button class="btn" id="sync-btn">${ic('refresh')}همگام‌سازی آمار</button>`)}
       <div class="stats">
         ${stat('کاربران', fa(d.users.total), `${fa(d.users.online)} آنلاین · ${fa(d.users.connected_24h)} متصل در ۲۴ ساعت`, 'users')}
         ${stat('اشتراک‌های فعال', fa(d.users.ACTIVE), `${fa(d.users.EXPIRED)} منقضی · ${fa(d.users.QUOTA_EXCEEDED)} اتمام حجم`, 'check', 'ok')}
-        ${stat('سرورها', fa(d.servers.length), d.servers.length ? `${fa(healthy)} متصل از ${fa(d.servers.length)}` : 'سروری ثبت نشده', 'server', 'info')}
+        ${stat('پنل‌های خارجی', 'Guard · PG', 'مدیریت اتصال و آمار در بخش پنل‌ها', 'plug', 'info')}
         ${stat('کانفیگ‌ها', fa(d.configs.enabled), `فعال از ${fa(d.configs.total)} · مصرف کل ${fb(d.total_traffic_bytes)}`, 'link', 'warn')}
       </div>
       <div class="grid-2 section">
         <div class="card">
-          <div class="card-head"><h3>سلامت سرورها</h3><span class="muted">آخرین همگام‌سازی آمار از 3X-UI</span></div>
-          <div class="table-wrap"><table class="compact"><thead><tr><th>سرور</th><th>وضعیت</th><th>آخرین بررسی</th><th>خطا</th></tr></thead><tbody>
-          ${d.servers.map((x) => { const [t, c] = serverState(x); return `<tr><td><strong>${esc(x.name)}</strong> <span class="muted">${esc(x.country)}</span></td><td>${badge(t, c)}</td><td class="num">${ago(x.last_sync_at)}</td><td class="cell-trunc"><bdi class="mono trunc" title="${esc(x.last_sync_error || '')}">${esc(x.last_sync_error || '—')}</bdi></td></tr>`; }).join('') || '<tr><td colspan="4" class="empty">سروری ثبت نشده است</td></tr>'}
-          </tbody></table></div>
-        </div>
+          <div class="card-head"><h3>پنل‌های خارجی</h3><span class="muted">همگام‌سازی فقط خواندنی</span></div><div class="list-row"><div class="main"><span class="act-ic">${ic('plug')}</span><div><strong>Guard و PasarGuard</strong><small>اتصال و نگاشت حساب‌ها از بخش پنل‌های خارجی مدیریت می‌شود.</small></div></div><button class="btn sm" data-goto="providers">مدیریت پنل‌ها</button></div></div>
         <div class="card">
           <div class="card-head"><h3>وضعیت اشتراک‌ها</h3><span class="muted">بر اساس داده واقعی کاربران</span></div>
           <div class="mini-stats"><div><span>آنلاین (۱۰ دقیقه)</span><strong>${fa(d.users.online)}</strong></div><div><span>مسدود</span><strong>${fa(d.users.BLOCKED)}</strong></div><div><span>کل مصرف</span><strong>${fb(d.total_traffic_bytes)}</strong></div></div>
@@ -232,7 +217,8 @@
     $$('#page [data-goto]').forEach((b) => b.addEventListener('click', () => go(b.dataset.goto)));
     $('#sync-btn').addEventListener('click', guard(async () => {
       const r = await api('POST', '/api/admin/stats/sync');
-      toast(r.skipped ? 'همگام‌سازی در حال اجراست' : `همگام شد: ${r.servers} سرور${r.errors.length ? `، ${r.errors.length} خطا` : ''}`, r.errors?.length);
+      const total = Number(r.providers?.guard?.synced || 0) + Number(r.providers?.pasarguard?.synced || 0);
+      toast(r.skipped ? 'همگام‌سازی در حال اجراست' : `همگام‌سازی انجام شد · ${fa(total)} حساب`, r.errors?.length);
       refreshStatus(); reload();
     }));
   };
@@ -240,8 +226,8 @@
   // -------------------------------------------------------------- users
   let cache = { groups: [], configs: [], users: [], servers: [], subs: [] };
   async function loadRefs() {
-    const [g, c, s, sub] = await Promise.all([api('GET', '/api/admin/groups'), api('GET', '/api/admin/configs'), api('GET', '/api/admin/servers'), api('GET', '/api/admin/subscriptions')]);
-    cache.groups = g.groups; cache.configs = c.configs; cache.servers = s.servers; cache.subs = sub.subscriptions;
+    const [g, c, sub] = await Promise.all([api('GET', '/api/admin/groups'), api('GET', '/api/admin/configs'), api('GET', '/api/admin/subscriptions')]);
+    cache.groups = g.groups; cache.configs = c.configs; cache.servers = []; cache.subs = sub.subscriptions;
   }
   const groupOptions = (sel) => `<option value="">— بدون گروه —</option>${cache.groups.map((g) => `<option value="${g.id}" ${g.id === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}`;
   const configChecklist = (selected = []) => `<div class="checklist">${cache.configs.filter((c) => c.scope === 'users').map((c) => `
@@ -253,7 +239,7 @@
     const { users } = await api('GET', '/api/admin/users');
     cache.users = users;
     $('#page').innerHTML = `
-      ${pageHead('کاربران', 'مدیریت کاربران، اشتراک‌ها و provisioning در 3X-UI', `<button class="btn primary" id="add-user">${ic('plus')}افزودن کاربر</button>`)}
+      ${pageHead('کاربران', 'مدیریت حساب‌ها، اعتبار و دسترسی کانفیگ‌ها', `<button class="btn primary" id="add-user">${ic('plus')}افزودن کاربر</button>`)}
       <div class="toolbar">
         <div class="search">${ic('search')}<input id="user-q" placeholder="جستجوی نام کاربری یا یادداشت…"></div>
         <span class="spacer"></span><span class="muted" id="user-count"></span>
@@ -266,9 +252,9 @@
       $('#users-body').innerHTML = list.map((u) => `<tr>
           <td><div class="user-cell"><span class="avatar">${initial(u.username)}</span><div class="meta"><strong>${esc(u.username)}</strong>${u.note ? `<span class="sub-line trunc">${esc(u.note)}</span>` : `<span class="sub-line">آخرین اتصال: ${ago(u.last_connect_at)}</span>`}</div></div></td>
           <td class="num"><bdi>${u.unlimited ? 'نامحدود' : fmtBytes(u.quota_bytes)}</bdi><span class="sub-line">${esc(groupName(u.group_id) || 'بدون گروه')} · ${fa(u.allowed_config_count)} کانفیگ</span></td>
-          <td class="num"><bdi>${fmtBytes(u.used_bytes)}</bdi> <span class="muted">از</span> <bdi>${u.unlimited ? 'نامحدود' : fmtBytes(u.quota_bytes)}</bdi>${usageBar(u)}</td>
+          <td class="num"><bdi>${u.usage_known ? fmtBytes(u.used_bytes) : 'نامشخص'}</bdi> <span class="muted">از</span> <bdi>${u.unlimited ? 'نامحدود' : fmtBytes(u.quota_bytes)}</bdi>${usageBar(u)}</td>
           <td class="num">${fmtDay(u.expires_at)}${u.days_left != null ? `<span class="sub-line">${fa(u.days_left)} روز مانده</span>` : ''}</td>
-          <td><div class="badges">${statusBadge(u.status)}${u.online ? badge('آنلاین', 'info') : ''}${u.provision_error ? '<span class="badge bad" title="ساخت کلاینت در 3X-UI ناقص است">3X-UI ⚠</span>' : ''}</div></td>
+          <td><div class="badges">${statusBadge(u.status)}${u.online ? badge('آنلاین', 'info') : ''}</div></td>
           <td class="actions"><div class="btn-group">
             <button class="btn sm primary-soft" data-act="detail" data-id="${u.id}">${ic('eye')}مشاهده</button>
             <button class="btn sm ghost" data-act="edit" data-id="${u.id}">ویرایش</button>
@@ -293,7 +279,7 @@
     if (act === 'detail') userDetail(u);
     if (act === 'edit') userForm(u);
     if (act === 'renew') renewForm(u);
-    if (act === 'toggle') { const r = await api('PUT', `/api/admin/users/${u.id}`, { status: u.user_status === 'blocked' ? 'active' : 'blocked' }); closeModal(); toast(`وضعیت تغییر کرد${xuiErr(r)}`, !!r.xui_errors?.length); reload(); }
+    if (act === 'toggle') { await api('PUT', `/api/admin/users/${u.id}`, { status: u.user_status === 'blocked' ? 'active' : 'blocked' }); closeModal(); toast('وضعیت تغییر کرد'); reload(); }
     if (act === 'release' && confirmBox(`Session کاربر «${u.username}» ریست شود؟ ورود فعلی او باطل می‌شود و می‌تواند دوباره با نام کاربری و رمز خودش وارد شود. حساب، اشتراک و حجم تغییری نمی‌کند.`)) {
       const r = await api('POST', `/api/admin/users/${u.id}/release-device`);
       const released = !!r.released;
@@ -301,39 +287,34 @@
       toast(released ? 'Session ریست شد؛ کاربر می‌تواند دوباره وارد شود' : 'این کاربر Session فعالی نداشت', false);
       reload();
     }
-    if (act === 'provision') { const r = await api('POST', `/api/admin/users/${u.id}/provision`); closeModal(); toast(`Provisioning انجام شد${provisionMsg(r.provision)}`, r.provision.errors.length > 0); reload(); }
-    if (act === 'del' && confirmBox(`کاربر «${u.username}» حذف شود؟ کلاینت‌های او در 3X-UI هم حذف می‌شوند.`)) { const r = await api('DELETE', `/api/admin/users/${u.id}`); closeModal(); toast(`کاربر حذف شد${xuiErr(r)}`, !!r.xui_errors?.length); reload(); }
+    if (act === 'del' && confirmBox(`کاربر «${u.username}» حذف شود؟`)) { await api('DELETE', `/api/admin/users/${u.id}`); closeModal(); toast('کاربر حذف شد'); reload(); }
   }
 
   function userDetail(u) {
-    const remaining = u.unlimited ? 'نامحدود' : fmtBytes(Math.max(0, u.quota_bytes - u.used_bytes));
+    const remaining = !u.usage_known ? 'نامشخص' : u.unlimited ? 'نامحدود' : fmtBytes(Math.max(0, u.quota_bytes - u.used_bytes));
     const configs = (u.config_ids || []).map((id) => cache.configs.find((c) => c.id === id)).filter(Boolean);
     const subs = u.subscriptions || [];
-    const clients = u.xui_clients || [];
-    const perr = u.provision_error ? (Array.isArray(u.provision_error) ? u.provision_error : [u.provision_error]) : [];
     const section = (title, meta, body) => `<section class="ud-section"><header><h3>${esc(title)}</h3><span class="muted">${meta}</span></header>${body}</section>`;
     openModal(`کاربر ${u.username}`, `
       <div class="ud-head">
         <div class="ud-id"><span class="avatar lg">${initial(u.username)}</span><div><h2>${esc(u.username)}</h2>
-          <div class="badges">${statusBadge(u.status)}${u.online ? badge('آنلاین', 'info') : badge('آفلاین')}${perr.length ? badge('خطای Provisioning', 'bad') : clients.length ? badge('Provisioned', 'brand') : ''}</div></div></div>
+          <div class="badges">${statusBadge(u.status)}${u.online ? badge('آنلاین', 'info') : badge('آفلاین')}</div></div></div>
         <div class="btn-group">
           <button class="btn sm" data-uact="edit">ویرایش</button>
           <button class="btn sm" data-uact="renew">تمدید / حجم</button>
-          <button class="btn sm" data-uact="provision">${ic('refresh')}Re-provision</button>
           <button class="btn sm" data-uact="toggle">${u.user_status === 'blocked' ? 'رفع مسدودی' : 'مسدود'}</button>
           <button class="btn sm ${u.device_session_active ? 'primary-soft' : 'ghost'}" data-uact="release" ${u.device_session_active ? '' : 'disabled title="این کاربر Session فعالی ندارد"'}>${u.device_session_active ? 'Reset Session' : 'بدون Session فعال'}</button>
           <button class="btn sm danger" data-uact="del">حذف</button>
         </div>
       </div>
       <div class="ud-stats">
-        <div class="ud-stat"><span>مصرف‌شده</span><strong><bdi>${fmtBytes(u.used_bytes)}</bdi></strong><small>از ${u.unlimited ? 'نامحدود' : fb(u.quota_bytes)}</small></div>
-        <div class="ud-stat"><span>باقی‌مانده</span><strong><bdi>${remaining}</bdi></strong><small>${u.unlimited ? 'بدون سقف حجم' : `${fa(Math.round(100 - usagePct(u)))}٪ از سهمیه`}</small></div>
+        <div class="ud-stat"><span>مصرف‌شده</span><strong><bdi>${u.usage_known ? fmtBytes(u.used_bytes) : 'نامشخص'}</bdi></strong><small>از ${u.unlimited ? 'نامحدود' : fb(u.quota_bytes)}</small></div>
+        <div class="ud-stat"><span>باقی‌مانده</span><strong><bdi>${remaining}</bdi></strong><small>${!u.usage_known ? 'آمار مصرف هنوز دریافت نشده' : u.unlimited ? 'بدون سقف حجم' : `${fa(Math.round(100 - usagePct(u)))}٪ از سهمیه`}</small></div>
         <div class="ud-stat"><span>انقضا</span><strong>${fmtDay(u.expires_at)}</strong><small>${u.days_left != null ? `${fa(u.days_left)} روز مانده` : 'بدون تاریخ انقضا'}</small></div>
         <div class="ud-stat"><span>اتصال</span><strong>${u.online ? 'آنلاین' : 'آفلاین'}</strong><small>آخرین اتصال: ${ago(u.last_connect_at)}</small></div>
       </div>
       ${usageBar(u, 'lg')}
       ${section('Subscription', `${fa(subs.length)} مورد`, subs.length ? subs.map((s) => `<div class="list-row"><div class="main"><div><strong>${esc(s.name)}</strong><small>${fa(s.last_count)} کانفیگ · ${s.last_error ? 'خطا در آخرین دریافت' : s.enabled ? 'فعال' : 'غیرفعال'}</small></div></div></div><div class="list-row">${copyField(s.url, 'کپی Subscription')}</div>`).join('') : '<div class="list-empty">Subscription اختصاصی برای این کاربر ثبت نشده است</div>')}
-      ${section('3X-UI · سرور و Inbound', `${fa(clients.length)} کلاینت`, `${clients.length ? `<div class="table-wrap"><table class="compact"><thead><tr><th>سرور</th><th>Inbound</th><th>پروتکل</th><th>Client</th><th>مصرف</th><th>وضعیت</th></tr></thead><tbody>${clients.map((c) => `<tr><td>${esc(c.server)}</td><td class="num"><bdi class="mono">#${esc(c.inbound_id)}</bdi></td><td><bdi class="mono">${esc(c.protocol)}</bdi></td><td class="cell-trunc"><bdi class="mono trunc" title="${esc(c.email)}">${esc(c.email)}</bdi>${c.last_error ? `<span class="sub-line err-text trunc">${esc(c.last_error)}</span>` : ''}</td><td class="num"><bdi>${fmtBytes(c.used_bytes)}</bdi></td><td>${c.enabled ? badge('فعال', 'ok') : badge('قطع', 'bad')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="list-empty">کلاینتی در 3X-UI برای این کاربر ساخته نشده است</div>'}${perr.length ? `<div class="error-box">${perr.map((x) => esc([x.server, x.inbound ? `inbound ${x.inbound}` : '', x.error].filter(Boolean).join(' · '))).join('<br>')}</div>` : ''}`)}
       ${section('کانفیگ‌ها', `${fa(configs.length)} کانفیگ اختصاصی · ${fa(u.allowed_config_count)} در دسترس`, configs.length ? configs.map((c) => `<div class="list-row"><div class="main"><span class="act-ic">${ic('link')}</span><div><strong>${esc(c.name)}</strong><small><bdi class="mono">${esc(c.protocol)}</bdi> · <bdi class="mono">${esc(c.endpoint)}</bdi>${c.country ? ` · ${esc(c.country)}` : ''}</small></div></div><div class="btn-group">${c.enabled ? '' : badge('غیرفعال')}<button class="btn sm" data-copy="${esc(c.link || '')}">${ic('copy')}کپی کانفیگ</button></div></div>`).join('') : '<div class="list-empty">کانفیگ اختصاصی ندارد؛ کانفیگ‌های عمومی/گروهی همچنان در دسترس‌اند</div>')}
       <div class="ud-meta"><span>ساخته‌شده: ${fmtDate(u.created_at)}</span><span>آخرین ورود به اپ: ${fmtDate(u.last_login_at)}</span>${u.note ? `<span>یادداشت: ${esc(u.note)}</span>` : ''}</div>
     `, null, { wide: true, noFocus: true });
@@ -347,8 +328,6 @@
 
   function userForm(u) {
     const edit = !!u;
-    const servers = (cache.servers || []).filter((s) => s.enabled && s.xui_url);
-    const serverOptions = servers.map((s) => `<option value="${s.id}" ${s.provision_inbounds.length ? '' : 'disabled'}>${esc(s.name)}${s.country ? ` · ${esc(s.country)}` : ''}${s.provision_inbounds.length ? '' : ' (inbound انتخاب نشده)'}</option>`).join('');
     openModal(edit ? `ویرایش ${u.username}` : 'افزودن کاربر', `
       <form class="grid2" novalidate>
         <div class="form-section">حساب کاربری</div>
@@ -360,14 +339,7 @@
               : '<label>مدت اعتبار (روز)<input name="days" type="number" min="0" value="30"><span class="hint">۰ = بدون انقضا</span></label>'}
         <label>گروه<select name="group_id">${groupOptions(u?.group_id)}</select></label>
         <label>یادداشت<input name="note" value="${esc(u?.note)}" placeholder="اختیاری"></label>
-        ${!edit ? `<div class="wizard-block"><h3>Provisioning در 3X-UI</h3><p>کلاینت 3X-UI، کانفیگ اختصاصی و Subscription همین کاربر در همین مرحله ساخته می‌شود. اگر سروری انتخاب نکنید، روی همه inboundهای انتخاب‌شده در بخش سرورها ساخته می‌شود.</p>
-          <label>سرور 3X-UI<select name="provision_server_id" id="provision-server"><option value="">همه سرورها و inboundهای انتخاب‌شده</option>${serverOptions}</select></label>
-          <label>Inbound<select name="provision_inbound_id" id="provision-inbound" disabled><option value="">ابتدا سرور را انتخاب کنید</option></select></label>
-          <label class="switch full"><input type="checkbox" name="auto_provision" checked> ساخت خودکار Client، Config و Subscription</label>
-        </div>` : `<div class="full"><div class="sub">کلاینت‌های خودکار در 3X-UI</div>${u.xui_clients.length ? `<div class="checklist">${u.xui_clients.map((c) => `<div><span class="badge ${c.enabled ? 'ok' : 'bad'}">${c.enabled ? 'فعال' : 'قطع'}</span> ${esc(c.server)} · <bdi class="mono">${esc(c.protocol)}</bdi> · <bdi class="mono">${esc(c.email)}</bdi> · <bdi>${fmtBytes(c.used_bytes)}</bdi>${c.last_error ? ` <span class="err-text">${esc(c.last_error)}</span>` : ''}</div>`).join('')}</div>` : '<span class="muted">هنوز کلاینتی ساخته نشده</span>'}
-          <div class="actions sub-actions"><button type="button" class="btn sm" id="provision-btn">${ic('refresh')}ساخت کلاینت‌های جاافتاده در 3X-UI</button></div></div>`}
         <div class="form-section">پیشرفته</div>
-        <label class="full">ایمیل کلاینت دستی در 3X-UI <span class="muted">(اختیاری؛ فقط برای کلاینت‌های قدیمی)</span><input name="xui_email" class="ltr" value="${esc(u?.xui_email)}"></label>
         <div class="full"><div class="sub">کانفیگ‌های اختصاصی</div>${configChecklist(u?.config_ids)}</div>
         <p class="error full"></p>
         <div class="form-actions full"><button class="btn primary" type="submit">${edit ? 'ذخیره تغییرات' : 'ایجاد کاربر'}</button></div>
@@ -380,15 +352,9 @@
       if (!Number.isFinite(quota) || quota < 0) throw new Error('حجم باید عدد صفر یا بیشتر باشد');
       const body = {
         username, quota_gb: quota,
-        group_id: f.group_id.value ? +f.group_id.value : null, xui_email: f.xui_email.value.trim() || null, note: f.note.value,
+        group_id: f.group_id.value ? +f.group_id.value : null, note: f.note.value,
         config_ids: $$('input[name=config_ids]:checked', f).map((x) => +x.value),
       };
-      if (!edit) {
-        body.auto_provision = f.auto_provision.checked;
-        body.provision_server_id = f.provision_server_id.value ? +f.provision_server_id.value : null;
-        body.provision_inbound_id = f.provision_inbound_id.value ? +f.provision_inbound_id.value : null;
-        if (body.auto_provision && body.provision_server_id && !body.provision_inbound_id) throw new Error('برای سرور انتخاب‌شده، Inbound را هم انتخاب کنید');
-      }
       if (f.password.value) body.password = f.password.value;
       if (edit) body.expires_at = f.expires.value ? new Date(`${f.expires.value}T23:59:59`).getTime() : null;
       else {
@@ -397,31 +363,9 @@
         body.days = days;
       }
       const r = await api(edit ? 'PUT' : 'POST', edit ? `/api/admin/users/${u.id}` : '/api/admin/users', body);
-      const bad = !!(r.provision?.errors?.length || r.xui_errors?.length);
-      closeModal(); toast(edit ? `ذخیره شد${xuiErr(r)}` : `کاربر ایجاد شد${provisionMsg(r.provision)}`, bad); reload();
+      closeModal(); toast(edit ? 'تغییرات ذخیره شد' : 'کاربر ایجاد شد'); reload();
     });
-    // Server -> only the inbounds of that server that are selected as provisioning targets.
-    const server = $('#provision-server');
-    const inbound = $('#provision-inbound');
-    if (server && inbound) server.addEventListener('change', guard(async () => {
-      inbound.disabled = true;
-      if (!server.value) { inbound.innerHTML = '<option value="">ابتدا سرور را انتخاب کنید</option>'; return; }
-      inbound.innerHTML = '<option value="">در حال دریافت Inboundها…</option>';
-      const s = cache.servers.find((x) => x.id === +server.value);
-      try {
-        const r = await api('GET', `/api/admin/servers/${server.value}/inbounds`);
-        const list = r.inbounds.filter((x) => x.supported !== false && (!s || s.provision_inbounds.includes(x.id)));
-        inbound.innerHTML = list.length
-          ? `<option value="">یک Inbound را انتخاب کنید</option>${list.map((x) => `<option value="${x.id}">${esc(x.remark || `#${x.id}`)} · ${esc(x.protocol)} · ${x.port}</option>`).join('')}`
-          : '<option value="">Inbound قابل استفاده‌ای برای این سرور انتخاب نشده</option>';
-        inbound.disabled = !list.length;
-      } catch (e) { inbound.innerHTML = '<option value="">دریافت Inboundها ناموفق بود</option>'; throw e; }
-    }));
-    const pb = $('#provision-btn');
-    if (pb) pb.addEventListener('click', guard(async () => {
-      const r = await api('POST', `/api/admin/users/${u.id}/provision`);
-      toast(`انجام شد${provisionMsg(r.provision)}`, r.provision.errors.length > 0); closeModal(); reload();
-    }));
+
   }
   function renewForm(u) {
     openModal(`تمدید / تغییر حجم: ${u.username}`, `
@@ -429,12 +373,12 @@
         <div class="callout full">${ic('info')}<span>انقضای فعلی: <strong>${fmtDay(u.expires_at)}</strong> · حجم فعلی: <strong><bdi>${u.unlimited ? 'نامحدود' : fmtBytes(u.quota_bytes)}</bdi></strong> · مصرف: <strong><bdi>${fmtBytes(u.used_bytes)}</bdi></strong></span></div>
         <label>افزودن روز<input name="add_days" type="number" min="0" value="30"></label>
         <label>افزودن حجم (GB)<input name="add_gb" type="number" min="0" step="0.01" value="0"></label>
-        <label class="switch full"><input type="checkbox" name="reset_usage"> صفر کردن مصرف (شروع دوره جدید)</label>
+        <label class="switch full"><input type="checkbox" name="reset_usage"> صفر کردن مصرف ثبت‌شده (شروع دوره جدید)</label>
         <p class="error full"></p>
         <div class="form-actions full"><button class="btn primary" type="submit">اعمال</button></div>
       </form>`, async (f) => {
       const r = await api('POST', `/api/admin/users/${u.id}/renew`, { add_days: +f.add_days.value || 0, add_gb: +f.add_gb.value || 0, reset_usage: f.reset_usage.checked });
-      closeModal(); toast(`اشتراک به‌روز شد${xuiErr(r)}`, !!r.xui_errors?.length); reload();
+      closeModal(); toast('اشتراک به‌روز شد'); reload();
     });
   }
 
@@ -798,66 +742,101 @@
     }));
   };
 
-  // ------------------------------------------------------------ servers
-  pages.servers = async () => {
-    const { servers } = await api('GET', '/api/admin/servers');
-    refreshStatus(servers);
-    $('#page').innerHTML = `
-      ${pageHead('سرورها', 'پنل‌های 3X-UI؛ کلاینت هر کاربر روی inboundهای انتخاب‌شده ساخته می‌شود', `<button class="btn primary" id="add-srv">${ic('plus')}سرور جدید</button>`)}
-      <div class="server-grid" id="s-body">
-      ${servers.map((s) => { const [t, c] = serverState(s); return `<article class="server-card">
-        <div class="server-top"><div><h3>${esc(s.name)} ${s.country ? `<span class="muted">· ${esc(s.country)}</span>` : ''}</h3><bdi class="mono trunc host" title="${esc(s.xui_url)}">${esc(s.effective_host || hostOf(s.xui_url) || '—')}</bdi></div>${badge(t, c)}</div>
-        <div class="server-metrics">
-          <div><span>Inbound</span><strong>${s.provision_inbounds.length ? `${fa(s.provision_inbounds.length)} inbound` : '<span class="badge warn">inbound انتخاب نشده</span>'}</strong></div>
-          <div><span>کلاینت‌ها</span><strong>${fa(s.client_count)} کلاینت</strong></div>
-          <div><span>آخرین بررسی</span><strong>${ago(s.last_sync_at)}</strong></div>
-        </div>
-        ${s.last_sync_error ? `<div class="server-error" title="${esc(s.last_sync_error)}">${esc(s.last_sync_error)}</div>` : ''}
-        <div class="server-actions"><button class="btn sm primary-soft" data-act="inbounds" data-id="${s.id}">${ic('plug')}انتخاب inbound</button><button class="btn sm ghost" data-act="edit" data-id="${s.id}">ویرایش</button><span class="spacer"></span><button class="btn sm ghost" data-act="del" data-id="${s.id}">حذف</button></div>
-      </article>`; }).join('') || `<div class="empty-state"><h3>هنوز سروری اضافه نشده</h3><p>آدرس پنل 3X-UI و اطلاعات ورود را وارد کنید، سپس inboundهای provisioning را انتخاب کنید.</p></div>`}
+  // ---------------------------------------------------------- providers
+  pages.providers = async () => {
+    const [usersRes, guardStatus, pgStatus, guardMaps, pgMaps] = await Promise.all([
+      api('GET', '/api/admin/users'),
+      api('GET', '/api/admin/guard/status'),
+      api('GET', '/api/admin/pasarguard/status'),
+      api('GET', '/api/admin/guard/mappings'),
+      api('GET', '/api/admin/pasarguard/mappings'),
+    ]);
+    const users = usersRes.users || [];
+    const loadExternal = async (provider, configured) => {
+      if (!configured) return [];
+      try { return (await api('GET', `/api/admin/${provider}/users`)).users || []; }
+      catch (e) { return { error: e.message }; }
+    };
+    const [guardUsers, pgUsers] = await Promise.all([
+      loadExternal('guard', guardStatus.configured),
+      loadExternal('pasarguard', pgStatus.configured),
+    ]);
+    const maps = { guard: guardMaps.mappings || [], pasarguard: pgMaps.mappings || [] };
+    const ext = { guard: Array.isArray(guardUsers) ? guardUsers : [], pasarguard: Array.isArray(pgUsers) ? pgUsers : [] };
+    const errors = { guard: guardUsers.error || '', pasarguard: pgUsers.error || '' };
+    const statuses = { guard: guardStatus, pasarguard: pgStatus };
+    const providerCard = (key, title, description, status, rows) => {
+      const isGuard = key === 'guard';
+      const idField = isGuard ? 'guard_subscription_id' : 'pasarguard_user_id';
+      const inputField = isGuard ? 'guard_subscription_id' : 'pasarguard_user_id';
+      const statusText = status.configured ? 'تنظیم شده' : 'تنظیم نشده';
+      const table = users.map((u) => {
+        const m = maps[key].find((x) => Number(x.user_id) === Number(u.id));
+        const selected = m ? String(m[idField]) : '';
+        const options = ext[key].map((x) => {
+          const id = String(x.id);
+          const label = isGuard ? (x.username || id) : id;
+          const meta = isGuard ? (x.enabled ? 'فعال' : 'غیرفعال') : (x.status || '');
+          return `<option value="${esc(id)}" ${id === selected ? 'selected' : ''}>${esc(label)} · ${esc(meta)}</option>`;
+        }).join('');
+        return `<tr>
+          <td><strong>${esc(u.username)}</strong><small class="sub-line">#${fa(u.id)}</small></td>
+          <td><select class="provider-map-select" data-provider="${key}" data-user="${u.id}" ${!status.configured || errors[key] ? 'disabled' : ''}>
+            <option value="">— انتخاب حساب خارجی —</option>${options}
+          </select></td>
+          <td>${m ? badge('متصل', 'ok') : badge('بدون نگاشت')}</td>
+          <td>${m ? `<button class="btn sm ghost" data-unmap-provider="${key}" data-user="${u.id}">حذف نگاشت</button>` : ''}</td>
+        </tr>`;
+      }).join('');
+      return `<section class="card card-pad">
+        <div class="section-head"><div><h3 class="m0">${title}</h3><div class="hint">${description}</div></div>${badge(statusText, status.configured ? 'ok' : 'warn')}</div>
+        <form class="provider-settings-form" data-provider="${key}">
+          <div class="form-grid">
+            <label class="full">آدرس پایه HTTPS<input name="base_url" class="ltr" type="url" required placeholder="https://panel.example.com" value="${esc(status.base_url || '')}"></label>
+            <label class="full">کلید API<input name="api_key" class="ltr" type="password" autocomplete="new-password" placeholder="${status.configured ? 'برای حفظ کلید فعلی خالی بگذارید' : 'کلید API'}" ${status.configured ? '' : 'required'}></label>
+          </div>
+          <div class="form-actions"><button class="btn primary" type="submit">ذخیره و بررسی اتصال</button><button class="btn" type="button" data-provider-sync="${key}" ${!status.configured ? 'disabled' : ''}>همگام‌سازی آمار</button></div>
+          <p class="hint">آخرین همگام‌سازی: ${status.last_sync_at ? fmtDate(status.last_sync_at < 1e12 ? status.last_sync_at * 1000 : status.last_sync_at) : 'هنوز انجام نشده'} · تعداد نگاشت: ${fa(status.mapping_count || 0)}</p>
+          ${errors[key] ? `<p class="error">${esc(errors[key])}</p>` : ''}
+        </form>
+        <div class="table-wrap section"><table class="compact"><thead><tr><th>کاربر XNET</th><th>حساب پنل</th><th>وضعیت</th><th></th></tr></thead><tbody>${table || '<tr><td colspan="4" class="empty">کاربری ثبت نشده است</td></tr>'}</tbody></table></div>
+        ${status.configured && !ext[key].length && !errors[key] ? '<p class="hint">حسابی از پنل خارجی دریافت نشد.</p>' : ''}
+      </section>`;
+    };
+    $('#page').innerHTML = `${pageHead('پنل‌های خارجی', 'اتصال مستقل Guard و PasarGuard برای مشاهده و همگام‌سازی آمار؛ این ارتباط‌ها فقط خواندنی هستند.')}
+      <div class="settings-grid">
+        ${providerCard('guard', 'Guard', 'دریافت اشتراک‌ها و آمار مصرف کاربران', statuses.guard, maps.guard)}
+        ${providerCard('pasarguard', 'PasarGuard', 'دریافت کاربران و آمار ترافیک', statuses.pasarguard, maps.pasarguard)}
       </div>`;
-    const form = (s) => openModal(s ? `ویرایش ${s.name}` : 'سرور جدید', `
-      <form class="grid2">
-        <div class="form-section">مشخصات</div>
-        <label>نام<input name="name" value="${esc(s?.name)}" required></label>
-        <label>کشور<input name="country" value="${esc(s?.country)}"></label>
-        <div class="form-section">اتصال به 3X-UI</div>
-        <label class="full">آدرس کامل پنل 3X-UI <span class="muted">(همراه با مسیر مخفی)</span><input name="xui_url" class="ltr" placeholder="https://1.2.3.4:2053/mypath" value="${esc(s?.xui_url)}"></label>
-        <label>نام کاربری 3X-UI<input name="xui_username" class="ltr" value="${esc(s?.xui_username)}"></label>
-        <label>رمز 3X-UI ${s?.has_password ? '<span class="muted">(خالی = بدون تغییر)</span>' : ''}<input name="xui_password" class="ltr" type="password" autocomplete="new-password"></label>
-        <label class="full">آدرس عمومی سرور در لینک کانفیگ<input name="public_host" class="ltr" placeholder="vpn.example.com" value="${esc(s?.public_host)}"><span class="hint">دامنه یا IP که کاربر به آن وصل می‌شود؛ خالی = همان آدرس پنل${s?.effective_host ? ` (${esc(s.effective_host)})` : ''}</span></label>
-        <label class="switch"><input type="checkbox" name="enabled" ${!s || s.enabled ? 'checked' : ''}> فعال</label>
-        <p class="error full"></p>
-        <div class="form-actions full"><button class="btn primary" type="submit">ذخیره</button></div>
-      </form>`, async (f) => {
-      const body = { name: f.name.value.trim(), country: f.country.value.trim(), xui_url: f.xui_url.value.trim(), xui_username: f.xui_username.value.trim(), public_host: f.public_host.value.trim(), enabled: f.enabled.checked };
-      if (f.xui_password.value) body.xui_password = f.xui_password.value;
-      await api(s ? 'PUT' : 'POST', s ? `/api/admin/servers/${s.id}` : '/api/admin/servers', body); closeModal(); reload();
-    });
-    $('#add-srv').addEventListener('click', () => form());
-    $('#s-body').addEventListener('click', guard(async (e) => {
-      const b = e.target.closest('button[data-act]'); if (!b) return;
-      const s = servers.find((x) => x.id === +b.dataset.id);
-      if (b.dataset.act === 'edit') form(s);
-      if (b.dataset.act === 'inbounds') { b.disabled = true; try { await inboundPicker(s); } finally { b.disabled = false; } }
-      if (b.dataset.act === 'del' && confirmBox(`سرور «${s.name}» حذف شود؟ آمار ذخیره‌شده آن هم حذف می‌شود.`)) { await api('DELETE', `/api/admin/servers/${s.id}`); reload(); }
+    $$('#page .provider-settings-form').forEach((form) => form.addEventListener('submit', guard(async (e) => {
+      e.preventDefault();
+      const key = form.dataset.provider, data = new FormData(form);
+      await api('PUT', `/api/admin/${key}/settings`, { base_url: data.get('base_url').trim(), api_key: data.get('api_key').trim() });
+      toast('اتصال با موفقیت بررسی و ذخیره شد'); reload();
+    })));
+    $('#page').addEventListener('click', guard(async (e) => {
+      const sync = e.target.closest('[data-provider-sync]');
+      if (sync) {
+        const key = sync.dataset.providerSync;
+        const r = await api('POST', `/api/admin/${key}/sync`);
+        toast(`همگام‌سازی انجام شد · ${fa(r.synced || 0)} موفق · ${fa(r.missing || 0)} پیدا نشد`);
+        reload(); return;
+      }
+      const unmap = e.target.closest('[data-unmap-provider]');
+      if (unmap) {
+        await api('DELETE', `/api/admin/${unmap.dataset.unmapProvider}/mappings/${unmap.dataset.user}`);
+        toast('نگاشت حذف شد'); reload();
+      }
+    }));
+    $('#page').addEventListener('change', guard(async (e) => {
+      const select = e.target.closest('.provider-map-select');
+      if (!select || !select.value) return;
+      const key = select.dataset.provider, userId = select.dataset.user;
+      const field = key === 'guard' ? 'guard_subscription_id' : 'pasarguard_user_id';
+      await api('PUT', `/api/admin/${key}/mappings/${userId}`, { [field]: select.value });
+      toast('نگاشت کاربر ذخیره شد'); reload();
     }));
   };
-
-  async function inboundPicker(s) {
-    const { inbounds } = await api('GET', `/api/admin/servers/${s.id}/inbounds`);
-    openModal(`انتخاب inbound · ${s.name}`, `
-      <form>
-        <div class="callout">${ic('info')}<span>برای هر کاربر جدید، روی inboundهای تیک‌خورده یک کلاینت اختصاصی با حجم و تاریخ انقضای همان کاربر ساخته می‌شود.</span></div>
-        <div class="checklist">${inbounds.map((i) => `<label><input type="checkbox" name="ib" value="${i.id}" ${s.provision_inbounds.includes(i.id) ? 'checked' : ''} ${i.supported ? '' : 'disabled'}>
-          <span><strong>${esc(i.remark || `#${i.id}`)}</strong> <span class="muted">· <bdi class="mono">${esc(i.protocol)} · ${esc(i.network)}/${esc(i.security)}</bdi> · پورت <bdi>${i.port}</bdi>${i.enable ? '' : ' · خاموش'}${i.supported ? '' : ' · پشتیبانی نمی‌شود'}</span></span></label>`).join('') || '<span class="muted">در این پنل inbound‌ای نیست؛ اول در 3X-UI یک inbound بسازید.</span>'}</div>
-        <p class="error"></p>
-        <div class="form-actions"><button class="btn primary" type="submit">ذخیره</button></div>
-      </form>`, async (f) => {
-      await api('PUT', `/api/admin/servers/${s.id}`, { provision_inbounds: $$('input[name=ib]:checked', f).map((x) => +x.value) });
-      closeModal(); toast('ذخیره شد. کاربران جدید روی این inboundها ساخته می‌شوند. برای کاربران قبلی از جزئیات کاربر «Re-provision» را بزنید.'); reload();
-    }, { noFocus: true });
-  }
 
   // -------------------------------------------------------------- audit
   pages.audit = async () => {
@@ -951,7 +930,7 @@
             <input name="sync_enabled" type="checkbox" ${checked(s.sync_enabled)}>
             <span>
               <strong>فعال بودن همگام‌سازی</strong>
-              <small>Sync آمار 3X-UI و Refresh اشتراک‌ها</small>
+              <small>Sync آمار پنل‌های خارجی و Refresh اشتراک‌ها</small>
             </span>
           </label>
 
@@ -968,31 +947,6 @@
                 value="${esc(s.subscription_refresh_minutes)}" required>
             </label>
           </div>
-        </form>
-
-        <form class="card card-pad" id="xui-settings-form">
-          <div class="section-head">
-            <div>
-              <h3 class="m0">3X-UI</h3>
-              <div class="hint">نحوه اعمال محدودیت‌ها روی پنل‌های 3X-UI</div>
-            </div>
-          </div>
-
-          <label class="toggle-row">
-            <input name="enforce_on_xui" type="checkbox" ${checked(s.enforce_on_xui)}>
-            <span>
-              <strong>اعمال محدودیت روی 3X-UI</strong>
-              <small>حجم، انقضا و وضعیت کاربر روی کلاینت 3X-UI اعمال شود</small>
-            </span>
-          </label>
-
-          <label class="toggle-row">
-            <input name="xui_allow_insecure_tls" type="checkbox" ${checked(s.xui_allow_insecure_tls)}>
-            <span>
-              <strong>اجازه TLS ناامن</strong>
-              <small>فقط برای پنل‌هایی که گواهی TLS معتبر ندارند</small>
-            </span>
-          </label>
         </form>
 
         <form class="card card-pad" id="system-settings-form">
@@ -1050,7 +1004,6 @@
       '#runtime-settings-form',
       '#subscription-settings-form',
       '#sync-settings-form',
-      '#xui-settings-form',
       '#system-settings-form',
     ];
 

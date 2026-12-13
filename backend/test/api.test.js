@@ -13,8 +13,9 @@ openDb(':memory:');
 const { hashPassword, verifyPassword, encryptSecret, decryptSecret, signToken, verifyToken } = require('../src/security');
 const { createServer } = require('../src/app');
 const { syncAll } = require('../src/stats');
+const guardAdapter = require('../src/guard');
+const pgAdapter = require('../src/pasarguard');
 const { parseLink } = require('../src/links');
-const { startMockXui } = require('./mock-xui');
 
 const GB = 1024 ** 3;
 const VLESS_ALI = 'vless://a3482e88-686a-4a58-8126-99c9df64b7bf@nl.example.com:443?type=ws&security=tls&sni=nl.example.com&path=%2Fws&host=nl.example.com#NL-ali';
@@ -24,7 +25,7 @@ const TROJAN = 'trojan://s3cr3t%40pw@tr.example.com:443?security=tls&type=tcp&sn
 const SS = 'ss://' + Buffer.from('chacha20-ietf-poly1305:sspass').toString('base64url') + '@9.9.9.9:8388#SS-1';
 const SS2022 = 'ss://2022-blake3-aes-128-gcm:' + encodeURIComponent('AAAAAAAAAAAAAAAAAAAAAA==') + '@9.9.9.9:8389#SS2022';
 
-let base, server, xui;
+let base, server;
 async function call(method, path, { body, token, cookie, csrf = true } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -43,9 +44,8 @@ test.before(async () => {
   server = createServer({ log: () => {} });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
-  xui = await startMockXui();
 });
-test.after(() => { server.close(); xui.server.close(); });
+test.after(() => { server.close(); });
 
 test('security primitives', () => {
   const h = hashPassword('hello123');
@@ -60,6 +60,22 @@ test('security primitives', () => {
   assert.equal(verifyToken(tampered), null);
   const forged = token.split('.'); forged[1] = Buffer.from(JSON.stringify({ sub: 1, role: 'admin', tv: 0, exp: 9e9 })).toString('base64url');
   assert.equal(verifyToken(forged.join('.')), null);
+});
+
+test('provider adapters validate HTTPS endpoints and normalize external usage safely', () => {
+  assert.equal(guardAdapter.normalizeBaseUrl('https://guard.example.com/'), 'https://guard.example.com');
+  assert.equal(pgAdapter.normalizeBaseUrl('https://pg.example.com'), 'https://pg.example.com');
+  assert.throws(() => guardAdapter.normalizeBaseUrl('http://guard.example.com'));
+  assert.throws(() => pgAdapter.normalizeBaseUrl('https://user:pass@pg.example.com'));
+  const pgUser = pgAdapter.safeExternalUser({ id: 'acct-17', status: 'active', data_limit: 1000, used_traffic: 250, expire: null });
+  assert.equal(pgUser.id, 'acct-17');
+  assert.equal(pgUser.used_traffic_bytes, 250);
+  assert.throws(() => pgAdapter.safeExternalUser({ id: 'bad', status: 'active', data_limit: -1, used_traffic: 10 }));
+  const guardUser = guardAdapter.safeSubscription({ id: 17, username: 'sample', enabled: true, activated: true, total_usage: 1200, limit_usage: 5000, limit_expire: 0 });
+  assert.equal(guardUser.id, 17);
+  assert.equal(guardUser.enabled, true);
+  const tables = getDb().prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('guard_settings','guard_mappings','guard_usage','pasarguard_settings','pasarguard_mappings','pasarguard_usage') ORDER BY name").all().map(x => x.name);
+  assert.equal(tables.length, 6);
 });
 
 test('link parser: valid links of every protocol', () => {
@@ -99,25 +115,37 @@ test('admin login: wrong password, CSRF guard, success', async () => {
 });
 
 let ali, sara, vip, cfgAli, cfgSara, cfgAll, cfgGroup;
-test('admin: groups, users, servers, configs CRUD', async () => {
+test('provider admin APIs are protected, migrated and reject insecure endpoints', async () => {
+  let r = await call('GET', '/api/admin/guard/status', { cookie: adminCookie });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.configured, false);
+  assert.equal(r.body.mapping_count, 0);
+  r = await call('GET', '/api/admin/pasarguard/mappings', { cookie: adminCookie });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.mappings, []);
+  r = await call('PUT', '/api/admin/guard/settings', { cookie: adminCookie, body: { base_url: 'http://guard.example.com', api_key: 'not-a-real-key' } });
+  assert.equal(r.status, 400);
+  r = await call('GET', '/api/admin/guard/users', { cookie: adminCookie });
+  assert.equal(r.status, 400);
+  assert.equal((await call('GET', '/api/admin/guard/status')).status, 401);
+  const version = getDb().prepare('SELECT version FROM schema_version').get().version;
+  assert.equal(version, 8);
+});
+
+test('admin: groups, users and configs CRUD', async () => {
   let r = await call('POST', '/api/admin/groups', { cookie: adminCookie, body: { name: 'VIP' } });
   assert.equal(r.status, 201); vip = r.body.group.id;
 
-  r = await call('POST', '/api/admin/users', { cookie: adminCookie, body: { username: 'ali', password: 'alipass1', quota_gb: 1, days: 30, xui_email: 'ali' } });
+  r = await call('POST', '/api/admin/users', { cookie: adminCookie, body: { username: 'ali', password: 'alipass1', quota_gb: 1, days: 30 } });
   assert.equal(r.status, 201, JSON.stringify(r.body)); ali = r.body.user;
   assert.equal(ali.quota_bytes, GB); assert.equal(ali.status, 'ACTIVE'); assert.equal(ali.days_left, 30);
   r = await call('POST', '/api/admin/users', { cookie: adminCookie, body: { username: 'ali', password: 'whatever1' } });
   assert.equal(r.status, 409);
   r = await call('POST', '/api/admin/users', { cookie: adminCookie, body: { username: 'a b', password: 'x' } });
   assert.equal(r.status, 400);
-  r = await call('POST', '/api/admin/users', { cookie: adminCookie, body: { username: 'sara', password: 'sarapass1', quota_gb: 0, group_id: vip, xui_email: 'sara' } });
+  r = await call('POST', '/api/admin/users', { cookie: adminCookie, body: { username: 'sara', password: 'sarapass1', quota_gb: 0, group_id: vip } });
   assert.equal(r.status, 201); sara = r.body.user;
   assert.equal(sara.unlimited, true);
-
-  r = await call('POST', '/api/admin/servers', { cookie: adminCookie, body: { name: 'NL-1', country: 'NL', xui_url: xui.url, xui_username: 'xadmin', xui_password: 'xpass' } });
-  assert.equal(r.status, 201); assert.equal(r.body.server.has_password, true); assert.equal(r.body.server.xui_password, undefined);
-  const enc = getDb().prepare('SELECT xui_password_enc FROM servers').get().xui_password_enc;
-  assert.ok(enc.startsWith('v1:') && !enc.includes('xpass'));
 
   r = await call('POST', '/api/admin/configs/validate', { cookie: adminCookie, body: { link: 'vless://broken' } });
   assert.equal(r.status, 400); assert.equal(r.body.error.code, 'INVALID_LINK');
@@ -187,34 +215,23 @@ test('app: login, account and allowed configs only', async () => {
   assert.ok(getDb().prepare('SELECT last_connect_at FROM users WHERE id=?').get(ali.id).last_connect_at);
 });
 
-test('real usage from 3X-UI, quota enforcement, renew and re-enable', async () => {
-  xui.state.traffic.ali = { up: 100 * 1024 ** 2, down: 400 * 1024 ** 2 }; // 500 MB
-  let s = await syncAll(() => {});
-  assert.equal(s.servers, 1); assert.deepEqual(s.errors, []);
+test('subscription-only usage stays unknown without an external traffic source', async () => {
   let r = await call('GET', '/api/v1/account', { token: aliToken });
-  assert.equal(r.body.account.used_bytes, 500 * 1024 ** 2);
-  assert.equal(r.body.account.remaining_bytes, GB - 500 * 1024 ** 2);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.account.usage_known, false);
+  assert.equal(r.body.account.used_bytes, 0);
   assert.equal(r.body.account.status, 'ACTIVE');
-
-  xui.state.traffic.ali = { up: 200 * 1024 ** 2, down: 900 * 1024 ** 2 }; // 1.07 GB > 1 GB
-  await syncAll(() => {});
-  r = await call('GET', '/api/v1/configs', { token: aliToken });
-  assert.equal(r.status, 403); assert.equal(r.body.error.code, 'QUOTA_EXCEEDED');
-  assert.equal(xui.state.inbound.settings.clients.find((c) => c.email === 'ali').enable, false, 'client disabled on 3X-UI');
-  assert.equal(xui.state.inbound.settings.clients.find((c) => c.email === 'sara').enable, true);
-
-  r = await call('POST', `/api/admin/users/${ali.id}/renew`, { cookie: adminCookie, body: { add_gb: 1, add_days: 10 } });
-  assert.equal(r.body.user.quota_bytes, 2 * GB); assert.equal(r.body.user.days_left, 40);
-  await syncAll(() => {});
-  assert.equal(xui.state.inbound.settings.clients.find((c) => c.email === 'ali').enable, true, 're-enabled');
   r = await call('GET', '/api/v1/configs', { token: aliToken });
   assert.equal(r.status, 200);
 
+  r = await call('POST', `/api/admin/users/${ali.id}/renew`, { cookie: adminCookie, body: { add_gb: 1, add_days: 10 } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.user.quota_bytes, 2 * GB);
+  assert.equal(r.body.user.days_left, 40);
+
   r = await call('POST', `/api/admin/users/${ali.id}/renew`, { cookie: adminCookie, body: { reset_usage: true } });
+  assert.equal(r.status, 200);
   assert.equal(r.body.user.used_bytes, 0);
-  xui.state.traffic.ali.down += 1000;
-  await syncAll(() => {});
-  assert.equal((await call('GET', '/api/v1/usage', { token: aliToken })).body.used_bytes, 1000);
 });
 
 test('expiry, block, no-config, password change revokes session', async () => {
@@ -243,11 +260,11 @@ test('expiry, block, no-config, password change revokes session', async () => {
 test('dashboard, audit log, delete', async () => {
   let r = await call('GET', '/api/admin/dashboard', { cookie: adminCookie });
   assert.equal(r.body.users.total, 2);
-  assert.ok(r.body.total_traffic_bytes > 0);
-  assert.equal(r.body.servers[0].last_sync_error, null);
+  assert.equal(r.body.total_traffic_bytes, 0);
+  assert.deepEqual(r.body.servers, []);
   r = await call('GET', '/api/admin/audit', { cookie: adminCookie });
   const actions = r.body.logs.map((l) => l.action);
-  for (const a of ['admin.login', 'user.create', 'config.bulk_create', 'xui.disable_client', 'xui.enable_client', 'user.renew']) assert.ok(actions.includes(a), a);
+  for (const a of ['admin.login', 'user.create', 'config.bulk_create', 'user.renew']) assert.ok(actions.includes(a), a);
   r = await call('DELETE', `/api/admin/users/${sara.id}`, { cookie: adminCookie });
   assert.equal(r.status, 200);
   assert.equal((await call('GET', '/api/v1/account', { token: saraToken })).status, 401);
@@ -256,13 +273,15 @@ test('dashboard, audit log, delete', async () => {
   assert.equal((await call('DELETE', `/api/admin/configs/${cfgGroup.id}`, { cookie: adminCookie })).status, 404);
 });
 
-test('3X-UI wrong credentials are reported, not crashing', async () => {
-  const srv = getDb().prepare('SELECT id FROM servers').get();
-  await call('PUT', `/api/admin/servers/${srv.id}`, { cookie: adminCookie, body: { xui_password: 'bad' } });
+test('stats sync uses configured read-only providers and never queries legacy 3X-UI servers', async () => {
   const s = await syncAll(() => {});
-  assert.equal(s.errors.length, 1);
+  assert.deepEqual(s.errors, []);
+  assert.equal(s.providers.guard.configured, false);
+  assert.equal(s.providers.pasarguard.configured, false);
   const r = await call('GET', '/api/admin/servers', { cookie: adminCookie });
-  assert.match(r.body.servers[0].last_sync_error, /login failed/);
+  assert.deepEqual(r.body.servers, []);
+  const disabled = await call('POST', '/api/admin/servers', { cookie: adminCookie, body: { name: 'legacy' } });
+  assert.equal(disabled.status, 410);
 });
 
 test('input hardening: bad JSON, huge body, path traversal, unknown route', async () => {

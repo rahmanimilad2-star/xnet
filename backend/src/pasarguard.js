@@ -2,6 +2,7 @@
 
 const { getDb } = require('./db');
 const sec = require('./security');
+const { getJson } = require('./provider-http');
 
 function normalizeBaseUrl(value) {
   let url;
@@ -18,18 +19,14 @@ function getStoredSettings() {
 }
 
 async function requestUsers(baseUrl, apiKey) {
-  const origin=normalizeBaseUrl(baseUrl);
+  const origin = normalizeBaseUrl(baseUrl);
   if (!apiKey || typeof apiKey !== 'string') throw new Error('کلید API تنظیم نشده است');
-  let response;
-  try {
-    response=await fetch(`${origin}/api/users`,{method:'GET',headers:{'X-Api-Key':apiKey,Accept:'application/json'},signal:AbortSignal.timeout(10000),redirect:'error'});
-  } catch { throw new Error('ارتباط با PasarGuard برقرار نشد'); }
-  if (!response.ok) {
-    await response.body?.cancel().catch(()=>{});
-    throw new Error(response.status===401||response.status===403?'احراز هویت یا مجوز PasarGuard نامعتبر است':`PasarGuard پاسخ HTTP ${response.status} داد`);
-  }
   let payload;
-  try { payload=await response.json(); } catch { throw new Error('پاسخ PasarGuard معتبر نیست'); }
+  try { payload = await getJson(`${origin}/api/users`, { 'X-Api-Key': apiKey }, 10000); }
+  catch (error) {
+    if (/HTTP 401|HTTP 403/.test(error.message)) throw new Error('احراز هویت یا مجوز PasarGuard نامعتبر است');
+    throw new Error('ارتباط با PasarGuard برقرار نشد');
+  }
   if (!payload || !Array.isArray(payload.users)) throw new Error('ساختار پاسخ فهرست کاربران PasarGuard نامعتبر است');
   return payload.users;
 }
