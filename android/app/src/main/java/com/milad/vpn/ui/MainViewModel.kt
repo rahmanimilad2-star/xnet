@@ -131,6 +131,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 in DENIAL_CODES -> {
                     // QUOTA_EXCEEDED / EXPIRED / BLOCKED / NO_CONFIG
                     val acc = e.account ?: runCatching { Repository.api.account() }.getOrNull()
+                    if (acc != null) {
+                        Repository.session.saveAccount(acc)
+                        Repository.publishAccount(acc)
+                    }
                     val msg = if (e.code == "QUOTA_EXCEEDED") e.message.ifBlank { VpnStatus.QUOTA_MESSAGE_FA } else e.message
                     _ui.value = _ui.value.copy(account = acc ?: _ui.value.account, configs = emptyList(), blockMessage = msg, blockCode = e.code)
                     if (vpn.value.phase != Phase.DISCONNECTED) AppVpnService.stop(getApplication())
