@@ -603,11 +603,76 @@ private fun HomeSectionLabel(text: String) { Text(text, Modifier.fillMaxWidth(),
 @Composable
 private fun ServerSelector(flag: String, title: String, sub: String, accent: Color, ping: String?, connected: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
-    Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { vibrate(context); onClick() }, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, accent.copy(alpha = .28f)), shadowElevation = 0.dp) {
-        Row(Modifier.padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = .11f)).border(1.dp, accent.copy(alpha = .36f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = accent, modifier = Modifier.size(23.dp)) else Text(flag, fontSize = 20.sp) }; Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(sub, color = muted(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) { ping?.let { Text(it, color = muted(), fontSize = 11.sp) }; if (connected) { Box(Modifier.size(6.dp).clip(CircleShape).background(Ok)); Text("LIVE", color = Ok, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) } } }; Icon(Icons.Filled.Tune, null, tint = accent, modifier = Modifier.size(19.dp)) }
+    val liveGreen = Color(0xFF20C982)
+    val cardShape = RoundedCornerShape(20.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth().clip(cardShape).clickable { vibrate(context); onClick() },
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, liveGreen.copy(alpha = if (connected) .48f else .28f)),
+        shadowElevation = 0.dp,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(50.dp).clip(RoundedCornerShape(15.dp))
+                    .background(liveGreen.copy(alpha = .10f))
+                    .border(1.dp, liveGreen.copy(alpha = .30f), RoundedCornerShape(15.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (flag == "🌐") {
+                    Icon(Icons.Filled.Language, null, tint = liveGreen, modifier = Modifier.size(25.dp))
+                } else {
+                    Text(flag, fontSize = 28.sp, lineHeight = 32.sp)
+                }
+            }
+            Spacer(Modifier.width(13.dp))
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    title,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    sub,
+                    color = muted(),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (connected) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(liveGreen))
+                        Text("LIVE", color = liveGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    }
+                    ping?.let {
+                        Text(
+                            it,
+                            color = if (connected) liveGreen.copy(alpha = .92f) else muted(),
+                            fontSize = 11.sp,
+                            fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Normal,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                            ),
+                        )
+                    }
+                }
+            }
+            Icon(Icons.Filled.Tune, null, tint = liveGreen.copy(alpha = .88f), modifier = Modifier.size(20.dp))
+        }
     }
 }
-
 @Composable
 private fun ConnectionOrb(phase: Phase, look: PhaseLook, onClick: () -> Unit, buttonSize: Dp = 250.dp) {
     val context = LocalContext.current
