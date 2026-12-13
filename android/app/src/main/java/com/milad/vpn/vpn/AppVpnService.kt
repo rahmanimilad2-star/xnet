@@ -248,7 +248,7 @@ class AppVpnService : VpnService() {
         }
 
         // 1) refresh from the backend (bounded; transient failure -> encrypted cache)
-        val refreshed = if (Repository.session.offlineMode) Refresh.Cached else refresh(generation)
+        val refreshed = if (Repository.session.offlineMode || Repository.session.guestMode) Refresh.Cached else refresh(generation)
         if (refreshed is Refresh.Stopped || !isCurrent(generation)) return null
         val bundle = Repository.session.loadConfigs()
         val version = bundle?.version
@@ -485,13 +485,13 @@ class AppVpnService : VpnService() {
             }
 
             // 4) account still allowed?
-            if (!Repository.session.offlineMode && now - lastAccount >= ACCOUNT_CHECK_MS) {
+            if (!Repository.session.offlineMode && !Repository.session.guestMode && now - lastAccount >= ACCOUNT_CHECK_MS) {
                 lastAccount = now
                 if (!checkAccount(generation)) return null
             }
 
             // 5) subscription refresh every sync_after_seconds, independent of the UI
-            if (!Repository.session.offlineMode && now >= nextSyncAt) {
+            if (!Repository.session.offlineMode && !Repository.session.guestMode && now >= nextSyncAt) {
                 when (val r = refresh(generation)) {
                     Refresh.Stopped -> return null
                     Refresh.Cached -> nextSyncAt = System.currentTimeMillis() + ServerSelector.syncIntervalMs(Repository.session.loadConfigs())
