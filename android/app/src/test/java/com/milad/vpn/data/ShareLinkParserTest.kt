@@ -36,6 +36,17 @@ class ShareLinkParserTest {
         assertEquals("SS-1", ss.name)
     }
 
+    @Test fun parsesPlainAndBase64SubscriptionsWithUniqueIds() {
+        val first = "vless://b3482e88-686a-4a58-8126-99c9df64b7bf@1.2.3.4:443?security=none#one"
+        val second = "trojan://secret@tr.example.com:443?security=tls#two"
+        val plain = ShareLinkParser.parseMany("$first\\n$second")
+        assertEquals(2, plain.size)
+        assertEquals(2, plain.map { it.id }.distinct().size)
+        assertEquals(setOf("vless", "trojan"), plain.map { it.protocol }.toSet())
+        val encoded = Base64.getEncoder().encodeToString("$first\\n$second".toByteArray())
+        assertEquals(2, ShareLinkParser.parseMany(encoded).size)
+    }
+
     @Test fun rejectsUnknownProtocolAndInvalidVlessUuid() {
         assertThrows(IllegalArgumentException::class.java) { ShareLinkParser.parse("https://example.com") }
         assertThrows(IllegalArgumentException::class.java) { ShareLinkParser.parse("vless://bad@1.2.3.4:443?security=none") }
