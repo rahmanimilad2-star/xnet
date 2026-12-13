@@ -6,6 +6,11 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.Base64
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import com.milad.vpn.data.Account
 
 /**
@@ -27,6 +32,48 @@ class SessionStore(context: Context) {
     var offlineMode: Boolean
         get() = prefs.getBoolean("offline_mode", false)
         set(v) = prefs.edit().putBoolean("offline_mode", v).apply()
+
+    private fun derivePassword(password: CharArray, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(password, salt, 160_000, 256)
+        return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
+        finally { spec.clearPassword() }
+    }
+
+    /** Store only a salted password verifier; EncryptedSharedPreferences protects salt/hash at rest. */
+    fun saveOfflineCredential(username: String, password: String) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val hash = derivePassword(password.toCharArray(), salt)
+        prefs.edit()
+            .putString("offline_username", username.trim())
+            .putString("offline_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putString("offline_hash", Base64.encodeToString(hash, Base64.NO_WRAP))
+            .apply()
+    }
+
+    /** Verify only when the server is unreachable; never use this to override a server rejection. */
+    fun verifyOfflineCredential(username: String, password: String): Boolean {
+        val account = loadAccount() ?: return false
+        val bundle = loadConfigs() ?: return false
+        if (bundle.configs.isEmpty() || account.status != "ACTIVE") return false
+        val savedUsername = prefs.getString("offline_username", null) ?: username
+        if (!savedUsername.equals(username.trim(), ignoreCase = true) ||
+            !account.username.equals(username.trim(), ignoreCase = true)) return false
+
+        val saltText = prefs.getString("offline_salt", null)
+        val hashText = prefs.getString("offline_hash", null)
+        if (saltText != null && hashText != null) {
+            val salt = runCatching { Base64.decode(saltText, Base64.NO_WRAP) }.getOrNull() ?: return false
+            val expected = runCatching { Base64.decode(hashText, Base64.NO_WRAP) }.getOrNull() ?: return false
+            val actual = runCatching { derivePassword(password.toCharArray(), salt) }.getOrNull() ?: return false
+            return MessageDigest.isEqual(expected, actual)
+        }
+
+        // Migration path for installations that already stored the password encrypted before this update.
+        val legacy = prefs.getString("password", null) ?: return false
+        if (legacy != password) return false
+        saveOfflineCredential(account.username, password)
+        return true
+    }
 
     /** Offline continuation is offered only for a previously cached, apparently usable account/config set. */
     fun canContinueOffline(nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
@@ -101,5 +148,11 @@ class SessionStore(context: Context) {
         get() = prefs.getString("pending_release", null)
         set(v) = prefs.edit().putString("pending_release", v).apply()
 
+    /** Sign out remotely when possible, but retain encrypted local credentials and cached snapshot for offline re-entry. */
+    fun clearAuthenticationPreservingOfflineData() {
+        prefs.edit().remove("token").remove("offline_mode").apply()
+    }
+
+    /** Full local wipe is reserved for an explicit future "remove this device data" action. */
     fun clear() = prefs.edit().clear().apply()
 }
