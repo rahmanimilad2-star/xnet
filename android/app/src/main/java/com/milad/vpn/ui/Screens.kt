@@ -1660,18 +1660,22 @@ fun ServerRow(
                     // Do not add the crossed-out globe tile from the reference image.
                     Column(
                         Modifier.weight(1f).padding(horizontal = 4.dp),
+                        horizontalAlignment = Alignment.Start,
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
                                 title,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Start,
+                                textAlign = if (english) TextAlign.Left else TextAlign.Start,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
                                 ),
@@ -1689,8 +1693,10 @@ fun ServerRow(
                         if (sub.isNotBlank()) {
                             Text(
                                 sub,
+                                modifier = Modifier.fillMaxWidth(),
                                 color = muted(),
                                 fontSize = 12.sp,
+                                textAlign = if (english) TextAlign.Left else TextAlign.Start,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall.copy(
