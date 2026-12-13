@@ -1438,21 +1438,23 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardS
         Column(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = if (english) Alignment.Start else Alignment.CenterHorizontally,
         ) {
             Text(
                 if (loading) (if (english) "Refreshing account…" else "در حال بروزرسانی حساب…")
                 else if (english) "Refresh account" else "به‌روزرسانی حساب",
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
+                textAlign = if (english) TextAlign.Start else TextAlign.Center,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 if (loading) (if (english) "Please wait for the latest details" else "لطفاً تا دریافت اطلاعات صبر کنید")
                 else if (english) "Sync your latest account details" else "دریافت آخرین اطلاعات حساب",
                 color = muted(),
                 fontSize = 12.sp, maxLines = 1,
-                textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
+                textAlign = if (english) TextAlign.Start else TextAlign.Center,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -1707,7 +1709,7 @@ fun ServerRow(
                     }
                     Column(
                         Modifier.width(76.dp),
-                        horizontalAlignment = Alignment.End,
+                        horizontalAlignment = if (english) Alignment.Start else Alignment.End,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         if (pingText != null) {
@@ -1717,7 +1719,7 @@ fun ServerRow(
                                 color = if (connected) p.okText else muted(),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.End,
+                                textAlign = if (english) TextAlign.Start else TextAlign.End,
                                 maxLines = 1,
                                 softWrap = false,
                                 style = MaterialTheme.typography.bodyMedium.copy(
