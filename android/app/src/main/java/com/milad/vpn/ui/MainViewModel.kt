@@ -165,16 +165,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Only the Account button triggers upstream subscription HTTP; periodic reads remain unchanged. */
     fun refreshAccountNow() {
-        if (Repository.session.offlineMode || Repository.session.guestMode) { _ui.value = _ui.value.copy(info = "در حالت محلی، اطلاعات اشتراک قابل بروزرسانی نیست."); return }
+        if (Repository.session.guestMode) {
+            _ui.value = _ui.value.copy(info = "این حالت با کانفیگ شخصی فعال شده و حساب مرکزی برای همگام‌سازی ندارد.")
+            return
+        }
         if (manualRefreshJob?.isActive == true) return
         manualRefreshJob = viewModelScope.launch {
             _ui.value = _ui.value.copy(isRefreshing = true, info = null)
             try {
-                Repository.api.refreshSubscription()
-                refresh()
+                if (Repository.session.offlineMode) {
+                    val username = Repository.session.username ?: Repository.session.loadAccount()?.username
+                    val password = Repository.session.password
+                    if (username.isNullOrBlank() || password.isNullOrBlank()) {
+                        _ui.value = _ui.value.copy(info = "اطلاعات ورود ذخیره‌شده برای اتصال مجدد موجود نیست.")
+                        return@launch
+                    }
+                    flushPendingRelease()
+                    val (token, account) = Repository.api.login(username, password)
+                    Repository.session.token = token
+                    Repository.session.offlineMode = false
+                    Repository.session.guestMode = false
+                    Repository.session.saveAccount(account)
+                    Repository.publishAccount(account)
+                    _ui.value = _ui.value.copy(account = account, info = "ارتباط با سرور برقرار شد؛ همگام‌سازی حساب فعال شد.")
+                    startSync()
+                } else {
+                    Repository.api.refreshSubscription()
+                    refresh()
+                }
             } catch (e: ApiException) {
                 if (e.code == "UNAUTHORIZED") logout(releaseOnServer = false)
-                else _ui.value = _ui.value.copy(info = e.message)
+                else _ui.value = _ui.value.copy(info = if (e.code == "NETWORK") "سرور هنوز در دسترس نیست؛ حالت آفلاین ادامه دارد." else e.message)
             } finally {
                 _ui.value = _ui.value.copy(isRefreshing = false)
             }
