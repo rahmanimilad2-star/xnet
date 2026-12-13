@@ -79,10 +79,14 @@ jobs:
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      - name: Rename release APK
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/XNET-Stable-2.2.4.apk
+
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-release
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: XNET-Stable-2.2.4
+          path: android/app/build/outputs/apk/release/XNET-Stable-2.2.4.apk
           if-no-files-found: error
           retention-days: 3
