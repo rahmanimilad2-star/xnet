@@ -116,7 +116,7 @@ fun AppRoot(
     val ui by vm.ui.collectAsStateWithLifecycle()
     AppTheme(darkTheme = darkMode) {
         if (!ui.loggedIn) {
-            LoginScreen(loading = ui.loading, error = if (english && ui.loginErrorCode == "ALREADY_ACTIVE") "This account is already active on another device." else ui.loginError, english = english, offlineAvailable = vm.canContinueOffline, onLogin = vm::login, onContinueOffline = vm::continueOffline)
+            LoginScreen(loading = ui.loading, error = if (english && ui.loginErrorCode == "ALREADY_ACTIVE") "This account is already active on another device." else ui.loginError, english = english, offlineAvailable = vm.canContinueOffline, onLogin = vm::login, onImportConfig = vm::importConfig)
         } else {
             MainScaffold(vm, ui, onStartVpn, english, darkMode, onLanguageChange, onDarkModeChange)
         }
@@ -125,11 +125,26 @@ fun AppRoot(
 
 // ------------------------------------------------------------------------------------ login
 @Composable
-fun LoginScreen(loading: Boolean, error: String?, english: Boolean, offlineAvailable: Boolean = false, onLogin: (String, String) -> Unit, onContinueOffline: () -> Unit = {}) {
+fun LoginScreen(loading: Boolean, error: String?, english: Boolean, offlineAvailable: Boolean = false, onLogin: (String, String) -> Unit, onContinueOffline: () -> Unit = {}, onImportConfig: (String) -> String? = { "Import is unavailable" }) {
     var user by rememberSaveable { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
+    var showImport by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+
+    if (showImport) {
+        ConfigImportDialog(
+            english = english, value = importText, error = importError,
+            onValueChange = { importText = it; importError = null },
+            onDismiss = { showImport = false },
+            onImport = {
+                val result = onImportConfig(importText)
+                if (result == null) { showImport = false; importText = ""; importError = null } else importError = result
+            },
+        )
+    }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         HomeBackdrop(Cyan, 0.9f)
@@ -207,6 +222,17 @@ fun LoginScreen(loading: Boolean, error: String?, english: Boolean, offlineAvail
                         loading = loading,
                         onClick = { vibrate(context); onLogin(user, pass) },
                     )
+                    OutlinedButton(
+                        onClick = { vibrate(context); showImport = true },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(15.dp),
+                        border = BorderStroke(1.dp, Cyan.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
+                    ) {
+                        Icon(Icons.Filled.AddLink, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (english) "Use my own VPN config" else "ورود با کانفیگ شخصی", fontWeight = FontWeight.Bold)
+                    }
                     AnimatedVisibility(visible = offlineAvailable) {
                         Text(
                             if (english) "If the server is offline, your saved username and password will be checked securely on this device." else "اگر سرور خاموش باشد، نام کاربری و رمز ذخیره‌شده شما به‌صورت امن روی همین گوشی بررسی می‌شود.",
@@ -218,6 +244,44 @@ fun LoginScreen(loading: Boolean, error: String?, english: Boolean, offlineAvail
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+private fun ConfigImportDialog(
+    english: Boolean,
+    value: String,
+    error: String?,
+    onValueChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onImport: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (english) "Import VPN config" else "واردکردن کانفیگ VPN", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (english) "Paste a VLESS, VMess, Trojan or Shadowsocks link. It will be saved only on this device." else "لینک VLESS، VMess، Trojan یا Shadowsocks را وارد کن. کانفیگ فقط روی همین گوشی ذخیره می‌شود.",
+                    color = muted(), fontSize = 12.sp,
+                )
+                OutlinedTextField(
+                    value = value, onValueChange = onValueChange,
+                    modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6,
+                    placeholder = { Text("vless://…") },
+                    shape = RoundedCornerShape(14.dp),
+                )
+                if (error != null) Text(error, color = Bad, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onImport, enabled = value.isNotBlank()) {
+                Text(if (english) "Import and continue" else "ذخیره و ادامه")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (english) "Cancel" else "انصراف") }
+        },
+    )
 }
 
 @Composable
@@ -1183,8 +1247,22 @@ fun Banner(text: String, color: Color) {
 private fun localNum(n: Number, english: Boolean): String = if (english) n.toString() else Format.num(n)
 
 @Composable
-fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, connectedId: Long? = null, pingMs: Long? = null, onRefresh: () -> Unit = {}) {
+fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, connectedId: Long? = null, pingMs: Long? = null, onRefresh: () -> Unit = {}, onImportConfig: (String) -> String? = { "Import is unavailable" }) {
     val context = LocalContext.current
+    var showImport by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf<String?>(null) }
+    if (showImport) {
+        ConfigImportDialog(
+            english = english, value = importText, error = importError,
+            onValueChange = { importText = it; importError = null },
+            onDismiss = { showImport = false },
+            onImport = {
+                val result = onImportConfig(importText)
+                if (result == null) { showImport = false; importText = ""; importError = null } else importError = result
+            },
+        )
+    }
     val connectedConfig = ui.configs.firstOrNull { it.id == connectedId }
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -1192,6 +1270,19 @@ fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, conne
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item { RefreshAccountCard(english, loading = ui.isRefreshing) { vibrate(context); onRefresh() } }
+        item {
+            OutlinedButton(
+                onClick = { vibrate(context); showImport = true },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp).height(48.dp),
+                shape = RoundedCornerShape(15.dp),
+                border = BorderStroke(1.dp, Cyan.copy(alpha = .6f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
+            ) {
+                Icon(Icons.Filled.AddLink, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (english) "Import personal config" else "افزودن کانفیگ شخصی", fontWeight = FontWeight.Bold)
+            }
+        }
         item {
             AutoConnectionCard(
                 english = english,
