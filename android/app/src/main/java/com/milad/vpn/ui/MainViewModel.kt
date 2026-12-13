@@ -92,12 +92,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Repository.session.token = token
                 Repository.session.username = acc.username
                 Repository.session.password = password
+                Repository.session.saveOfflineCredential(acc.username, password)
                 Repository.session.saveAccount(acc)
                 Repository.publishAccount(acc)
                 _ui.value = UiState(loggedIn = true, account = acc)
                 startSync()
             } catch (e: ApiException) {
-                _ui.value = _ui.value.copy(loading = false, loginError = e.message, loginErrorCode = e.code)
+                if (e.code == "NETWORK" && Repository.session.verifyOfflineCredential(username, password)) {
+                    if (Repository.session.canContinueOffline()) {
+                        Repository.session.offlineMode = true
+                        val cached = Repository.session.loadConfigs()
+                        val account = Repository.session.loadAccount()
+                        if (account != null) Repository.publishAccount(account)
+                        _ui.value = _ui.value.copy(
+                            loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
+                            account = account, configs = cached?.configs.orEmpty(),
+                            subscriptionUsage = cached?.subscriptionUsage.orEmpty(),
+                            supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
+                            info = "ورود آفلاین انجام شد؛ اعتبار اشتراک و حجم از سرور قابل بررسی نیست.",
+                        )
+                    } else {
+                        _ui.value = _ui.value.copy(loading = false, loginError = "اطلاعات ذخیره‌شده حساب یا کانفیگ معتبر نیست؛ ورود آفلاین ممکن نیست.")
+                    }
+                } else {
+                    _ui.value = _ui.value.copy(
+                        loading = false,
+                        loginError = if (e.code == "NETWORK") "سرور در دسترس نیست و اطلاعات ورود آفلاین معتبری روی این گوشی ذخیره نشده است." else e.message,
+                        loginErrorCode = e.code,
+                    )
+                }
             }
         }
     }
