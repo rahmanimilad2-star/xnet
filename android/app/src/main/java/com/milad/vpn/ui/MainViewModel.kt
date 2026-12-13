@@ -96,6 +96,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 selectedConfigId = selected.id,
                 info = if (wasLoggedIn) "کانفیگ شخصی به فهرست سرورها اضافه شد." else "ورود محلی انجام شد؛ حساب XNET و وضعیت اشتراک در دسترس نیست.",
             )
+            if (vpn.value.phase != Phase.DISCONNECTED) AppVpnService.reload(getApplication())
             null
         } catch (e: Exception) {
             e.message ?: "لینک کانفیگ معتبر نیست."
