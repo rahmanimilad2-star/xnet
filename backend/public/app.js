@@ -779,12 +779,18 @@
           const meta = isGuard ? (x.enabled ? 'فعال' : 'غیرفعال') : (x.status || '');
           return `<option value="${esc(id)}" ${id === selected ? 'selected' : ''}>${esc(label)} · ${esc(meta)}</option>`;
         }).join('');
+        let usageInfo = '—';
+        if (m && !m.synced_at) usageInfo = 'در انتظار همگام‌سازی';
+        else if (m && isGuard) usageInfo = `عدد گزارش‌شده API: ${fa(m.traffic_usage_raw ?? m.total_usage_raw ?? 0)} · ۷ روز`;
+        else if (m) usageInfo = `مصرف: ${fmtBytes(m.used_traffic_bytes || 0)} · سقف: ${m.data_limit_bytes ? fmtBytes(m.data_limit_bytes) : 'نامحدود'}`;
+        const expiry = !m ? '' : isGuard ? (m.expired_at || '—') : (m.expire_at ? fmtDay(m.expire_at) : 'بدون انقضا');
         return `<tr>
           <td><strong>${esc(u.username)}</strong><small class="sub-line">#${fa(u.id)}</small></td>
           <td><select class="provider-map-select" data-provider="${key}" data-user="${u.id}" ${!status.configured || errors[key] ? 'disabled' : ''}>
             <option value="">— انتخاب حساب خارجی —</option>${options}
           </select></td>
           <td>${m ? badge('متصل', 'ok') : badge('بدون نگاشت')}</td>
+          <td><small>${esc(usageInfo)}</small>${expiry ? `<small class="sub-line">انقضا: ${esc(expiry)}</small>` : ''}</td>
           <td>${m ? `<button class="btn sm ghost" data-unmap-provider="${key}" data-user="${u.id}">حذف نگاشت</button>` : ''}</td>
         </tr>`;
       }).join('');
@@ -799,7 +805,7 @@
           <p class="hint">آخرین همگام‌سازی: ${status.last_sync_at ? fmtDate(status.last_sync_at < 1e12 ? status.last_sync_at * 1000 : status.last_sync_at) : 'هنوز انجام نشده'} · تعداد نگاشت: ${fa(status.mapping_count || 0)}</p>
           ${errors[key] ? `<p class="error">${esc(errors[key])}</p>` : ''}
         </form>
-        <div class="table-wrap section"><table class="compact"><thead><tr><th>کاربر XNET</th><th>حساب پنل</th><th>وضعیت</th><th></th></tr></thead><tbody>${table || '<tr><td colspan="4" class="empty">کاربری ثبت نشده است</td></tr>'}</tbody></table></div>
+        <div class="table-wrap section"><table class="compact"><thead><tr><th>کاربر XNET</th><th>حساب پنل</th><th>وضعیت</th><th>مصرف / انقضا</th><th></th></tr></thead><tbody>${table || '<tr><td colspan="5" class="empty">کاربری ثبت نشده است</td></tr>'}</tbody></table></div>
         ${status.configured && !ext[key].length && !errors[key] ? '<p class="hint">حسابی از پنل خارجی دریافت نشد.</p>' : ''}
       </section>`;
     };
