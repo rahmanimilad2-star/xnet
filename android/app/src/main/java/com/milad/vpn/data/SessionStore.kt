@@ -33,6 +33,10 @@ class SessionStore(context: Context) {
         get() = prefs.getBoolean("offline_mode", false)
         set(v) = prefs.edit().putBoolean("offline_mode", v).apply()
 
+    var guestMode: Boolean
+        get() = prefs.getBoolean("guest_mode", false)
+        set(v) = prefs.edit().putBoolean("guest_mode", v).apply()
+
     private fun derivePassword(password: CharArray, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(password, salt, 160_000, 256)
         return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
@@ -166,7 +170,7 @@ class SessionStore(context: Context) {
 
     /** Sign out remotely when possible, but retain encrypted local credentials and cached snapshot for offline re-entry. */
     fun clearAuthenticationPreservingOfflineData() {
-        prefs.edit().remove("token").remove("offline_mode").apply()
+        prefs.edit().remove("token").remove("offline_mode").remove("guest_mode").apply()
     }
 
     /** Full local wipe is reserved for an explicit future "remove this device data" action. */
