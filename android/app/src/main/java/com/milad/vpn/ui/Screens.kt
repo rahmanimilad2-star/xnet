@@ -1490,6 +1490,7 @@ fun ServerRow(
     val revealWidth = 104.dp
     val revealPx = with(androidx.compose.ui.platform.LocalDensity.current) { revealWidth.toPx() }
     val swipeOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val swipeScope = rememberCoroutineScope()
     var confirmDelete by remember { mutableStateOf(false) }
     val accent = if (connected) p.okText else p.accent
 
@@ -1527,19 +1528,19 @@ fun ServerRow(
                                 onHorizontalDrag = { change, amount ->
                                     if (amount < 0f || swipeOffset.value < 0f) {
                                         change.consume()
-                                        launch {
+                                        swipeScope.launch {
                                             swipeOffset.snapTo((swipeOffset.value + amount).coerceIn(-revealPx, 0f))
                                         }
                                     }
                                 },
                                 onDragEnd = {
-                                    launch {
+                                    swipeScope.launch {
                                         val reveal = swipeOffset.value <= -revealPx * 0.32f
                                         swipeOffset.animateTo(if (reveal) -revealPx else 0f, tween(180))
                                     }
                                 },
                                 onDragCancel = {
-                                    launch { swipeOffset.animateTo(0f, tween(160)) }
+                                    swipeScope.launch { swipeOffset.animateTo(0f, tween(160)) }
                                 },
                             )
                         }
@@ -1547,7 +1548,7 @@ fun ServerRow(
                     .background(MaterialTheme.colorScheme.background)
                     .clickable(role = Role.Button) {
                         if (swipeOffset.value < -revealPx * 0.25f) {
-                            launch { swipeOffset.animateTo(0f, tween(180)) }
+                            swipeScope.launch { swipeOffset.animateTo(0f, tween(180)) }
                         } else {
                             vibrate(context)
                             onClick()
