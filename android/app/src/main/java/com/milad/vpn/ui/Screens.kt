@@ -279,9 +279,49 @@ fun MainScaffold(
                 else -> AccountScreen(
                     acc = ui.account, english = english, darkMode = darkMode,
                     supportTelegram = ui.supportTelegram,
+                    usernameFallback = com.milad.vpn.data.Repository.session.username,
                     password = remember(ui.account?.username) { com.milad.vpn.data.Repository.session.password },
                     onLanguageChange = onLanguageChange, onDarkModeChange = onDarkModeChange,
                     onLogout = vm::logout,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountIdentityFallback(username: String?, english: Boolean) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f))
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Person, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
+            }
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (english) "Signed-in account" else "حساب واردشده", fontWeight = FontWeight.Bold)
+                Text(
+                    username?.takeIf { it.isNotBlank() } ?: if (english) "Username unavailable" else "نام کاربری در دسترس نیست",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (english) "Subscription details will appear after the next successful sync." else "جزئیات اشتراک پس از همگام‌سازی موفق نمایش داده می‌شود.",
+                    color = muted(),
+                    fontSize = 11.sp,
                 )
             }
         }
@@ -292,10 +332,7 @@ fun MainScaffold(
 @Composable
 private fun XnetBottomBar(tab: Int, english: Boolean, onSelect: (Int) -> Unit) {
     val labels = if (english) listOf("Home", "Servers", "Account") else listOf("خانه", "سرورها", "حساب")
-    val filled = listOf(Icons.Filled.Home, Icons.Filled.Public, Icons.Filled.Person)
-    // Keep the same stable icons in both states. The current project dependency set
-    // does not expose the outlined Home/Public variants on GitHub Actions.
-    val outlined = listOf(Icons.Filled.Home, Icons.Filled.Public, Icons.Filled.Person)
+    val icons = listOf(Icons.Filled.Home, Icons.Filled.Public, Icons.Filled.Person)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         HorizontalDivider(color = xnetBorder().copy(alpha = .8f))
         Box(
@@ -311,8 +348,10 @@ private fun XnetBottomBar(tab: Int, english: Boolean, onSelect: (Int) -> Unit) {
                     val sel = tab == i
                     val tint by animateColorAsState(if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, tween(220), label = "navTint")
                     val pill by animateColorAsState(
-                        if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent, tween(220), label = "navPill",
+                        if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent, tween(260), label = "navPill",
                     )
+                    val iconScale by animateFloatAsState(if (sel) 1.13f else 0.94f, tween(260, easing = FastOutSlowInEasing), label = "navIconScale")
+                    val iconLift by animateFloatAsState(if (sel) -2f else 0f, tween(260, easing = FastOutSlowInEasing), label = "navIconLift")
                     Column(
                         Modifier
                             .weight(1f)
@@ -331,13 +370,21 @@ private fun XnetBottomBar(tab: Int, english: Boolean, onSelect: (Int) -> Unit) {
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                if (sel) filled[i] else outlined[i],
+                                icons[i],
                                 contentDescription = null,
                                 tint = tint,
-                                modifier = Modifier.size(if (sel) 24.dp else 21.dp),
+                                modifier = Modifier.size(22.dp).scale(iconScale).offset(y = iconLift.dp),
                             )
                         }
-                        Spacer(Modifier.height(1.dp))
+                        Spacer(Modifier.height(2.dp))
+                        Box(
+                            Modifier
+                                .width(if (sel) 18.dp else 4.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (sel) tint else tint.copy(alpha = 0.35f)),
+                        )
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             label,
                             color = tint,
@@ -913,12 +960,15 @@ fun SubscriptionStrip(
 ) {
     val context = LocalContext.current
 
-    // This is the authenticated user's subscription_usage from /api/v1/configs.
-    // RefreshAccountNow() refreshes this data online before calling refresh().
+    // Prefer the live list, then the encrypted account snapshot saved on this device.
+    // This keeps known subscription data visible while the backend is temporarily offline.
     val sub = subscriptionUsage.singleOrNull()
-
-    val totalBytes = sub?.totalBytes
-    val usedBytes = sub?.usedBytes
+    val savedSub = acc.subscriptionUsage
+    val totalBytes = sub?.totalBytes ?: savedSub?.totalBytes ?: acc.quotaBytes.takeIf { !acc.unlimited }
+        ?: if (acc.unlimited) 0L else null
+    val usedBytes = sub?.usedBytes ?: savedSub?.usedBytes ?: if (acc.usageKnown) acc.usedBytes else null
+    val expireAt = sub?.expireAt ?: acc.subscriptionUserinfo?.expireAt ?: acc.expiresAt
+    val savedDaysLeft = acc.subscriptionUserinfo?.daysLeft ?: acc.daysLeft
 
     val volume = if (totalBytes != null && usedBytes != null) {
         if (totalBytes <= 0L) {
@@ -935,16 +985,18 @@ fun SubscriptionStrip(
         SubscriptionUsage.Volume.Unknown
     }
 
-    val time = sub?.expireAt?.let { expireAt ->
+    val time = expireAt?.let { expiry ->
         val now = System.currentTimeMillis()
-        if (expireAt <= now) {
+        if (expiry <= now) {
             SubscriptionUsage.Time.Expired
         } else {
             val days = kotlin.math.ceil(
-                (expireAt - now) / 86_400_000.0
+                (expiry - now) / 86_400_000.0
             ).toInt().coerceAtLeast(1)
             SubscriptionUsage.Time.DaysLeft(days)
         }
+    } ?: savedDaysLeft?.let { days ->
+        if (days <= 0) SubscriptionUsage.Time.Expired else SubscriptionUsage.Time.DaysLeft(days)
     } ?: SubscriptionUsage.Time.NoLimit
 
     val hasLimitedVolume = volume is SubscriptionUsage.Volume.Limited
@@ -1123,7 +1175,7 @@ fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, conne
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        item { RefreshAccountCard(english) { vibrate(context); onRefresh() } }
+        item { RefreshAccountCard(english, loading = ui.isRefreshing) { vibrate(context); onRefresh() } }
         item {
             AutoConnectionCard(
                 english = english,
@@ -1152,9 +1204,16 @@ fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, conne
 
 /** Refresh account: solid card, gradient icon tile; the click is forwarded unchanged to onRefresh. */
 @Composable
-private fun RefreshAccountCard(english: Boolean, onClick: () -> Unit) {
+private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, onClick: () -> Unit) {
     val p = serverPalette()
     val shape = RoundedCornerShape(20.dp)
+    val spin = rememberInfiniteTransition(label = "accountRefresh")
+    val rotation by spin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing)),
+        label = "accountRefreshRotation",
+    )
     Row(
         Modifier.fillMaxWidth().clip(shape).background(p.cardSurface).border(1.dp, p.cardBorder, shape)
             .clickable(role = Role.Button, onClick = onClick).padding(14.dp),
@@ -1163,15 +1222,26 @@ private fun RefreshAccountCard(english: Boolean, onClick: () -> Unit) {
         Box(
             Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Brand, BrandDeep))),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(23.dp)) }
+        ) {
+            Icon(
+                Icons.Filled.Refresh,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(23.dp).rotate(if (loading) rotation else 0f),
+            )
+        }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                if (english) "Refresh account" else "به‌روزرسانی حساب", color = MaterialTheme.colorScheme.onSurface,
+                if (loading) (if (english) "Refreshing account…" else "در حال بروزرسانی حساب…")
+                else if (english) "Refresh account" else "به‌روزرسانی حساب",
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (english) "Sync your latest account details" else "دریافت آخرین اطلاعات حساب", color = muted(),
+                if (loading) (if (english) "Please wait for the latest details" else "لطفاً تا دریافت اطلاعات صبر کنید")
+                else if (english) "Sync your latest account details" else "دریافت آخرین اطلاعات حساب",
+                color = muted(),
                 fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1367,6 +1437,7 @@ fun AccountScreen(
     onLogout: () -> Unit,
     supportTelegram: String = "@Xnetservice2",
     password: String? = null,
+    usernameFallback: String? = null,
 ) {
     var confirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1393,11 +1464,7 @@ fun AccountScreen(
             item { SubscriptionPanel(acc, password, english) }
         } else {
             item {
-                Text(
-                    if (english) "Account" else "حساب کاربری",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
+                AccountIdentityFallback(usernameFallback, english)
             }
         }
 
