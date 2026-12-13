@@ -580,7 +580,6 @@
   const assignFields = (c) => `
     <div class="form-section">تخصیص</div>
     <label>دامنه تخصیص<select name="scope">${Object.entries(SCOPE).map(([k, v]) => `<option value="${k}" ${(c?.scope || 'users') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-    <label>سرور آمار <span class="muted">(اختیاری)</span><select name="server_id"><option value="">—</option>${(cache.servers || []).map((s) => `<option value="${s.id}" ${c?.server_id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
     <div class="full" data-scope="users"><div class="sub">کاربران</div><div class="checklist">${cache.users.map((u) => `<label><input type="checkbox" name="user_ids" value="${u.id}" ${c?.user_ids?.includes(u.id) ? 'checked' : ''}> ${esc(u.username)}</label>`).join('') || '<span class="muted">کاربری نیست</span>'}</div></div>
     <div class="full" data-scope="groups"><div class="sub">گروه‌ها</div><div class="checklist">${cache.groups.map((g) => `<label><input type="checkbox" name="group_ids" value="${g.id}" ${c?.group_ids?.includes(g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('') || '<span class="muted">گروهی نیست</span>'}</div></div>`;
   function bindScope(f) {
@@ -588,7 +587,7 @@
     f.scope.addEventListener('change', upd); upd();
   }
   const assignBody = (f) => ({
-    scope: f.scope.value, server_id: f.server_id.value ? +f.server_id.value : null,
+    scope: f.scope.value,
     user_ids: $$('input[name=user_ids]:checked', f).map((x) => +x.value), group_ids: $$('input[name=group_ids]:checked', f).map((x) => +x.value),
   });
 
@@ -660,7 +659,6 @@
   }
   const importBody = (f) => {
     const b = { text: f.text.value, country: f.country.value.trim(), priority: +f.priority.value || 0, enabled: f.enabled.checked, ...assignBody(f) };
-    delete b.server_id;
     if (f.name.value.trim()) b.name = f.name.value.trim();
     return b;
   };
@@ -690,7 +688,6 @@
         <div class="form-actions full"><button class="btn primary" type="submit">${edit ? 'ذخیره و به‌روزرسانی' : 'افزودن و دریافت'}</button></div>
       </form>`, async (f) => {
       const body = { name: f.name.value.trim(), country: f.country.value.trim(), url: f.url.value.trim(), priority: +f.priority.value || 0, enabled: f.enabled.checked, ...assignBody(f) };
-      delete body.server_id;
       const r = await api(edit ? 'PUT' : 'POST', edit ? `/api/admin/subscriptions/${x.id}` : '/api/admin/subscriptions', body);
       closeModal(); toast(subMsg(r.refresh), !r.refresh.ok); reload();
     });

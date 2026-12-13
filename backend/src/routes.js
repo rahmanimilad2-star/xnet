@@ -117,7 +117,7 @@ function adminConfigView(c) {
   try { const p = parseLink(c.link); host = `${p.address}:${p.port}`; } catch { /* stored links are validated */ }
   return {
     id: c.id, name: c.name, country: c.country, link: c.link, protocol: c.protocol, endpoint: host,
-    enabled: !!c.enabled, priority: c.priority, scope: c.scope, server_id: c.server_id, subscription_id: c.subscription_id || null, source: c.source || 'manual',
+    enabled: !!c.enabled, priority: c.priority, scope: c.scope, subscription_id: c.subscription_id || null, source: c.source || 'manual',
     user_ids: db.prepare('SELECT user_id FROM config_users WHERE config_id=?').all(c.id).map((r) => r.user_id),
     group_ids: db.prepare('SELECT group_id FROM config_groups WHERE config_id=?').all(c.id).map((r) => r.group_id),
     created_at: c.created_at, updated_at: c.updated_at,
@@ -137,7 +137,6 @@ function parseConfigBody(b, partial) {
     enabled: v.bool(b.enabled, 'وضعیت', { optional: true }),
     priority: v.int(b.priority, 'اولویت', { min: 0, max: 100000, optional: true }),
     scope: v.oneOf(b.scope, 'دامنه تخصیص', ['all', 'groups', 'users'], { optional: true }),
-    server_id: b.server_id === null ? null : v.int(b.server_id, 'سرور', { min: 1, optional: true }),
     user_ids: v.ids(b.user_ids, 'کاربران', { optional: true }),
     group_ids: v.ids(b.group_ids, 'گروه‌ها', { optional: true }),
     link: partial ? (b.link === undefined ? undefined : v.str(b.link, 'لینک', { min: 10, max: 8192 })) : v.str(b.link, 'لینک', { min: 10, max: 8192 }),
@@ -491,7 +490,7 @@ r.post('/api/admin/configs/validate', requireAdmin, (ctx) => {
 function insertConfig(db, b, parsed, now) {
   const res = db.prepare(`INSERT INTO configs(name,country,link,protocol,enabled,priority,scope,server_id,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?,?,?)`).run(b.name || parsed.name || `${parsed.protocol}-${parsed.address}`, b.country || '', b.link, parsed.protocol,
-    b.enabled === false ? 0 : 1, b.priority ?? 100, b.scope || 'users', b.server_id ?? null, now, now);
+    b.enabled === false ? 0 : 1, b.priority ?? 100, b.scope || 'users', null, now, now);
   const id = Number(res.lastInsertRowid);
   setConfigTargets(id, b.user_ids, b.group_ids);
   return id;
@@ -501,7 +500,6 @@ r.post('/api/admin/configs', requireAdmin, (ctx) => {
   const b = parseConfigBody(ctx.body, false);
   const parsed = validateLinkOr400(b.link);
   checkIdsExist('users', b.user_ids, 'کاربران'); checkIdsExist('groups', b.group_ids, 'گروه‌ها');
-  if (b.server_id) checkIdsExist('servers', [b.server_id], 'سرورها');
   const id = tx((db) => insertConfig(db, b, parsed, Date.now()));
   audit(`admin:${ctx.admin.username}`, 'config.create', `config:${id}`, { protocol: parsed.protocol }, ctx.ip);
   ctx.status = 201;
@@ -597,7 +595,6 @@ r.put('/api/admin/configs/:id', requireAdmin, (ctx) => {
   if (b.enabled !== undefined) put('enabled', b.enabled ? 1 : 0);
   if (b.priority !== undefined) put('priority', b.priority);
   if (b.scope !== undefined) put('scope', b.scope);
-  if (b.server_id !== undefined) { if (b.server_id) checkIdsExist('servers', [b.server_id], 'سرورها'); put('server_id', b.server_id); }
   checkIdsExist('users', b.user_ids, 'کاربران'); checkIdsExist('groups', b.group_ids, 'گروه‌ها');
   tx((db) => {
     db.prepare(`UPDATE configs SET ${set.concat('updated_at=?').join(',')} WHERE id=?`).run(...vals, Date.now(), c.id);
