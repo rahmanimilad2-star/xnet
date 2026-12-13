@@ -616,24 +616,20 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, accent:
         border = BorderStroke(1.dp, liveGreen.copy(alpha = if (connected) .48f else .28f)),
         shadowElevation = 0.dp,
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(50.dp).clip(RoundedCornerShape(15.dp))
-                    .background(liveGreen.copy(alpha = .10f))
-                    .border(1.dp, liveGreen.copy(alpha = .30f), RoundedCornerShape(15.dp)),
-                contentAlignment = Alignment.Center,
+        // Keep the same physical card layout in both app languages. Text direction is
+        // resolved from each string, so English stays LTR even inside the Persian UI.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (flag == "🌐") {
-                    Icon(Icons.Filled.Language, null, tint = liveGreen, modifier = Modifier.size(25.dp))
-                } else {
-                    Text(flag, fontSize = 28.sp, lineHeight = 32.sp)
-                }
-            }
-            Spacer(Modifier.width(13.dp))
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Icon(
+                    Icons.Filled.Tune,
+                    null,
+                    tint = liveGreen.copy(alpha = .88f),
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(13.dp))
                 Column(
                     Modifier.weight(1f),
                     horizontalAlignment = Alignment.Start,
@@ -645,11 +641,11 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, accent:
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Left,
+                        textAlign = TextAlign.Start,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                            textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
                         ),
                     )
                     Text(
@@ -657,39 +653,59 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, accent:
                         modifier = Modifier.fillMaxWidth(),
                         color = muted(),
                         fontSize = 12.sp,
-                        textAlign = TextAlign.Left,
+                        textAlign = TextAlign.Start,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                            textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
                         ),
                     )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (connected) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(liveGreen))
+                            Text(
+                                "LIVE",
+                                color = liveGreen,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp,
+                            )
+                        }
+                        ping?.let {
+                            Text(
+                                it,
+                                color = if (connected) liveGreen.copy(alpha = .92f) else muted(),
+                                fontSize = 11.sp,
+                                fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Normal,
+                                textAlign = TextAlign.Left,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
+                                ),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(13.dp))
+                Box(
+                    Modifier.size(50.dp).clip(RoundedCornerShape(15.dp))
+                        .background(liveGreen.copy(alpha = .10f))
+                        .border(1.dp, liveGreen.copy(alpha = .30f), RoundedCornerShape(15.dp)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (connected) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(liveGreen))
-                        Text("LIVE", color = liveGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    }
-                    ping?.let {
-                        Text(
-                            it,
-                            color = if (connected) liveGreen.copy(alpha = .92f) else muted(),
-                            fontSize = 11.sp,
-                            fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Normal,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
-                            ),
-                        )
-                    }
+                    if (flag == "🌐") {
+                        Icon(Icons.Filled.Language, null, tint = liveGreen, modifier = Modifier.size(25.dp))
+                    } else {
+                        Text(flag, fontSize = 28.sp, lineHeight = 32.sp)
                     }
                 }
             }
-            Icon(Icons.Filled.Tune, null, tint = liveGreen.copy(alpha = .88f), modifier = Modifier.size(20.dp))
         }
     }
 }
+
 @Composable
 private fun ConnectionOrb(phase: Phase, look: PhaseLook, onClick: () -> Unit, buttonSize: Dp = 250.dp) {
     val context = LocalContext.current
@@ -1581,11 +1597,16 @@ fun ServerRow(
     val context = LocalContext.current
     val p = serverPalette()
     val connected = connectedLabel != null
-    // Physical-right delete action: drag the row left to reveal it.
-    val revealWidth = 64.dp
+    // Drag the card left to reveal a fixed delete action on the physical right.
+    val revealWidth = 68.dp
     val revealPx = with(androidx.compose.ui.platform.LocalDensity.current) { revealWidth.toPx() }
-    var swipeOffset by remember { mutableFloatStateOf(0f) }
+    val swipeOffset = remember { androidx.compose.animation.core.Animatable(0f) }
     val swipeScope = rememberCoroutineScope()
+    val deleteIconProgress by animateFloatAsState(
+        targetValue = (swipeOffset.value / -revealPx).coerceIn(0f, 1f),
+        animationSpec = tween(110),
+        label = "deleteIconReveal",
+    )
     var confirmDelete by remember { mutableStateOf(false) }
     val accent = if (connected) p.okText else p.accent
     // Keep the familiar server-card surface; use green only as a restrained live/connected state.
@@ -1623,31 +1644,37 @@ fun ServerRow(
                             Icons.Filled.Delete,
                             contentDescription = if (english) "Delete" else "حذف",
                             tint = Color.White,
-                            modifier = Modifier.size(25.dp),
+                            modifier = Modifier.size(25.dp).scale(0.72f + 0.28f * deleteIconProgress),
                         )
                     }
                 }
             }
 
-            CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+            // Keep physical row order fixed in Persian and English. This places the
+            // English server name/subtitle on the left in both app languages.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
                 Modifier.fillMaxWidth()
-                    .offset { IntOffset(swipeOffset.roundToInt(), 0) }
+                    .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
                     .then(
                         if (deletable) {
                             Modifier.draggable(
                                 orientation = androidx.compose.foundation.gestures.Orientation.Horizontal,
                                 state = androidx.compose.foundation.gestures.rememberDraggableState { delta ->
-                                    swipeOffset = (swipeOffset + delta).coerceIn(-revealPx, 0f)
+                                    swipeScope.launch {
+                                        swipeOffset.snapTo((swipeOffset.value + delta).coerceIn(-revealPx, 0f))
+                                    }
+                                },
+                                onDragStarted = {
+                                    swipeScope.launch { swipeOffset.stop() }
                                 },
                                 onDragStopped = { velocity ->
-                                    val reveal = swipeOffset <= -revealPx * 0.32f || velocity < -900f
-                                    val target = if (reveal) -revealPx else 0f
                                     swipeScope.launch {
-                                        androidx.compose.animation.core.Animatable(swipeOffset).animateTo(
-                                            targetValue = target,
+                                        val reveal = swipeOffset.value <= -revealPx * 0.35f || velocity < -700f
+                                        swipeOffset.animateTo(
+                                            targetValue = if (reveal) -revealPx else 0f,
                                             animationSpec = tween(220),
-                                        ) { swipeOffset = value }
+                                        )
                                     }
                                 },
                             )
@@ -1655,12 +1682,9 @@ fun ServerRow(
                     )
                     .background(cardSurface)
                     .clickable(role = Role.Button) {
-                        if (swipeOffset < -revealPx * 0.25f) {
+                        if (swipeOffset.value < -revealPx * 0.25f) {
                             swipeScope.launch {
-                                androidx.compose.animation.core.Animatable(swipeOffset).animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = tween(200),
-                                ) { swipeOffset = value }
+                                swipeOffset.animateTo(0f, animationSpec = tween(200))
                             }
                         } else {
                             vibrate(context)
@@ -1670,13 +1694,10 @@ fun ServerRow(
                     .padding(horizontal = 15.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CompositionLocalProvider(
-                    LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl
-                ) {
+                {
                     // Server identity is already represented by the flag in its name.
                     // Do not add the crossed-out globe tile from the reference image.
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Column(
+                    Column(
                             Modifier.weight(1f).padding(horizontal = 4.dp),
                             horizontalAlignment = Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1695,7 +1716,7 @@ fun ServerRow(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.titleMedium.copy(
-                                        textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                                        textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
                                     ),
                                 )
                             if (selected || connected) {
@@ -1729,7 +1750,7 @@ fun ServerRow(
                     }
                     Column(
                         Modifier.width(76.dp),
-                        horizontalAlignment = if (english) Alignment.Start else Alignment.End,
+                        horizontalAlignment = Alignment.Start,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         if (pingText != null) {
@@ -1739,7 +1760,7 @@ fun ServerRow(
                                 color = if (connected) p.okText else muted(),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                textAlign = if (english) TextAlign.Start else TextAlign.End,
+                                textAlign = TextAlign.Left,
                                 maxLines = 1,
                                 softWrap = false,
                                 style = MaterialTheme.typography.bodyMedium.copy(
