@@ -1494,8 +1494,12 @@ fun ServerRow(
     var confirmDelete by remember { mutableStateOf(false) }
     val accent = if (connected) p.okText else p.accent
 
+    val cardShape = RoundedCornerShape(18.dp)
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 84.dp).clip(RoundedCornerShape(3.dp))
+        Modifier.fillMaxWidth().heightIn(min = 88.dp)
+            .clip(cardShape)
+            .background(p.cardSurface)
+            .border(1.dp, p.cardBorder.copy(alpha = .85f), cardShape)
     ) {
         // Delete is always revealed from the physical right edge, like V2Box.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -1545,7 +1549,7 @@ fun ServerRow(
                             )
                         }
                     }
-                    .background(MaterialTheme.colorScheme.background)
+                    .background(p.cardSurface)
                     .clickable(role = Role.Button) {
                         if (swipeOffset.value < -revealPx * 0.25f) {
                             swipeScope.launch { swipeOffset.animateTo(0f, tween(180)) }
@@ -1557,7 +1561,7 @@ fun ServerRow(
                     .padding(horizontal = 15.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Box(
                         Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
                             .background(p.iconTile),
@@ -1568,7 +1572,7 @@ fun ServerRow(
                     }
                     Spacer(Modifier.width(13.dp))
                     Column(
-                        Modifier.weight(1f),
+                        Modifier.weight(1f).padding(horizontal = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1614,14 +1618,27 @@ fun ServerRow(
                         }
                     }
                     Column(
+                        Modifier.width(76.dp),
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         if (pingText != null) {
-                            Text(pingText, color = if (connected) p.okText else muted(), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                pingText.trim(),
+                                modifier = Modifier.fillMaxWidth(),
+                                color = if (connected) p.okText else muted(),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                                ),
+                            )
                         }
                     }
-                    Spacer(Modifier.width(7.dp))
+                    Spacer(Modifier.width(5.dp))
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
@@ -1632,7 +1649,7 @@ fun ServerRow(
             }
         }
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f), thickness = 0.7.dp)
+    Spacer(Modifier.height(1.dp))
 
     if (confirmDelete) {
         AlertDialog(
