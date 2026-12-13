@@ -52,14 +52,32 @@ class SessionStore(context: Context) {
 
     fun saveConfigs(b: ConfigBundle) {
         val arr = JSONArray().apply { b.configs.forEach { put(it.toJson()) } }
-        prefs.edit().putString("configs", JSONObject().put("version", b.version).put("sync", b.syncAfterSeconds).put("list", arr).toString()).apply()
+        val usage = JSONArray().apply { b.subscriptionUsage.forEach { put(it.toJson()) } }
+        prefs.edit().putString(
+            "configs",
+            JSONObject()
+                .put("version", b.version)
+                .put("sync", b.syncAfterSeconds)
+                .put("list", arr)
+                .put("subscription_usage", usage)
+                .put("support_telegram", b.supportTelegram)
+                .toString(),
+        ).apply()
     }
 
     fun loadConfigs(): ConfigBundle? = prefs.getString("configs", null)?.let {
         runCatching {
             val j = JSONObject(it)
             val arr = j.getJSONArray("list")
-            ConfigBundle((0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) }, j.optString("version"), j.optInt("sync", 300))
+            val usage = j.optJSONArray("subscription_usage")
+            ConfigBundle(
+                configs = (0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) },
+                version = j.optString("version"),
+                syncAfterSeconds = j.optInt("sync", 300),
+                subscriptionUsage = if (usage == null) emptyList() else
+                    (0 until usage.length()).map { i -> SubscriptionItemUsage.from(usage.getJSONObject(i)) },
+                supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
+            )
         }.getOrNull()
     }
 
