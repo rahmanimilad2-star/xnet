@@ -61,14 +61,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { Repository.account.collect { a -> if (a != null && _ui.value.loggedIn) _ui.value = _ui.value.copy(account = a) } }
     }
 
-    val canContinueOffline: Boolean get() = Repository.session.canContinueOffline()\n\n    fun continueOffline() {\n        if (!Repository.session.canContinueOffline()) {\n            _ui.value = _ui.value.copy(loginError = "اطلاعات آفلاین معتبر یا کانفیگ ذخیره‌شده‌ای پیدا نشد.")\n            return\n        }\n        Repository.session.offlineMode = true\n        val cached = Repository.session.loadConfigs()\n        val account = Repository.session.loadAccount()\n        if (account != null) Repository.publishAccount(account)\n        _ui.value = _ui.value.copy(\n            loggedIn = true, loading = false, loginError = null, loginErrorCode = null,\n            account = account, configs = cached?.configs.orEmpty(),\n            subscriptionUsage = cached?.subscriptionUsage.orEmpty(),\n            supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",\n            info = "حالت آفلاین فعال شد؛ وضعیت اشتراک و حجم ممکن است به‌روز نباشد.",\n        )\n    }\n\n    fun login(username: String, password: String) {
+    val canContinueOffline: Boolean get() = Repository.session.canContinueOffline()
+
+    fun continueOffline() {
+        if (!Repository.session.canContinueOffline()) {
+            _ui.value = _ui.value.copy(loginError = "اطلاعات آفلاین معتبر یا کانفیگ ذخیره‌شده‌ای پیدا نشد.")
+            return
+        }
+        Repository.session.offlineMode = true
+        val cached = Repository.session.loadConfigs()
+        val account = Repository.session.loadAccount()
+        if (account != null) Repository.publishAccount(account)
+        _ui.value = _ui.value.copy(
+            loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
+            account = account, configs = cached?.configs.orEmpty(),
+            subscriptionUsage = cached?.subscriptionUsage.orEmpty(),
+            supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
+            info = "حالت آفلاین فعال شد؛ وضعیت اشتراک و حجم ممکن است به‌روز نباشد.",
+        )
+    }
+
+    fun login(username: String, password: String) {
         if (username.isBlank() || password.isBlank()) { _ui.value = _ui.value.copy(loginError = "نام کاربری و رمز عبور را وارد کنید"); return }
         _ui.value = _ui.value.copy(loading = true, loginError = null, loginErrorCode = null)
         viewModelScope.launch {
             try {
                 flushPendingRelease() // free this phone's previous session first, if a sign-out was offline
                 val (token, acc) = Repository.api.login(username.trim(), password)
-                Repository.session.offlineMode = false\n                Repository.session.token = token
+                Repository.session.offlineMode = false
+                Repository.session.token = token
                 Repository.session.username = acc.username
                 Repository.session.password = password
                 Repository.session.saveAccount(acc)
@@ -92,10 +113,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshNow() {\n        if (Repository.session.offlineMode) { _ui.value = _ui.value.copy(info = "در حالت آفلاین امکان بروزرسانی اطلاعات وجود ندارد."); return }\n        viewModelScope.launch { refresh() }\n    }
+    fun refreshNow() {
+        if (Repository.session.offlineMode) { _ui.value = _ui.value.copy(info = "در حالت آفلاین امکان بروزرسانی اطلاعات وجود ندارد."); return }
+        viewModelScope.launch { refresh() }
+    }
 
     /** Only the Account button triggers upstream subscription HTTP; periodic reads remain unchanged. */
     fun refreshAccountNow() {
+        if (Repository.session.offlineMode) { _ui.value = _ui.value.copy(info = "در حالت آفلاین، اطلاعات اشتراک قابل بروزرسانی نیست."); return }
         if (manualRefreshJob?.isActive == true) return
         manualRefreshJob = viewModelScope.launch {
             _ui.value = _ui.value.copy(isRefreshing = true, info = null)
