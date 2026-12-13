@@ -11,7 +11,12 @@ import com.milad.vpn.vpn.AppVpnService
 import com.milad.vpn.vpn.Phase
 import com.milad.vpn.vpn.VpnState
 import com.milad.vpn.vpn.VpnStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,26 +86,66 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun importConfig(raw: String): String? {
+    suspend fun importConfig(raw: String): String? {
         return try {
-            val config = com.milad.vpn.data.ShareLinkParser.parse(raw)
-            Repository.session.saveManualConfig(config)
+            val input = raw.trim()
+            val payload = if (input.startsWith("http://", true) || input.startsWith("https://", true)) fetchSubscription(input) else input
+            val imported = com.milad.vpn.data.ShareLinkParser.parseMany(payload)
+            imported.forEach { Repository.session.saveManualConfig(it) }
             val all = Repository.session.loadConfigs()?.configs.orEmpty().ifEmpty { Repository.session.loadManualConfigs() }
-            val selected = Repository.session.loadConfigs()?.configs.orEmpty().firstOrNull { it.id == config.id } ?: config
+            val selected = imported.first()
             Repository.session.selectedConfigId = selected.id
-            val wasLoggedIn = _ui.value.loggedIn
+            val wasLoggedIn = _ui.value.loggedIn && !Repository.session.guestMode
             if (!wasLoggedIn) Repository.session.guestMode = true
             _ui.value = _ui.value.copy(
                 loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
-                configs = (all + selected).distinctBy { it.id },
+                configs = (all + imported).distinctBy { it.id },
                 selectedConfigId = selected.id,
-                info = if (wasLoggedIn) "کانفیگ شخصی به فهرست سرورها اضافه شد." else "ورود محلی انجام شد؛ حساب XNET و وضعیت اشتراک در دسترس نیست.",
+                info = if (wasLoggedIn) "${imported.size} کانفیگ به فهرست سرورها اضافه شد."
+                    else "${imported.size} کانفیگ اشتراک وارد شد؛ حساب مرکزی XNET متصل نیست.",
             )
             if (vpn.value.phase != Phase.DISCONNECTED) AppVpnService.reload(getApplication())
             null
-        } catch (e: Exception) {
-            e.message ?: "لینک کانفیگ معتبر نیست."
+        } catch (e: Exception) { e.message ?: "لینک اشتراک یا کانفیگ معتبر نیست." }
+    }
+
+    private suspend fun fetchSubscription(address: String): String = withContext(Dispatchers.IO) {
+        val url = URL(address)
+        require(url.protocol.equals("https", true) || url.protocol.equals("http", true)) { "فقط لینک اشتراک HTTP یا HTTPS قابل دریافت است." }
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12_000
+            readTimeout = 18_000
+            instanceFollowRedirects = true
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "XNET-Android/2.2.7")
+            setRequestProperty("Accept", "text/plain, */*")
         }
+        try {
+            val status = connection.responseCode
+            require(status in 200..299) { "دریافت اشتراک ناموفق بود (HTTP $status)." }
+            require(connection.contentLengthLong <= 2L * 1024L * 1024L || connection.contentLengthLong < 0L) { "حجم فایل اشتراک بیش از ۲ مگابایت است." }
+            val output = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 2 * 1024 * 1024) { "حجم فایل اشتراک بیش از ۲ مگابایت است." }
+                    output.write(buffer, 0, count)
+                }
+            }
+            String(output.toByteArray(), Charsets.UTF_8).removePrefix("\uFEFF")
+        } finally { connection.disconnect() }
+    }
+
+    /** Return from local guest mode to login without deleting imported configs. */
+    fun openLogin() {
+        syncJob?.cancel()
+        Repository.session.guestMode = false
+        _ui.value = _ui.value.copy(loggedIn = false, loading = false, loginError = null,
+            loginErrorCode = null, account = null, configs = emptyList(), info = null)
     }
 
     fun login(username: String, password: String) {
