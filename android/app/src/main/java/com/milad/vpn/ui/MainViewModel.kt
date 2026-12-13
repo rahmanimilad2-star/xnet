@@ -46,7 +46,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var manualRefreshJob: Job? = null
 
     init {
-        if (Repository.session.offlineMode) {
+        if (Repository.session.offlineMode || Repository.session.guestMode) {
             val cached = Repository.session.loadConfigs()
             _ui.value = _ui.value.copy(
                 loggedIn = true,
@@ -54,7 +54,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 configs = cached?.configs.orEmpty(),
                 subscriptionUsage = cached?.subscriptionUsage.orEmpty(),
                 supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
-                info = "حالت آفلاین فعال است؛ اطلاعات اشتراک و اعتبار کانفیگ‌ها به‌روز نمی‌شوند.",
+                info = if (Repository.session.guestMode) "حالت کانفیگ شخصی فعال است؛ حساب و اشتراک مرکزی متصل نیست." else "حالت آفلاین فعال است؛ اطلاعات اشتراک و اعتبار کانفیگ‌ها به‌روز نمی‌شوند.",
             )
         } else if (Repository.isLoggedIn) startSync() else viewModelScope.launch { flushPendingRelease() }
         // the VPN service refreshes /api/v1/configs too (every sync_after_seconds); show its account data
@@ -79,6 +79,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
             info = "حالت آفلاین فعال شد؛ وضعیت اشتراک و حجم ممکن است به‌روز نباشد.",
         )
+    }
+
+    fun importConfig(raw: String): String? {
+        return try {
+            val config = com.milad.vpn.data.ShareLinkParser.parse(raw)
+            Repository.session.saveManualConfig(config)
+            val all = Repository.session.loadConfigs()?.configs.orEmpty().ifEmpty { Repository.session.loadManualConfigs() }
+            val selected = Repository.session.loadConfigs()?.configs.orEmpty().firstOrNull { it.id == config.id } ?: config
+            Repository.session.selectedConfigId = selected.id
+            val wasLoggedIn = _ui.value.loggedIn
+            if (!wasLoggedIn) Repository.session.guestMode = true
+            _ui.value = _ui.value.copy(
+                loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
+                configs = (all + selected).distinctBy { it.id },
+                selectedConfigId = selected.id,
+                info = if (wasLoggedIn) "کانفیگ شخصی به فهرست سرورها اضافه شد." else "ورود محلی انجام شد؛ حساب XNET و وضعیت اشتراک در دسترس نیست.",
+            )
+            null
+        } catch (e: Exception) {
+            e.message ?: "لینک کانفیگ معتبر نیست."
+        }
     }
 
     fun login(username: String, password: String) {
@@ -168,7 +189,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Repository.publishAccount(acc)
             _ui.value = _ui.value.copy(
                 account = acc,
-                configs = bundle.configs,
+                configs = Repository.session.loadConfigs()?.configs ?: bundle.configs,
                 subscriptionUsage = bundle.subscriptionUsage,
                 supportTelegram = bundle.supportTelegram,
                 blockMessage = null,
