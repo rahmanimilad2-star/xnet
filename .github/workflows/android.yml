@@ -5,7 +5,7 @@ on:
     branches: [ main, master ]
     paths: [ "android/**", ".github/workflows/android.yml" ]
   pull_request:
-    paths: [ "android/**" ]
+    paths: [ "android/**", ".github/workflows/android.yml" ]
   workflow_dispatch:
 
 jobs:
