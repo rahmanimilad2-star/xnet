@@ -5,6 +5,9 @@
 // ready configs from our own API.
 const http = require('node:http');
 const https = require('node:https');
+const dns = require('node:dns').promises;
+const net = require('node:net');
+const crypto = require('node:crypto');
 const { getDb, tx } = require('./db');
 const { config } = require('./config');
 const { parseLink } = require('./links');
@@ -13,16 +16,61 @@ const settings = require('./settings');
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
-function fetchText(urlStr, redirects = 3, withHeaders = false) {
-  return new Promise((resolve, reject) => {
+const blockedAddresses = new net.BlockList();
+for (const subnet of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
+  ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24],
+  ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
+  ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+]) blockedAddresses.addSubnet(subnet[0], subnet[1], 'ipv4');
+for (const subnet of [
+  ['::', 128], ['::1', 128], ['::ffff:0:0', 96], ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 23], ['2001:db8::', 32],
+  ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8],
+]) blockedAddresses.addSubnet(subnet[0], subnet[1], 'ipv6');
+
+function isPublicAddress(address) {
+  const family = net.isIP(String(address || '').replace(/^\\[|\\]$/g, ''));
+  if (!family) return false;
+  const ip = String(address).replace(/^\\[|\\]$/g, '');
+  return !blockedAddresses.check(ip, family === 4 ? 'ipv4' : 'ipv6');
+}
+
+async function resolveSubscriptionHost(hostname, { allowPrivate = false } = {}) {
+  const host = String(hostname || '').replace(/^\\[|\\]$/g, '');
+  const literalFamily = net.isIP(host);
+  const records = literalFamily ? [{ address: host, family: literalFamily }] : await dns.lookup(host, { all: true, verbatim: true });
+  if (!records.length) throw new Error('دامنه Subscription به IP معتبر resolve نشد');
+  if (!allowPrivate && records.some((record) => !isPublicAddress(record.address))) {
+    throw new Error('آدرس Subscription به شبکه خصوصی یا رزروشده اشاره می‌کند');
+  }
+  return records[0];
+}
+
+function fetchText(urlStr, redirects = 3, withHeaders = false, fromHttps = false) {
+  return new Promise(async (resolve, reject) => {
     let u;
     try { u = new URL(urlStr); } catch { return reject(new Error('آدرس Subscription نامعتبر است')); }
-    if (!/^https?:$/.test(u.protocol)) return reject(new Error('فقط http/https مجاز است'));
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) return reject(new Error('فقط آدرس HTTP/HTTPS معتبر و بدون اطلاعات ورود مجاز است'));
+    if (fromHttps && u.protocol !== 'https:') return reject(new Error('تغییر مسیر از HTTPS به HTTP مجاز نیست'));
+    let resolved;
+    try {
+      resolved = await resolveSubscriptionHost(u.hostname, { allowPrivate: config.env === 'test' });
+    } catch (e) { return reject(e); }
     const lib = u.protocol === 'https:' ? https : http;
-    const req = lib.get(u, { timeout: 15000, headers: { 'User-Agent': 'v2rayNG/1.8.0', Accept: '*/*' }, rejectUnauthorized: !settings.get('xui_allow_insecure_tls') }, (res) => {
+    const req = lib.get(u, {
+      timeout: 15000,
+      headers: { 'User-Agent': 'XNET-Subscription/1.0', Accept: '*/*' },
+      rejectUnauthorized: true,
+      lookup: (_hostname, options, callback) => {
+        if (options && options.all) callback(null, [resolved]);
+        else callback(null, resolved.address, resolved.family);
+      },
+    }, (res) => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
         res.resume();
-        return resolve(fetchText(new URL(res.headers.location, u).toString(), redirects - 1, withHeaders));
+        const next = new URL(res.headers.location, u);
+        return resolve(fetchText(next.toString(), redirects - 1, withHeaders, fromHttps || u.protocol === 'https:'));
       }
       if (res.statusCode !== 200) { res.resume(); return reject(new Error(`HTTP ${res.statusCode}`)); }
       const chunks = []; let size = 0;
@@ -40,6 +88,14 @@ function fetchText(urlStr, redirects = 3, withHeaders = false) {
 }
 
 /** Subscription body is either plain links (one per line) or base64 of that. */
+function sortKeys(value) {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortKeys(value[key])]));
+  }
+  return value;
+}
+
 function decodeBody(body) {
   const t = String(body || '').trim();
   if (/^[a-z0-9]+:\/\//im.test(t)) return t;
@@ -73,10 +129,23 @@ async function refreshSubscription(sub, fetcher = fetchText) {
     const now = Date.now();
     const result = tx(() => {
       const existing = db.prepare('SELECT id, link FROM configs WHERE subscription_id=?').all(sub.id);
+      const fingerprint = (parsed) => crypto.createHash('sha256').update(JSON.stringify(sortKeys(parsed.outbound))).digest('hex');
+      const existingFingerprints = new Map(existing.map((c) => {
+        try { return [c.id, fingerprint(parseLink(c.link))]; } catch { return [c.id, `raw:${c.link}`]; }
+      }));
       const keep = new Set();
+      const seen = new Set();
+      const uniqueLinks = [];
+      let duplicates = 0;
+      for (const item of links) {
+        const fp = fingerprint(item.parsed);
+        if (seen.has(fp)) { duplicates++; continue; }
+        seen.add(fp);
+        uniqueLinks.push({ ...item, fingerprint: fp });
+      }
       let added = 0;
-      links.forEach(({ link, parsed }, i) => {
-        const hit = existing.find((c) => c.link === link && !keep.has(c.id));
+      uniqueLinks.forEach(({ link, parsed, fingerprint: fp }, i) => {
+        const hit = existing.find((c) => existingFingerprints.get(c.id) === fp && !keep.has(c.id));
         const userIds = arr(sub.user_ids); const groupIds = arr(sub.group_ids);
         let id;
         if (hit) {
@@ -95,8 +164,8 @@ async function refreshSubscription(sub, fetcher = fetchText) {
       const removed = existing.filter((c) => !keep.has(c.id));
       for (const c of removed) db.prepare('DELETE FROM configs WHERE id=?').run(c.id);
       db.prepare('UPDATE subscriptions SET last_fetch_at=?, last_error=?, last_count=? WHERE id=?')
-        .run(now, errors.length ? `${errors.length} لینک نامعتبر رد شد` : null, links.length, sub.id);
-      return { total: links.length, added, removed: removed.length, invalid: errors.length };
+        .run(now, errors.length ? `${errors.length} لینک نامعتبر رد شد` : null, uniqueLinks.length, sub.id);
+      return { total: uniqueLinks.length, added, removed: removed.length, invalid: errors.length, duplicates };
     });
     return { ok: true, ...result, errors };
   } catch (e) {
@@ -149,4 +218,4 @@ function startSubscriptionRefresher(log = console.log) {
   };
 }
 
-module.exports = { refreshSubscription, refreshAll, startSubscriptionRefresher, parseBody, decodeBody, fetchText };
+module.exports = { refreshSubscription, refreshAll, startSubscriptionRefresher, parseBody, decodeBody, fetchText, isPublicAddress, resolveSubscriptionHost };
