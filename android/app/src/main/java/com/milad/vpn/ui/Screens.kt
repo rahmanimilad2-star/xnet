@@ -116,7 +116,7 @@ fun AppRoot(
     val ui by vm.ui.collectAsStateWithLifecycle()
     AppTheme(darkTheme = darkMode) {
         if (!ui.loggedIn) {
-            LoginScreen(loading = ui.loading, error = if (english && ui.loginErrorCode == "ALREADY_ACTIVE") "This account is already active on another device." else ui.loginError, english = english, onLogin = vm::login)
+            LoginScreen(loading = ui.loading, error = if (english && ui.loginErrorCode == "ALREADY_ACTIVE") "This account is already active on another device." else ui.loginError, english = english, offlineAvailable = vm.canContinueOffline, onLogin = vm::login, onContinueOffline = vm::continueOffline)
         } else {
             MainScaffold(vm, ui, onStartVpn, english, darkMode, onLanguageChange, onDarkModeChange)
         }
@@ -125,7 +125,7 @@ fun AppRoot(
 
 // ------------------------------------------------------------------------------------ login
 @Composable
-fun LoginScreen(loading: Boolean, error: String?, english: Boolean, onLogin: (String, String) -> Unit) {
+fun LoginScreen(loading: Boolean, error: String?, english: Boolean, offlineAvailable: Boolean = false, onLogin: (String, String) -> Unit, onContinueOffline: () -> Unit = {}) {
     var user by rememberSaveable { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
@@ -207,6 +207,30 @@ fun LoginScreen(loading: Boolean, error: String?, english: Boolean, onLogin: (St
                         loading = loading,
                         onClick = { vibrate(context); onLogin(user, pass) },
                     )
+                    AnimatedVisibility(visible = offlineAvailable) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                if (english) "No server connection? Continue with the last saved configuration." else "سرور مرکزی در دسترس نیست؟ با آخرین کانفیگ ذخیره‌شده ادامه بده.",
+                                color = muted(), fontSize = 12.sp,
+                            )
+                            OutlinedButton(
+                                onClick = { vibrate(context); onContinueOffline() },
+                                enabled = !loading,
+                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, Cyan.copy(alpha = 0.65f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
+                            ) {
+                                Icon(Icons.Filled.CloudOff, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (english) "Continue offline" else "ادامه به‌صورت آفلاین", fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                if (english) "Cached account status, expiry and traffic cannot be refreshed or revoked while offline." else "در حالت آفلاین، وضعیت حساب، تاریخ انقضا و حجم قابل بررسی یا لغو از سمت سرور نیست.",
+                                color = muted(), fontSize = 10.sp,
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(24.dp))
