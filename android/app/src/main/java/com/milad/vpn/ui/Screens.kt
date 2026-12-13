@@ -497,9 +497,14 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 }
                 Spacer(Modifier.height(18.dp))
                 ServerSelector(flagOf(shown?.country ?: ""), name, details.ifBlank { if (english) "Automatic selection" else "انتخاب خودکار" }, accent, vpn.pingMs?.let { "${Format.num(it)} ms" }, vpn.phase == Phase.CONNECTED, onOpenServers)
-                ui.account?.let {
+                if (ui.account != null) {
                     Spacer(Modifier.height(16.dp))
-                    SubscriptionStrip(it, ui.subscriptionUsage, english, onOpenAccount)
+                    SubscriptionStrip(ui.account, ui.subscriptionUsage, english, onOpenAccount)
+                } else {
+                    com.milad.vpn.data.Repository.session.username?.let { username ->
+                        Spacer(Modifier.height(16.dp))
+                        AccountIdentityFallback(username, english)
+                    }
                 }
                 Spacer(Modifier.height(22.dp))
             }
@@ -964,7 +969,7 @@ fun SubscriptionStrip(
     val sub = subscriptionUsage.singleOrNull()
     val savedSub = acc.subscriptionUsage
     val upstream = acc.subscriptionUserinfo
-    val isUnlimited = sub?.let { it.totalBytes != null && it.totalBytes <= 0L }
+    val isUnlimited = sub?.totalBytes?.let { it <= 0L }
         ?: savedSub?.unlimited
         ?: upstream?.unlimited
         ?: acc.unlimited
