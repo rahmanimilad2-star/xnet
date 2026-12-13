@@ -1,4 +1,5 @@
 'use strict';
+process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'sub_secret_'.padEnd(64, 's');
 process.env.DATA_ENC_KEY = 'e'.repeat(64);
 process.env.STATS_INTERVAL_SECONDS = '0';

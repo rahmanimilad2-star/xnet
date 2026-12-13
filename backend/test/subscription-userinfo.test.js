@@ -1,4 +1,5 @@
 'use strict';
+process.env.NODE_ENV = 'test';
 // Subscription-Userinfo -> account.subscription_userinfo (display only; never changes status/access).
 process.env.JWT_SECRET = 'sui_secret_'.padEnd(64, 's');
 process.env.DATA_ENC_KEY = 'f'.repeat(64);

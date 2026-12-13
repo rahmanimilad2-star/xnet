@@ -16,28 +16,63 @@ const settings = require('./settings');
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
-const blockedAddresses = new net.BlockList();
-for (const subnet of [
+const IPV4_BLOCKED = [
   ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
   ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24],
   ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
   ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
-]) blockedAddresses.addSubnet(subnet[0], subnet[1], 'ipv4');
-for (const subnet of [
-  ['::', 128], ['::1', 128], ['::ffff:0:0', 96], ['64:ff9b::', 96],
-  ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 23], ['2001:db8::', 32],
-  ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8],
-]) blockedAddresses.addSubnet(subnet[0], subnet[1], 'ipv6');
+];
+
+const IPV6_BLOCKED = [
+  ['::', 96], ['::ffff:0:0', 96], ['64:ff9b::', 96], ['64:ff9b:1::', 48],
+  ['100::', 64], ['2001::', 23], ['2001:db8::', 32], ['2002::', 16],
+  ['fc00::', 7], ['fe80::', 10], ['ff00::', 8],
+];
+
+function ipv4ToBigInt(address) {
+  return address.split('.').reduce((n, part) => (n << 8n) | BigInt(Number(part)), 0n);
+}
+
+function ipv6ToBigInt(address) {
+  let ip = address.toLowerCase();
+  if (ip.includes('.')) {
+    const at = ip.lastIndexOf(':');
+    const v4 = ipv4ToBigInt(ip.slice(at + 1));
+    ip = ip.slice(0, at) + ':' + (v4 >> 16n).toString(16) + ':' + (v4 & 0xffffn).toString(16);
+  }
+  const halves = ip.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const zeros = 8 - left.length - right.length;
+  if (zeros < 0 || (halves.length === 1 && zeros !== 0)) return null;
+  const groups = [...left, ...Array(zeros).fill('0'), ...right];
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  return groups.reduce((n, group) => (n << 16n) | BigInt(parseInt(group, 16)), 0n);
+}
+
+function inPrefix(address, network, prefix, bits) {
+  const shift = BigInt(bits - prefix);
+  return (address >> shift) === (network >> shift);
+}
 
 function isPublicAddress(address) {
-  const family = net.isIP(String(address || '').replace(/^\[|\]$/g, ''));
-  if (!family) return false;
-  const ip = String(address).replace(/^\[|\]$/g, '');
-  return !blockedAddresses.check(ip, family === 4 ? 'ipv4' : 'ipv6');
+  const ip = String(address || '').replace(/^\[|\]$/g, '').split('%')[0];
+  const family = net.isIP(ip);
+  if (family === 4) {
+    const value = ipv4ToBigInt(ip);
+    return !IPV4_BLOCKED.some(([network, prefix]) => inPrefix(value, ipv4ToBigInt(network), prefix, 32));
+  }
+  if (family === 6) {
+    const value = ipv6ToBigInt(ip);
+    if (value === null) return false;
+    return !IPV6_BLOCKED.some(([network, prefix]) => inPrefix(value, ipv6ToBigInt(network), prefix, 128));
+  }
+  return false;
 }
 
 async function resolveSubscriptionHost(hostname, { allowPrivate = false } = {}) {
-  const host = String(hostname || '').replace(/^\[|\]$/g, '');
+  const host = String(hostname || '').replace(/^\[|\]$/g, '').split('%')[0];
   const literalFamily = net.isIP(host);
   const records = literalFamily ? [{ address: host, family: literalFamily }] : await dns.lookup(host, { all: true, verbatim: true });
   if (!records.length) throw new Error('دامنه Subscription به IP معتبر resolve نشد');
@@ -46,7 +81,6 @@ async function resolveSubscriptionHost(hostname, { allowPrivate = false } = {}) 
   }
   return records[0];
 }
-
 function fetchText(urlStr, redirects = 3, withHeaders = false, fromHttps = false) {
   return new Promise(async (resolve, reject) => {
     let u;
