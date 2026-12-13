@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -582,16 +583,13 @@ private fun StatCard(title: String, value: String, icon: ImageVector, tint: Colo
 // device logged in with (encrypted in SessionStore). Nothing here is hard-coded.
 private fun planLabel(acc: Account, english: Boolean): String {
     val sub = acc.subscriptionUsage
-    return if (sub != null) {
-        if (sub.unlimited || sub.totalBytes <= 0) {
-            if (english) "Unlimited" else "نامحدود"
-        } else {
-            "${Format.bytes(sub.totalBytes)} · ${if (english) "Data plan" else "حجمی"}"
-        }
-    } else if (acc.unlimited || acc.quotaBytes <= 0) {
+    val upstream = acc.subscriptionUserinfo
+    val unlimited = sub?.unlimited ?: upstream?.unlimited ?: acc.unlimited
+    val total = sub?.totalBytes ?: upstream?.totalBytes ?: acc.quotaBytes
+    return if (unlimited || total <= 0L) {
         if (english) "Unlimited" else "نامحدود"
     } else {
-        "${Format.bytes(acc.quotaBytes)} · ${if (english) "Data plan" else "حجمی"}"
+        "${Format.bytes(total)} · ${if (english) "Data plan" else "حجمی"}"
     }
 }
 
@@ -610,14 +608,15 @@ private fun statusShort(status: String, english: Boolean): String = when (status
 }
 
 private fun expiryLine(acc: Account, english: Boolean): String {
-    if (acc.expiresAt == null) return if (english) "No expiry" else "بدون محدودیت زمانی"
-    val d = acc.daysLeft
+    val expiry = acc.subscriptionUserinfo?.expireAt ?: acc.expiresAt
+    if (expiry == null) return if (english) "No expiry" else "بدون محدودیت زمانی"
+    val d = acc.subscriptionUserinfo?.daysLeft ?: acc.daysLeft
     val left = when {
         d == null -> ""
         acc.status == "EXPIRED" || d <= 0 -> if (english) " · expired" else " · منقضی شده"
         else -> if (english) " · $d days left" else " · ${Format.num(d)} روز مانده"
     }
-    return "${if (english) "Expires" else "انقضا"} ${Format.date(acc.expiresAt)}$left"
+    return "${if (english) "Expires" else "انقضا"} ${Format.date(expiry)}$left
 }
 
 private fun copyToClipboard(context: Context, label: String, text: String, sensitive: Boolean, english: Boolean) {
@@ -964,25 +963,33 @@ fun SubscriptionStrip(
     // This keeps known subscription data visible while the backend is temporarily offline.
     val sub = subscriptionUsage.singleOrNull()
     val savedSub = acc.subscriptionUsage
-    val totalBytes = sub?.totalBytes ?: savedSub?.totalBytes ?: acc.quotaBytes.takeIf { !acc.unlimited }
-        ?: if (acc.unlimited) 0L else null
-    val usedBytes = sub?.usedBytes ?: savedSub?.usedBytes ?: if (acc.usageKnown) acc.usedBytes else null
-    val expireAt = sub?.expireAt ?: acc.subscriptionUserinfo?.expireAt ?: acc.expiresAt
-    val savedDaysLeft = acc.subscriptionUserinfo?.daysLeft ?: acc.daysLeft
+    val upstream = acc.subscriptionUserinfo
+    val isUnlimited = sub?.let { it.totalBytes != null && it.totalBytes <= 0L }
+        ?: savedSub?.unlimited
+        ?: upstream?.unlimited
+        ?: acc.unlimited
+    val totalBytes = sub?.totalBytes ?: savedSub?.totalBytes ?: upstream?.totalBytes
+        ?: acc.quotaBytes.takeIf { it > 0L && !isUnlimited }
+        ?: if (isUnlimited) 0L else null
+    val usedBytes = sub?.usedBytes ?: savedSub?.usedBytes ?: upstream?.usedBytes
+        ?: if (acc.usageKnown) acc.usedBytes else null
+    val savedRemaining = sub?.remainingBytes ?: savedSub?.remainingBytes
+        ?: upstream?.remainingBytes ?: acc.remainingBytes
+    val expireAt = sub?.expireAt ?: upstream?.expireAt ?: acc.expiresAt
+    val savedDaysLeft = upstream?.daysLeft ?: acc.daysLeft
 
-    val volume = if (totalBytes != null && usedBytes != null) {
-        if (totalBytes <= 0L) {
-            SubscriptionUsage.Volume.Unlimited(usedBytes)
-        } else {
-            val remainingBytes = sub?.remainingBytes ?: (totalBytes - usedBytes).coerceAtLeast(0L)
+    val volume = when {
+        totalBytes != null && totalBytes <= 0L ->
+            SubscriptionUsage.Volume.Unlimited(usedBytes ?: 0L)
+        totalBytes != null && usedBytes != null -> {
+            val remainingBytes = savedRemaining ?: (totalBytes - usedBytes).coerceAtLeast(0L)
             SubscriptionUsage.Volume.Limited(
                 usedBytes = usedBytes,
                 quotaBytes = totalBytes,
                 remainingBytes = remainingBytes,
             )
         }
-    } else {
-        SubscriptionUsage.Volume.Unknown
+        else -> SubscriptionUsage.Volume.Unknown
     }
 
     val time = expireAt?.let { expiry ->
