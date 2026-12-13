@@ -31,6 +31,7 @@ data class UiState(
     val account: Account? = Repository.account.value,
     val configs: List<VpnConfig> = Repository.session.loadConfigs()?.configs.orEmpty(),
     val manualConfigIds: Set<Long> = Repository.session.loadManualConfigs().map { it.id }.toSet(),
+    val manualSubscriptions: List<com.milad.vpn.data.ManualSubscription> = Repository.session.loadManualSubscriptions(),
     val subscriptionUsage: List<com.milad.vpn.data.SubscriptionItemUsage> = Repository.session.loadConfigs()?.subscriptionUsage.orEmpty(),
     val supportTelegram: String = Repository.session.loadConfigs()?.supportTelegram ?: "@Xnetservice2",
     val isRefreshing: Boolean = false,
@@ -94,22 +95,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return try {
             val input = raw.trim()
             val isUrl = input.startsWith("http://", true) || input.startsWith("https://", true)
-            val imported = if (isUrl) {
-                var parsed: List<VpnConfig>? = null
+            val parsed = if (isUrl) {
+                var result: List<VpnConfig>? = null
                 var lastError: Exception? = null
                 for (candidate in subscriptionCandidates(input)) {
                     try {
-                        parsed = com.milad.vpn.data.ShareLinkParser.parseMany(fetchSubscription(candidate))
+                        result = com.milad.vpn.data.ShareLinkParser.parseMany(fetchSubscription(candidate))
                         break
                     } catch (e: Exception) {
                         lastError = e
                     }
                 }
-                parsed ?: throw (lastError ?: IllegalArgumentException("اشتراک قابل‌خواندن نیست."))
+                result ?: throw (lastError ?: IllegalArgumentException("اشتراک قابل‌خواندن نیست."))
             } else {
                 com.milad.vpn.data.ShareLinkParser.parseMany(input)
             }
-            imported.forEach { Repository.session.saveManualConfig(it) }
+            val imported = if (isUrl) {
+                Repository.session.replaceManualSubscription(input, parsed)
+            } else {
+                parsed.forEach { Repository.session.saveManualConfig(it) }
+                parsed
+            }
             val all = Repository.session.loadConfigs()?.configs.orEmpty().ifEmpty { Repository.session.loadManualConfigs() }
             val selected = imported.first()
             Repository.session.selectedConfigId = selected.id
@@ -119,6 +125,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
                 configs = (all + imported).distinctBy { it.id },
                 manualConfigIds = Repository.session.loadManualConfigs().map { it.id }.toSet(),
+                manualSubscriptions = Repository.session.loadManualSubscriptions(),
                 selectedConfigId = selected.id,
                 info = if (wasLoggedIn) "${imported.size} کانفیگ به فهرست سرورها اضافه شد."
                     else "${imported.size} کانفیگ اشتراک وارد شد؛ حساب مرکزی XNET متصل نیست.",
@@ -279,43 +286,118 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { refresh() }
     }
 
-    /** Only the Account button triggers upstream subscription HTTP; periodic reads remain unchanged. */
+    /** Refresh account data and every saved personal subscription from its original URL. */
     fun refreshAccountNow() {
-        if (Repository.session.guestMode) {
-            _ui.value = _ui.value.copy(info = "این حالت با کانفیگ شخصی فعال شده و حساب مرکزی برای همگام‌سازی ندارد.")
-            return
-        }
         if (manualRefreshJob?.isActive == true) return
         manualRefreshJob = viewModelScope.launch {
             _ui.value = _ui.value.copy(isRefreshing = true, info = null)
+            var accountError: String? = null
             try {
-                if (Repository.session.offlineMode) {
-                    val username = Repository.session.username ?: Repository.session.loadAccount()?.username
-                    val password = Repository.session.password
-                    if (username.isNullOrBlank() || password.isNullOrBlank()) {
-                        _ui.value = _ui.value.copy(info = "اطلاعات ورود ذخیره‌شده برای اتصال مجدد موجود نیست.")
-                        return@launch
+                if (!Repository.session.guestMode) {
+                    if (Repository.session.offlineMode) {
+                        val username = Repository.session.username ?: Repository.session.loadAccount()?.username
+                        val password = Repository.session.password
+                        if (username.isNullOrBlank() || password.isNullOrBlank()) {
+                            accountError = "اطلاعات ورود ذخیره‌شده برای اتصال مجدد موجود نیست."
+                        } else {
+                            flushPendingRelease()
+                            val (token, account) = Repository.api.login(username, password)
+                            Repository.session.token = token
+                            Repository.session.offlineMode = false
+                            Repository.session.guestMode = false
+                            Repository.session.saveAccount(account)
+                            Repository.publishAccount(account)
+                            _ui.value = _ui.value.copy(account = account)
+                            startSync()
+                        }
+                    } else {
+                        Repository.api.refreshSubscription()
+                        refresh()
                     }
-                    flushPendingRelease()
-                    val (token, account) = Repository.api.login(username, password)
-                    Repository.session.token = token
-                    Repository.session.offlineMode = false
-                    Repository.session.guestMode = false
-                    Repository.session.saveAccount(account)
-                    Repository.publishAccount(account)
-                    _ui.value = _ui.value.copy(account = account, info = "ارتباط با سرور برقرار شد؛ همگام‌سازی حساب فعال شد.")
-                    startSync()
-                } else {
-                    Repository.api.refreshSubscription()
-                    refresh()
                 }
             } catch (e: ApiException) {
                 if (e.code == "UNAUTHORIZED") logout(releaseOnServer = false)
-                else _ui.value = _ui.value.copy(info = if (e.code == "NETWORK") "سرور هنوز در دسترس نیست؛ حالت آفلاین ادامه دارد." else e.message)
+                accountError = if (e.code == "NETWORK") "سرور حساب در دسترس نیست؛ اشتراک‌های شخصی جداگانه بررسی می‌شوند." else e.message
+            } catch (e: Exception) {
+                accountError = e.message ?: "بروزرسانی حساب ناموفق بود."
+            }
+
+            try {
+                val subscriptions = Repository.session.loadManualSubscriptions()
+                if (subscriptions.isNotEmpty()) {
+                    val (updated, failed) = refreshSavedSubscriptions()
+                    val summary = when {
+                        failed == 0 -> "$updated اشتراک شخصی با موفقیت بروزرسانی شد."
+                        updated == 0 -> "بروزرسانی اشتراک‌های شخصی ناموفق بود؛ کانفیگ‌های قبلی حفظ شدند."
+                        else -> "$updated اشتراک بروزرسانی شد؛ $failed اشتراک ناموفق بود و اطلاعات قبلی آن حفظ شد."
+                    }
+                    _ui.value = _ui.value.copy(info = listOfNotNull(accountError, summary).joinToString(" "))
+                } else if (Repository.session.guestMode) {
+                    _ui.value = _ui.value.copy(info = accountError ?: "لینک سابسکریپشن ذخیره‌شده‌ای برای بروزرسانی وجود ندارد.")
+                } else if (accountError != null) {
+                    _ui.value = _ui.value.copy(info = accountError)
+                }
+            } catch (e: Exception) {
+                _ui.value = _ui.value.copy(info = listOfNotNull(accountError, e.message ?: "بروزرسانی اشتراک‌های شخصی انجام نشد.").joinToString(" "))
             } finally {
                 _ui.value = _ui.value.copy(isRefreshing = false)
             }
         }
+    }
+
+    /** Each URL is fetched and parsed before its old configs are replaced. Failed URLs keep their cache. */
+    private suspend fun refreshSavedSubscriptions(): Pair<Int, Int> {
+        val subscriptions = Repository.session.loadManualSubscriptions()
+        var updated = 0
+        var failed = 0
+        var selectedOutbound: String? = null
+        val selectedId = Repository.session.selectedConfigId
+
+        for (subscription in subscriptions) {
+            try {
+                val previousConfigs = Repository.session.loadManualConfigs()
+                    .filter { it.id in subscription.configIds }
+                if (selectedId in subscription.configIds) {
+                    selectedOutbound = previousConfigs.firstOrNull { it.id == selectedId }?.outbound
+                }
+                var parsed: List<VpnConfig>? = null
+                var lastError: Exception? = null
+                for (candidate in subscriptionCandidates(subscription.url)) {
+                    try {
+                        parsed = com.milad.vpn.data.ShareLinkParser.parseMany(fetchSubscription(candidate))
+                        break
+                    } catch (e: Exception) {
+                        lastError = e
+                    }
+                }
+                val fresh = parsed ?: throw (lastError ?: IllegalArgumentException("اشتراک قابل‌خواندن نیست."))
+                require(fresh.isNotEmpty()) { "اشتراک جدید خالی است؛ اطلاعات قبلی حفظ شد." }
+                Repository.session.replaceManualSubscription(subscription.url, fresh)
+                updated++
+            } catch (_: Exception) {
+                failed++
+            }
+        }
+
+        val currentManual = Repository.session.loadManualConfigs()
+        if (selectedOutbound != null) {
+            val replacement = currentManual.firstOrNull { it.outbound == selectedOutbound }
+            Repository.session.selectedConfigId = replacement?.id ?: -1L
+        } else if (currentManual.none { it.id == selectedId }) {
+            // If a selected personal config disappeared, safely return to automatic selection.
+            Repository.session.selectedConfigId = -1L
+        }
+        val cached = Repository.session.loadConfigs()
+        _ui.value = _ui.value.copy(
+            configs = cached?.configs.orEmpty(),
+            manualConfigIds = currentManual.map { it.id }.toSet(),
+            manualSubscriptions = Repository.session.loadManualSubscriptions(),
+            selectedConfigId = Repository.session.selectedConfigId,
+        )
+        if (updated > 0 && vpn.value.phase != Phase.DISCONNECTED) {
+            runCatching { AppVpnService.reload(getApplication()) }
+        }
+        return updated to failed
     }
 
     private suspend fun refresh(): Int {
