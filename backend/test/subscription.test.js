@@ -16,7 +16,7 @@ const { createServer } = require('../src/app');
 const L1 = 'vless://a3482e88-686a-4a58-8126-99c9df64b7bf@nl.example.com:443?type=ws&security=tls&sni=nl.example.com&path=%2Fws#NL-sub';
 const L2 = 'trojan://pw123@tr.example.com:443?security=tls&type=tcp&sni=tr.example.com#TR-sub';
 const L3 = 'ss://' + Buffer.from('aes-256-gcm:sspw').toString('base64') + '@9.9.9.9:8388#SS-sub';
-let subBody = Buffer.from([L1, L2, 'garbage://x'].join('\n')).toString('base64');
+let subBody = Buffer.from([L1, L1, L2, 'garbage://x'].join('\n')).toString('base64');
 let subHits = 0; let xuiHits = 0;
 
 let base, app, subSrv, xuiSrv, cookie, token, userId, subId;
@@ -49,7 +49,7 @@ test('subscription URL (base64) is fetched by the backend and stored as configs'
   assert.equal(r.status, 201, JSON.stringify(r.body));
   subId = r.body.subscription.id;
   assert.equal(r.body.refresh.ok, true);
-  assert.equal(r.body.refresh.total, 2); assert.equal(r.body.refresh.invalid, 1);
+  assert.equal(r.body.refresh.total, 2); assert.equal(r.body.refresh.invalid, 1); assert.equal(r.body.refresh.duplicates, 1);
   assert.equal(r.body.subscription.config_count, 2);
 });
 
