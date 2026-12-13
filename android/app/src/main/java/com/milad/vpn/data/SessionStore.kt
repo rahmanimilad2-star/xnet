@@ -79,8 +79,13 @@ class SessionStore(context: Context) {
         return true
     }
 
-    /** Offline continuation is offered only for a previously cached, apparently usable account/config set. */
+    fun hasOfflineCredential(): Boolean =
+        (!prefs.getString("offline_hash", null).isNullOrBlank() || !prefs.getString("password", null).isNullOrBlank()) &&
+            (!prefs.getString("offline_username", null).isNullOrBlank() || !username.isNullOrBlank())
+
+    /** Offline continuation is offered only when local credentials and a usable cached account/config set exist. */
     fun canContinueOffline(nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
+        if (!hasOfflineCredential()) return false
         val account = loadAccount() ?: return false
         val bundle = loadConfigs() ?: return false
         if (bundle.configs.isEmpty() || account.status != "ACTIVE") return false
