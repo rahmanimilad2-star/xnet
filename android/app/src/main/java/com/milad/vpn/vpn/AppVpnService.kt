@@ -360,7 +360,7 @@ class AppVpnService : VpnService() {
         }
         if (!isCurrent(generation)) return Attempt.Stale
         Log.i(TAG, "attempt failed: ${cfg.id} ($error)")
-        scope.launch { Repository.api.event("failed", cfg.id, error) }
+        if (!Repository.session.offlineMode && !Repository.session.guestMode) scope.launch { Repository.api.event("failed", cfg.id, error) }
         stopCore(generation) // a failed candidate never leaves a running core or an open TUN behind
         return Attempt.Failed(error)
     }
@@ -379,7 +379,7 @@ class AppVpnService : VpnService() {
         if (!ok) return null
         Log.i(TAG, "connected: ${cfg.id} ${cfg.name} (${delayMs} ms, version=$version)")
         updateNotification("متصل به ${cfg.name}")
-        scope.launch { Repository.api.event("connected", cfg.id) }
+        if (!Repository.session.offlineMode && !Repository.session.guestMode) scope.launch { Repository.api.event("connected", cfg.id) }
         return Link(cfg, version)
     }
 
@@ -809,7 +809,7 @@ class AppVpnService : VpnService() {
                         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
                     }
                     if (!isCurrent(token)) return@withContext
-                    if (last != null) scope.launch { Repository.api.event("disconnected", last.id) }
+                    if (last != null && !Repository.session.offlineMode && !Repository.session.guestMode) scope.launch { Repository.api.event("disconnected", last.id) }
                     VpnState.set(VpnStatus(phase = Phase.DISCONNECTED, error = error, stopCode = code))
                     ServiceCompat.stopForeground(this@AppVpnService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                     stopSelf()
