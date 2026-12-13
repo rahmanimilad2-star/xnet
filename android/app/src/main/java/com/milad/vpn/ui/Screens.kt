@@ -1480,7 +1480,7 @@ fun ServerRow(
     val p = serverPalette()
     val shape = RoundedCornerShape(23.dp)
     val connected = connectedLabel != null
-    var revealed by rememberSaveable(title) { mutableStateOf(false) }
+    var revealed by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var dragDistance by remember { mutableFloatStateOf(0f) }
     val revealWidth = 82.dp
@@ -1522,9 +1522,10 @@ fun ServerRow(
                     }
                 }
             }
+            CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
             Row(
                 Modifier.fillMaxWidth()
-                    .offset(x = foregroundOffset)
+                    .offset { IntOffset(foregroundOffset.roundToPx(), 0) }
                     .pointerInput(deletable, revealed) {
                         if (deletable) detectHorizontalDragGestures(
                             onHorizontalDrag = { change, amount ->
@@ -1615,6 +1616,7 @@ fun ServerRow(
                     } else if (selected) Icon(Icons.Filled.CheckCircle, null, tint = accent, modifier = Modifier.size(23.dp))
                     else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted().copy(alpha = .75f), modifier = Modifier.size(22.dp))
                 }
+            }
             }
         }
     }
