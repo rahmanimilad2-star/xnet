@@ -80,13 +80,19 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Rename release APK
+        id: rename_apk
         run: |
-          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/XNET-Stable-2.2.4.apk
+          version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
+          test -n "$version_name"
+          apk_name="XNET-Stable-$version_name.apk"
+          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/$apk_name"
+          echo "apk_name=$apk_name" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=XNET-Stable-$version_name" >> "$GITHUB_OUTPUT"
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: XNET-Stable-2.2.4
-          path: android/app/build/outputs/apk/release/XNET-Stable-2.2.4.apk
+          name: ${{ steps.rename_apk.outputs.artifact_name }}
+          path: android/app/build/outputs/apk/release/${{ steps.rename_apk.outputs.apk_name }}
           if-no-files-found: error
           retention-days: 3
