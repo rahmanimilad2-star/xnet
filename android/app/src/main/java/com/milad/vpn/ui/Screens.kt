@@ -465,15 +465,10 @@ private fun XnetBottomBar(tab: Int, english: Boolean, onSelect: (Int) -> Unit) {
                 labels.forEachIndexed { i, label ->
                     val selected = tab == i
                     val tint by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = .82f), tween(220), label = "navTint")
-                    val pill by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .17f) else Color.Transparent, tween(240), label = "navPill")
                     Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp))
                         .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(i) }),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Box(Modifier.size(width = 66.dp, height = 34.dp).clip(RoundedCornerShape(12.dp))
-                            .background(pill).border(1.dp, if (selected) tint.copy(alpha = .55f) else Color.Transparent, RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center) {
-                            Icon(icons[i], contentDescription = label, tint = tint, modifier = Modifier.size(25.dp))
-                        }
+                        Icon(icons[i], contentDescription = label, tint = tint, modifier = Modifier.size(25.dp))
                         Spacer(Modifier.height(3.dp))
                         Text(label, color = tint, fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold, maxLines = 1, lineHeight = 15.sp)
@@ -1826,6 +1821,19 @@ fun AccountScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingRow(icon = Icons.Filled.Code, title = if (english) "Developer" else "توسعه‌دهنده") {
                     Text(DEVELOPER_NAME, fontWeight = FontWeight.Bold)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingRow(
+                    icon = Icons.Filled.Info,
+                    title = if (english) "App version" else "نسخهٔ برنامه",
+                    subtitle = if (english) "Installed application version" else "شماره نسخه نصب‌شده",
+                ) {
+                    Text(
+                        com.milad.vpn.BuildConfig.VERSION_NAME,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                    )
                 }
             }
         }
