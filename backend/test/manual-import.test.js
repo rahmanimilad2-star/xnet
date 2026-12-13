@@ -112,7 +112,14 @@ test('connect/disconnect cycle: zero requests to any panel or subscription; stat
     assert.ok((await call(m, p, { body: b, auth: token })).status < 400);
   }
   const s = await syncAll(() => {});
-  assert.deepEqual(s, { servers: 0, clients: 0, errors: [] });
+  assert.deepEqual(s, {
+    skipped: false,
+    providers: {
+      guard: { configured: false, synced: 0, missing: 0, skipped: true },
+      pasarguard: { configured: false, synced: 0, missing: 0, skipped: true },
+    },
+    errors: [],
+  });
   assert.equal(outboundHits, 0);
 });
 
