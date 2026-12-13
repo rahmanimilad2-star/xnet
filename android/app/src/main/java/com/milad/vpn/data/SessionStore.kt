@@ -6,6 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
+import com.milad.vpn.data.Account
 
 /**
  * Encrypted on-device storage (AES-256, key in Android Keystore).
@@ -39,6 +40,15 @@ class SessionStore(context: Context) {
     var selectedConfigId: Long
         get() = prefs.getLong("selected_config", -1L)
         set(v) = prefs.edit().putLong("selected_config", v).apply()
+
+    /** Last known account snapshot, encrypted with the rest of the local session. */
+    fun saveAccount(account: Account) {
+        prefs.edit().putString("account", account.toJson().toString()).apply()
+    }
+
+    fun loadAccount(): Account? = prefs.getString("account", null)?.let {
+        runCatching { Account.from(JSONObject(it)) }.getOrNull()
+    }
 
     fun saveConfigs(b: ConfigBundle) {
         val arr = JSONArray().apply { b.configs.forEach { put(it.toJson()) } }
