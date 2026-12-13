@@ -1280,8 +1280,8 @@ fun ServersScreen(
     val connectedConfig = ui.configs.firstOrNull { it.id == connectedId }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         item { RefreshAccountCard(english, loading = ui.isRefreshing) { vibrate(context); onRefresh() } }
         item {
@@ -1304,7 +1304,7 @@ fun ServersScreen(
                 viaName = connectedConfig?.name,
             ) { onSelect(-1) }
         }
-        items(ui.configs, key = { it.id }) { c: VpnConfig ->
+        items(ui.configs) { c: VpnConfig ->
             ServerRow(
                 flag = flagOf(c.country), title = c.name,
                 sub = listOf(c.country, c.protocol.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
@@ -1501,7 +1501,7 @@ fun ServerRow(
         animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "serverSelectedGlow",
     )
-    Box(Modifier.fillMaxWidth().heightIn(min = 104.dp).clip(shape)) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 98.dp).clip(shape)) {
         // The swipe action is anchored to the physical right in both UI languages.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             if (deletable) {
@@ -1559,7 +1559,7 @@ fun ServerRow(
                     .clickable(role = Role.Button) {
                         if (revealed) revealed = false else { vibrate(context); onClick() }
                     }
-                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
@@ -1577,6 +1577,7 @@ fun ServerRow(
                         Text(
                             title, color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 15.sp, fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            textAlign = TextAlign.Start,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall.copy(
                                 textDirection = if (english) androidx.compose.ui.text.style.TextDirection.Ltr
@@ -1587,7 +1588,7 @@ fun ServerRow(
                             Surface(color = p.iconTile, shape = RoundedCornerShape(7.dp), border = BorderStroke(1.dp, p.cardBorder.copy(alpha = .7f))) {
                                 Text(
                                     sub, Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                    color = muted(), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = muted(), fontSize = 10.sp, textAlign = TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         textDirection = if (english) androidx.compose.ui.text.style.TextDirection.Ltr
                                         else androidx.compose.ui.text.style.TextDirection.Rtl,
