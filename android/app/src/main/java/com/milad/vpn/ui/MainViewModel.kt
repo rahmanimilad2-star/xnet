@@ -158,13 +158,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshNow() {
-        if (Repository.session.offlineMode) { _ui.value = _ui.value.copy(info = "در حالت آفلاین امکان بروزرسانی اطلاعات وجود ندارد."); return }
+        if (Repository.session.offlineMode || Repository.session.guestMode) { _ui.value = _ui.value.copy(info = "در حالت محلی امکان بروزرسانی اطلاعات سرور وجود ندارد."); return }
         viewModelScope.launch { refresh() }
     }
 
     /** Only the Account button triggers upstream subscription HTTP; periodic reads remain unchanged. */
     fun refreshAccountNow() {
-        if (Repository.session.offlineMode) { _ui.value = _ui.value.copy(info = "در حالت آفلاین، اطلاعات اشتراک قابل بروزرسانی نیست."); return }
+        if (Repository.session.offlineMode || Repository.session.guestMode) { _ui.value = _ui.value.copy(info = "در حالت محلی، اطلاعات اشتراک قابل بروزرسانی نیست."); return }
         if (manualRefreshJob?.isActive == true) return
         manualRefreshJob = viewModelScope.launch {
             _ui.value = _ui.value.copy(isRefreshing = true, info = null)
