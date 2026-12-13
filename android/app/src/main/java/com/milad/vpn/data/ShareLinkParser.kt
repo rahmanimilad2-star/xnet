@@ -82,6 +82,27 @@ object ShareLinkParser {
     private fun outbound(protocol: String, settings: JSONObject, stream: JSONObject) =
         JSONObject().put("tag", "proxy").put("protocol", protocol).put("settings", settings).put("streamSettings", stream)
 
+    /** Parse provider subscription payloads (plain text or Base64) into configs. */
+    fun parseMany(raw: String): List<VpnConfig> {
+        val input = raw.trim().removePrefix("\uFEFF")
+        require(input.isNotEmpty()) { "محتوای اشتراک خالی است" }
+        require(input.length <= 2 * 1024 * 1024) { "حجم اشتراک بیش از ۲ مگابایت است" }
+        val hasLinks = Regex("(?im)^\\s*(vless|vmess|trojan|ss)://").containsMatchIn(input)
+        val decoded = if (hasLinks) input else runCatching { b64(input) }
+            .getOrElse { throw IllegalArgumentException("محتوای اشتراک نه لینک متنی است و نه Base64 معتبر") }
+        val links = decoded.lineSequence().map { it.trim().removePrefix("\uFEFF") }
+            .filter { Regex("(?i)^(vless|vmess|trojan|ss)://").containsMatchIn(it) }
+            .take(501).toList()
+        require(links.isNotEmpty()) { "هیچ کانفیگ پشتیبانی‌شده‌ای در اشتراک پیدا نشد" }
+        require(links.size <= 500) { "اشتراک بیش از ۵۰۰ کانفیگ دارد" }
+        val baseId = 1_000_000_000_000_000L + System.currentTimeMillis() * 1000L
+        val parsed = links.mapIndexedNotNull { index, link ->
+            runCatching { parse(link).copy(id = baseId + index) }.getOrNull()
+        }.distinctBy { it.outbound }
+        require(parsed.isNotEmpty()) { "هیچ‌کدام از کانفیگ‌های اشتراک قابل‌خواندن نیستند" }
+        return parsed
+    }
+
     fun parse(raw: String): VpnConfig {
         val link = raw.trim()
         require(link.isNotEmpty()) { "لینک کانفیگ خالی است" }
