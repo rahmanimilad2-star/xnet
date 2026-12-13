@@ -120,7 +120,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.value = UiState(loggedIn = true, account = acc)
                 startSync()
             } catch (e: ApiException) {
-                if (e.code == "NETWORK" && Repository.session.verifyOfflineCredential(username, password)) {
+                val serverUnavailable = e.code == "NETWORK" || e.httpStatus in 500..599
+                if (serverUnavailable && Repository.session.verifyOfflineCredential(username, password)) {
                     if (Repository.session.canContinueOffline()) {
                         Repository.session.offlineMode = true
                         val cached = Repository.session.loadConfigs()
@@ -139,7 +140,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     _ui.value = _ui.value.copy(
                         loading = false,
-                        loginError = if (e.code == "NETWORK") "سرور در دسترس نیست و اطلاعات ورود آفلاین معتبری روی این گوشی ذخیره نشده است." else e.message,
+                        loginError = if (serverUnavailable) "سرور در دسترس نیست و اطلاعات ورود آفلاین معتبری روی این گوشی ذخیره نشده است." else e.message,
                         loginErrorCode = e.code,
                     )
                 }
