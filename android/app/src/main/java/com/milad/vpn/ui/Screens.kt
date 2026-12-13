@@ -126,7 +126,7 @@ fun AppRoot(
 // ------------------------------------------------------------------------------------ login
 @Composable
 fun LoginScreen(loading: Boolean, error: String?, english: Boolean, offlineAvailable: Boolean = false, onLogin: (String, String) -> Unit, onContinueOffline: () -> Unit = {}, onImportConfig: (String) -> String? = { "Import is unavailable" }) {
-    var user by rememberSaveable { mutableStateOf("") }
+    var user by rememberSaveable { mutableStateOf(com.milad.vpn.data.Repository.session.username.orEmpty()) }
     var pass by remember { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
