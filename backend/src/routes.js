@@ -7,6 +7,8 @@ const { parseLink, describeLink, LinkError } = require('./links');
 const { GB, getUsage, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES } = require('./services');
 const stats = require('./stats');
 const prov = require('./provision');
+const pg = require('./pasarguard');
+const guardPanel = require('./guard');
 const subs = require('./subscriptions');
 const userSubs = require('./user-subscription-refresh');
 const crypto = require('node:crypto');
@@ -768,6 +770,125 @@ r.post('/api/admin/stats/sync', requireAdmin, async (ctx) => {
 r.get('/api/admin/audit', requireAdmin, (ctx) => {
   const limit = Math.min(500, Math.max(1, Number(ctx.query.get('limit')) || 100));
   return { logs: getDb().prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?').all(limit) };
+});
+
+
+/* Independent read-only provider integrations. API keys are encrypted at rest.
+ * These adapters only read external account state; they never provision or mutate
+ * users on Guard/PasarGuard. */
+function saveProviderSettings(ctx, provider, adapter, errorCode) {
+  return (async () => {
+    const body=ctx.body||{};
+    let baseUrl;
+    try { baseUrl=adapter.normalizeBaseUrl(body.base_url); }
+    catch { throw new HttpError(400,'VALIDATION','آدرس پنل باید HTTPS و فقط شامل دامنه باشد'); }
+    const previous=adapter.getStoredSettings();
+    let apiKey, encrypted;
+    if(typeof body.api_key==='string' && body.api_key.trim()) {
+      apiKey=body.api_key.trim();
+      if(apiKey.length>4096) throw new HttpError(400,'VALIDATION','کلید API نامعتبر است');
+      encrypted=sec.encryptSecret(apiKey);
+    } else if(previous) {
+      encrypted=previous.api_key_enc;
+      try { apiKey=sec.decryptSecret(encrypted); }
+      catch { throw new HttpError(500,errorCode,'خواندن کلید رمزگذاری‌شده ناموفق بود'); }
+    } else throw new HttpError(400,'VALIDATION','کلید API الزامی است');
+    try { await adapter.testConnection(baseUrl,apiKey); }
+    catch { throw new HttpError(502,errorCode,'اتصال به پنل تأیید نشد؛ تنظیمات ذخیره نشد'); }
+    const now=Date.now();
+    getDb().prepare(`INSERT INTO ${provider}_settings(id,base_url,api_key_enc,updated_at) VALUES(1,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET base_url=excluded.base_url,api_key_enc=excluded.api_key_enc,updated_at=excluded.updated_at`)
+      .run(baseUrl,encrypted,now);
+    audit(`admin:${ctx.admin.username}`,provider+'.settings.update',null,{base_url:baseUrl,tested:true},ctx.ip);
+    return {ok:true,configured:true,base_url:baseUrl,updated_at:now};
+  })();
+}
+
+r.get('/api/admin/pasarguard/status',requireAdmin,()=>{
+  const cfg=pg.getStoredSettings(),db=getDb();
+  return {configured:!!cfg,base_url:cfg?.base_url||null,updated_at:cfg?.updated_at||null,
+    mapping_count:Number(db.prepare('SELECT COUNT(*) n FROM pasarguard_mappings').get().n),
+    last_sync_at:db.prepare('SELECT MAX(synced_at) t FROM pasarguard_usage').get().t||null};
+});
+r.put('/api/admin/pasarguard/settings',requireAdmin,ctx=>saveProviderSettings(ctx,'pasarguard',pg,'PASARGUARD_CONFIG'));
+r.get('/api/admin/pasarguard/users',requireAdmin,async()=>{
+  const cfg=pg.getStoredSettings();if(!cfg)throw new HttpError(400,'PASARGUARD_CONFIG','ابتدا تنظیمات PasarGuard را ثبت کنید');
+  try{return {users:await pg.listSafeUsers(cfg.base_url,sec.decryptSecret(cfg.api_key_enc))};}
+  catch{throw new HttpError(502,'PASARGUARD_ERROR','دریافت فهرست کاربران PasarGuard ناموفق بود');}
+});
+r.get('/api/admin/pasarguard/mappings',requireAdmin,()=>({mappings:getDb().prepare(`
+  SELECT m.user_id,u.username,m.pasarguard_user_id,x.status,x.data_limit_bytes,x.used_traffic_bytes,x.expire_at,x.synced_at
+  FROM pasarguard_mappings m JOIN users u ON u.id=m.user_id LEFT JOIN pasarguard_usage x ON x.user_id=m.user_id ORDER BY m.user_id`).all()}));
+r.put('/api/admin/pasarguard/mappings/:id',requireAdmin,async ctx=>{
+  const userId=v.int(ctx.params.id,'شناسه کاربر',{min:1});getUserOr404(userId);
+  const externalId=String((ctx.body||{}).pasarguard_user_id??'').trim();
+  if(!externalId||externalId.length>200)throw new HttpError(400,'VALIDATION','شناسه کاربر PasarGuard نامعتبر است');
+  const cfg=pg.getStoredSettings();if(!cfg)throw new HttpError(400,'PASARGUARD_CONFIG','ابتدا تنظیمات PasarGuard را ثبت کنید');
+  let users;try{users=await pg.listSafeUsers(cfg.base_url,sec.decryptSecret(cfg.api_key_enc));}
+  catch{throw new HttpError(502,'PASARGUARD_ERROR','بررسی شناسه PasarGuard ناموفق بود');}
+  if(!users.some(x=>String(x.id)===externalId))throw new HttpError(400,'VALIDATION','این شناسه در فهرست PasarGuard وجود ندارد');
+  const db=getDb(),occupied=db.prepare('SELECT user_id FROM pasarguard_mappings WHERE pasarguard_user_id=? AND user_id<>?').get(externalId,userId);
+  if(occupied)throw new HttpError(409,'MAPPING_EXISTS','این حساب قبلاً به کاربر دیگری متصل شده است');
+  const now=Date.now();db.prepare('DELETE FROM pasarguard_usage WHERE user_id=?').run(userId);
+  db.prepare(`INSERT INTO pasarguard_mappings(user_id,pasarguard_user_id,created_at,updated_at) VALUES(?,?,?,?)
+    ON CONFLICT(user_id) DO UPDATE SET pasarguard_user_id=excluded.pasarguard_user_id,updated_at=excluded.updated_at`).run(userId,externalId,now,now);
+  audit(`admin:${ctx.admin.username}`,'pasarguard.mapping.set',userId,{pasarguard_user_id:externalId},ctx.ip);
+  return {ok:true,user_id:userId,pasarguard_user_id:externalId};
+});
+r.delete('/api/admin/pasarguard/mappings/:id',requireAdmin,ctx=>{
+  const id=v.int(ctx.params.id,'شناسه کاربر',{min:1}),db=getDb();
+  if(!db.prepare('SELECT 1 FROM pasarguard_mappings WHERE user_id=?').get(id))throw new HttpError(404,'NOT_FOUND','نگاشت PasarGuard پیدا نشد');
+  db.prepare('DELETE FROM pasarguard_usage WHERE user_id=?').run(id);db.prepare('DELETE FROM pasarguard_mappings WHERE user_id=?').run(id);
+  audit(`admin:${ctx.admin.username}`,'pasarguard.mapping.delete',id,null,ctx.ip);return {ok:true};
+});
+r.post('/api/admin/pasarguard/sync',requireAdmin,async ctx=>{
+  let result;try{result=await pg.syncMappedUsage();}catch{throw new HttpError(502,'PASARGUARD_SYNC','همگام‌سازی PasarGuard ناموفق بود');}
+  audit(`admin:${ctx.admin.username}`,'pasarguard.usage.sync',null,result,ctx.ip);return result;
+});
+
+r.get('/api/admin/guard/status',requireAdmin,()=>{
+  const cfg=guardPanel.getStoredSettings(),db=getDb();
+  return {configured:!!cfg,base_url:cfg?.base_url||null,updated_at:cfg?.updated_at||null,
+    mapping_count:Number(db.prepare('SELECT COUNT(*) n FROM guard_mappings').get().n),
+    last_sync_at:db.prepare('SELECT MAX(synced_at) t FROM guard_usage').get().t||null};
+});
+r.put('/api/admin/guard/settings',requireAdmin,ctx=>saveProviderSettings(ctx,'guard',guardPanel,'GUARD_CONFIG'));
+r.get('/api/admin/guard/users',requireAdmin,async()=>{
+  const cfg=guardPanel.getStoredSettings();if(!cfg)throw new HttpError(400,'GUARD_CONFIG','ابتدا تنظیمات Guard را ثبت کنید');
+  try{return {users:await guardPanel.listSubscriptions(cfg.base_url,sec.decryptSecret(cfg.api_key_enc))};}
+  catch{throw new HttpError(502,'GUARD_ERROR','دریافت فهرست اشتراک‌های Guard ناموفق بود');}
+});
+r.get('/api/admin/guard/mappings',requireAdmin,()=>({mappings:getDb().prepare(`
+  SELECT m.user_id,u.username,m.guard_subscription_id,m.guard_username,x.enabled,x.activated,x.total_usage_raw,
+    x.limit_usage_raw,x.limit_expire_raw,x.expired_at,x.last_online_at,x.traffic_usage_raw,x.points_json,x.synced_at
+  FROM guard_mappings m JOIN users u ON u.id=m.user_id LEFT JOIN guard_usage x ON x.user_id=m.user_id ORDER BY m.user_id`).all()}));
+r.put('/api/admin/guard/mappings/:id',requireAdmin,async ctx=>{
+  const userId=v.int(ctx.params.id,'شناسه کاربر',{min:1});getUserOr404(userId);
+  const raw=(ctx.body||{}).guard_subscription_id,id=Number(raw);
+  if((typeof raw!=='string'&&typeof raw!=='number')||!Number.isSafeInteger(id)||id<=0)throw new HttpError(400,'VALIDATION','شناسه اشتراک Guard نامعتبر است');
+  const cfg=guardPanel.getStoredSettings();if(!cfg)throw new HttpError(400,'GUARD_CONFIG','ابتدا تنظیمات Guard را ثبت کنید');
+  let users;try{users=await guardPanel.listSubscriptions(cfg.base_url,sec.decryptSecret(cfg.api_key_enc));}
+  catch{throw new HttpError(502,'GUARD_ERROR','بررسی اشتراک Guard ناموفق بود');}
+  const external=users.find(x=>x.id===id);if(!external)throw new HttpError(400,'VALIDATION','این اشتراک در Guard وجود ندارد');
+  const db=getDb(),occupied=db.prepare('SELECT user_id FROM guard_mappings WHERE guard_subscription_id=? AND user_id<>?').get(id,userId);
+  if(occupied)throw new HttpError(409,'MAPPING_EXISTS','این اشتراک قبلاً به کاربر دیگری متصل شده است');
+  const now=Date.now();db.prepare('DELETE FROM guard_usage WHERE user_id=?').run(userId);
+  db.prepare(`INSERT INTO guard_mappings(user_id,guard_subscription_id,guard_username,created_at,updated_at) VALUES(?,?,?,?,?)
+    ON CONFLICT(user_id) DO UPDATE SET guard_subscription_id=excluded.guard_subscription_id,guard_username=excluded.guard_username,updated_at=excluded.updated_at`)
+    .run(userId,id,external.username,now,now);
+  audit(`admin:${ctx.admin.username}`,'guard.mapping.set',userId,{guard_subscription_id:id},ctx.ip);return {ok:true,user_id:userId,guard_subscription_id:id};
+});
+r.delete('/api/admin/guard/mappings/:id',requireAdmin,ctx=>{
+  const id=v.int(ctx.params.id,'شناسه کاربر',{min:1}),db=getDb();
+  if(!db.prepare('SELECT 1 FROM guard_mappings WHERE user_id=?').get(id))throw new HttpError(404,'NOT_FOUND','نگاشت Guard پیدا نشد');
+  db.prepare('DELETE FROM guard_usage WHERE user_id=?').run(id);db.prepare('DELETE FROM guard_mappings WHERE user_id=?').run(id);
+  audit(`admin:${ctx.admin.username}`,'guard.mapping.delete',id,null,ctx.ip);return {ok:true};
+});
+r.post('/api/admin/guard/sync',requireAdmin,async ctx=>{
+  const cfg=guardPanel.getStoredSettings();if(!cfg)throw new HttpError(400,'GUARD_CONFIG','ابتدا تنظیمات Guard را ثبت کنید');
+  let result;try{result=await guardPanel.syncMappedUsage(cfg.base_url,sec.decryptSecret(cfg.api_key_enc));}
+  catch{throw new HttpError(502,'GUARD_SYNC','همگام‌سازی Guard ناموفق بود');}
+  audit(`admin:${ctx.admin.username}`,'guard.usage.sync',null,result,ctx.ip);return result;
 });
 
 module.exports = { router: r, limiter };
