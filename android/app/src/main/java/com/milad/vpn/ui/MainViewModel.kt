@@ -46,19 +46,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var manualRefreshJob: Job? = null
 
     init {
-        if (Repository.isLoggedIn) startSync() else viewModelScope.launch { flushPendingRelease() }
+        if (Repository.session.offlineMode) {
+            val cached = Repository.session.loadConfigs()
+            _ui.value = _ui.value.copy(
+                loggedIn = true,
+                account = Repository.session.loadAccount(),
+                configs = cached?.configs.orEmpty(),
+                subscriptionUsage = cached?.subscriptionUsage.orEmpty(),
+                supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
+                info = "حالت آفلاین فعال است؛ اطلاعات اشتراک و اعتبار کانفیگ‌ها به‌روز نمی‌شوند.",
+            )
+        } else if (Repository.isLoggedIn) startSync() else viewModelScope.launch { flushPendingRelease() }
         // the VPN service refreshes /api/v1/configs too (every sync_after_seconds); show its account data
         viewModelScope.launch { Repository.account.collect { a -> if (a != null && _ui.value.loggedIn) _ui.value = _ui.value.copy(account = a) } }
     }
 
-    fun login(username: String, password: String) {
+    val canContinueOffline: Boolean get() = Repository.session.canContinueOffline()\n\n    fun continueOffline() {\n        if (!Repository.session.canContinueOffline()) {\n            _ui.value = _ui.value.copy(loginError = "اطلاعات آفلاین معتبر یا کانفیگ ذخیره‌شده‌ای پیدا نشد.")\n            return\n        }\n        Repository.session.offlineMode = true\n        val cached = Repository.session.loadConfigs()\n        val account = Repository.session.loadAccount()\n        if (account != null) Repository.publishAccount(account)\n        _ui.value = _ui.value.copy(\n            loggedIn = true, loading = false, loginError = null, loginErrorCode = null,\n            account = account, configs = cached?.configs.orEmpty(),\n            subscriptionUsage = cached?.subscriptionUsage.orEmpty(),\n            supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",\n            info = "حالت آفلاین فعال شد؛ وضعیت اشتراک و حجم ممکن است به‌روز نباشد.",\n        )\n    }\n\n    fun login(username: String, password: String) {
         if (username.isBlank() || password.isBlank()) { _ui.value = _ui.value.copy(loginError = "نام کاربری و رمز عبور را وارد کنید"); return }
         _ui.value = _ui.value.copy(loading = true, loginError = null, loginErrorCode = null)
         viewModelScope.launch {
             try {
                 flushPendingRelease() // free this phone's previous session first, if a sign-out was offline
                 val (token, acc) = Repository.api.login(username.trim(), password)
-                Repository.session.token = token
+                Repository.session.offlineMode = false\n                Repository.session.token = token
                 Repository.session.username = acc.username
                 Repository.session.password = password
                 Repository.session.saveAccount(acc)
@@ -82,7 +92,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshNow() { viewModelScope.launch { refresh() } }
+    fun refreshNow() {\n        if (Repository.session.offlineMode) { _ui.value = _ui.value.copy(info = "در حالت آفلاین امکان بروزرسانی اطلاعات وجود ندارد."); return }\n        viewModelScope.launch { refresh() }\n    }
 
     /** Only the Account button triggers upstream subscription HTTP; periodic reads remain unchanged. */
     fun refreshAccountNow() {
