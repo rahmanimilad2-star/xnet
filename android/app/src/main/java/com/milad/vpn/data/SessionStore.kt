@@ -145,21 +145,27 @@ class SessionStore(context: Context) {
         }.getOrDefault(emptyList())
     } ?: emptyList()
 
-    fun loadConfigs(): ConfigBundle? = prefs.getString("configs", null)?.let {
-        runCatching {
-            val j = JSONObject(it)
-            val arr = j.getJSONArray("list")
-            val usage = j.optJSONArray("subscription_usage")
-            ConfigBundle(
-                configs = (0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) },
-                version = j.optString("version"),
-                syncAfterSeconds = j.optInt("sync", 300),
-                subscriptionUsage = if (usage == null) emptyList() else
-                    (0 until usage.length()).map { i -> SubscriptionItemUsage.from(usage.getJSONObject(i)) },
-                supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
-            )
-        }.getOrNull()?.let { bundle ->
-            bundle.copy(configs = (bundle.configs + loadManualConfigs()).distinctBy { it.id })
+    fun loadConfigs(): ConfigBundle? {
+        val serverBundle = prefs.getString("configs", null)?.let { raw ->
+            runCatching {
+                val j = JSONObject(raw)
+                val arr = j.getJSONArray("list")
+                val usage = j.optJSONArray("subscription_usage")
+                ConfigBundle(
+                    configs = (0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) },
+                    version = j.optString("version"),
+                    syncAfterSeconds = j.optInt("sync", 300),
+                    subscriptionUsage = if (usage == null) emptyList() else
+                        (0 until usage.length()).map { i -> SubscriptionItemUsage.from(usage.getJSONObject(i)) },
+                    supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
+                )
+            }.getOrNull()
+        }
+        val manual = loadManualConfigs()
+        return when {
+            serverBundle != null -> serverBundle.copy(configs = (serverBundle.configs + manual).distinctBy { it.id })
+            manual.isNotEmpty() -> ConfigBundle(configs = manual, version = "local", syncAfterSeconds = 300)
+            else -> null
         }
     }
 
