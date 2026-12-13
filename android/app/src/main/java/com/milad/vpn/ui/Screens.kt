@@ -208,28 +208,10 @@ fun LoginScreen(loading: Boolean, error: String?, english: Boolean, offlineAvail
                         onClick = { vibrate(context); onLogin(user, pass) },
                     )
                     AnimatedVisibility(visible = offlineAvailable) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                if (english) "No server connection? Continue with the last saved configuration." else "سرور مرکزی در دسترس نیست؟ با آخرین کانفیگ ذخیره‌شده ادامه بده.",
-                                color = muted(), fontSize = 12.sp,
-                            )
-                            OutlinedButton(
-                                onClick = { vibrate(context); onContinueOffline() },
-                                enabled = !loading,
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, Cyan.copy(alpha = 0.65f)),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
-                            ) {
-                                Icon(Icons.Filled.CloudOff, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (english) "Continue offline" else "ادامه به‌صورت آفلاین", fontWeight = FontWeight.Bold)
-                            }
-                            Text(
-                                if (english) "Cached account status, expiry and traffic cannot be refreshed or revoked while offline." else "در حالت آفلاین، وضعیت حساب، تاریخ انقضا و حجم قابل بررسی یا لغو از سمت سرور نیست.",
-                                color = muted(), fontSize = 10.sp,
-                            )
-                        }
+                        Text(
+                            if (english) "If the server is offline, your saved username and password will be checked securely on this device." else "اگر سرور خاموش باشد، نام کاربری و رمز ذخیره‌شده شما به‌صورت امن روی همین گوشی بررسی می‌شود.",
+                            color = muted(), fontSize = 11.sp,
+                        )
                     }
                 }
             }
