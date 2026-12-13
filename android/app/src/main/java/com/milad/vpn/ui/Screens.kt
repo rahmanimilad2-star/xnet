@@ -1341,6 +1341,8 @@ fun ServersScreen(
     onDeleteConfig: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val serversSurface = if (isDarkTheme()) Color(0xFF071522) else MaterialTheme.colorScheme.background
+    val serversCardSurface = if (isDarkTheme()) Color(0xFF0D2231) else MaterialTheme.colorScheme.surfaceContainerHigh
     var showImport by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     if (showImport) {
@@ -1356,22 +1358,22 @@ fun ServersScreen(
     val serverConfigs = ui.configs.distinctBy { it.id to it.outbound }
     val connectedConfig = serverConfigs.firstOrNull { it.id == connectedId }
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().background(serversSurface),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        item { RefreshAccountCard(english, loading = ui.isRefreshing) { vibrate(context); onRefresh() } }
+        item { RefreshAccountCard(english, loading = ui.isRefreshing, cardSurface = serversCardSurface) { vibrate(context); onRefresh() } }
         item {
             OutlinedButton(
                 onClick = { vibrate(context); showImport = true },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp).height(48.dp),
                 shape = RoundedCornerShape(15.dp),
                 border = BorderStroke(1.dp, Cyan.copy(alpha = .6f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = serversCardSurface, contentColor = Cyan),
             ) {
                 Icon(Icons.Filled.AddLink, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (english) "Import personal config" else "افزودن کانفیگ شخصی", fontWeight = FontWeight.Bold)
+                Text(if (english) "Add link" else "افزودن لینک", fontWeight = FontWeight.Bold)
             }
         }
         item {
@@ -1379,6 +1381,7 @@ fun ServersScreen(
                 english = english, selected = ui.selectedConfigId < 0,
                 active = connectedId != null && ui.selectedConfigId < 0,
                 viaName = connectedConfig?.name,
+                cardSurface = serversCardSurface,
             ) { onSelect(-1) }
         }
         itemsIndexed(
@@ -1404,18 +1407,11 @@ fun ServersScreen(
 
 /** Refresh account: solid card, gradient icon tile; the click is forwarded unchanged to onRefresh. */
 @Composable
-private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, onClick: () -> Unit) {
+private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardSurface: Color, onClick: () -> Unit) {
     val p = serverPalette()
     val shape = RoundedCornerShape(20.dp)
-    val spin = rememberInfiniteTransition(label = "accountRefresh")
-    val rotation by spin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing)),
-        label = "accountRefreshRotation",
-    )
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(p.cardSurface).border(1.dp, p.cardBorder, shape)
+        Modifier.fillMaxWidth().clip(shape).background(cardSurface).border(1.dp, p.cardBorder, shape)
             .clickable(enabled = !loading, role = Role.Button, onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1423,26 +1419,40 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, onCli
             Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Brand, BrandDeep))),
             contentAlignment = Alignment.Center,
         ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(38.dp),
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.20f),
+                    strokeWidth = 2.4.dp,
+                )
+            }
             Icon(
                 Icons.Filled.Refresh,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(23.dp).rotate(if (loading) rotation else 0f),
+                modifier = Modifier.size(23.dp),
             )
         }
         Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text(
                 if (loading) (if (english) "Refreshing account…" else "در حال بروزرسانی حساب…")
                 else if (english) "Refresh account" else "به‌روزرسانی حساب",
                 color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 if (loading) (if (english) "Please wait for the latest details" else "لطفاً تا دریافت اطلاعات صبر کنید")
                 else if (english) "Sync your latest account details" else "دریافت آخرین اطلاعات حساب",
                 color = muted(),
-                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = 12.sp, maxLines = 1,
+                textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -1456,11 +1466,11 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, onCli
  * ServersScreen, so no label depends on a translated title string.
  */
 @Composable
-private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, onClick: () -> Unit) {
+private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, onClick: () -> Unit) {
     val context = LocalContext.current
     val p = serverPalette()
     val shape = RoundedCornerShape(24.dp)
-    val surface = if (selected) p.autoSurfaceSelected else p.autoSurface
+    val surface = cardSurface
     val stroke = if (selected) BorderStroke(2.dp, p.autoBorderSelected) else BorderStroke(1.dp, p.autoBorder)
     val status: String? = when {
         active -> if (english) "ACTIVE" + (viaName?.let { " · $it" } ?: "") else "فعال" + (viaName?.let { " · $it" } ?: "")
@@ -1607,6 +1617,7 @@ fun ServerRow(
                 }
             }
 
+            CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
             Row(
                 Modifier.fillMaxWidth()
                     .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
@@ -1723,6 +1734,7 @@ fun ServerRow(
                         modifier = Modifier.size(25.dp),
                     )
                 }
+            }
             }
         }
     }
