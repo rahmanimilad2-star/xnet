@@ -28,6 +28,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -1277,7 +1278,10 @@ fun ServersScreen(
             onImport = { onImportConfig(importText) },
         )
     }
-    val connectedConfig = ui.configs.firstOrNull { it.id == connectedId }
+    // A malformed/legacy cache can contain repeated IDs. Keep rendering deterministic
+    // and provide a unique Bundle-saveable key for every visible row.
+    val serverConfigs = ui.configs.distinctBy { it.id to it.outbound }
+    val connectedConfig = serverConfigs.firstOrNull { it.id == connectedId }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
@@ -1304,7 +1308,11 @@ fun ServersScreen(
                 viaName = connectedConfig?.name,
             ) { onSelect(-1) }
         }
-        items(ui.configs) { c: VpnConfig ->
+        itemsIndexed(
+            items = serverConfigs,
+            key = { index, config -> "${config.id}:${config.outbound.hashCode()}:$index" },
+            contentType = { _, _ -> "server" },
+        ) { _, c ->
             ServerRow(
                 flag = flagOf(c.country), title = c.name,
                 sub = listOf(c.country, c.protocol.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
@@ -1317,7 +1325,7 @@ fun ServersScreen(
                 onDelete = { onDeleteConfig(c.id) },
             ) { onSelect(c.id) }
         }
-        if (ui.configs.isEmpty()) item { ServersEmptyState(ui, english) }
+        if (serverConfigs.isEmpty()) item { ServersEmptyState(ui, english) }
     }
 }
 
@@ -1495,10 +1503,10 @@ fun ServerRow(
         targetValue = when { connected -> p.okBorder; selected -> p.selectedBorder; else -> p.cardBorder },
         animationSpec = tween(260), label = "serverBorder",
     )
-    val pulse = rememberInfiniteTransition(label = "serverSelectedPulse")
-    val glow by pulse.animateFloat(
-        initialValue = 0.10f, targetValue = 0.28f,
-        animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    // Animate only the selected emphasis; avoid one perpetual animation per server row.
+    val glow by animateFloatAsState(
+        targetValue = if (selected) 0.18f else 0f,
+        animationSpec = tween(260),
         label = "serverSelectedGlow",
     )
     Box(Modifier.fillMaxWidth().heightIn(min = 98.dp).clip(shape)) {
