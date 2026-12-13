@@ -44,7 +44,11 @@ object ShareLinkParser {
         val path = q["path"].orEmpty().ifBlank { if (network == "grpc") "" else "/" }
         val host = q["host"].orEmpty()
         when (network) {
-            "ws" -> s.put("wsSettings", JSONObject().put("path", path).putIfNotBlank("headers", if (host.isNotBlank()) JSONObject().put("Host", host) else null))
+            "ws" -> {
+                val ws = JSONObject().put("path", path)
+                if (host.isNotBlank()) ws.put("headers", JSONObject().put("Host", host))
+                s.put("wsSettings", ws)
+            }
             "grpc" -> s.put("grpcSettings", JSONObject().put("serviceName", q["serviceName"] ?: path).put("multiMode", q["mode"] == "multi").putIfNotBlank("authority", q["authority"]))
             "httpupgrade" -> s.put("httpupgradeSettings", JSONObject().put("path", path).putIfNotBlank("host", host))
             "xhttp" -> s.put("xhttpSettings", JSONObject().put("path", path).putIfNotBlank("host", host).put("mode", q["mode"] ?: "auto"))
@@ -121,7 +125,6 @@ object ShareLinkParser {
                 require(password.isNotBlank()) { "رمز Trojan خالی است" }
                 address = hostPort(u.host, u.port).first; port = u.port
                 val srv = JSONObject().put("address", address).put("port", port).put("password", password)
-                if (q["security"].isNullOrBlank()) q.plus("security" to "tls")
                 val tq = q.toMutableMap().apply { if (this["security"].isNullOrBlank()) this["security"] = "tls" }
                 out = outbound("trojan", JSONObject().put("servers", JSONArray().put(srv)), stream(tq)); name = fragment(u.rawFragment)
             }
