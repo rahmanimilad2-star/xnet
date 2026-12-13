@@ -202,7 +202,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout(releaseOnServer: Boolean = true) {
-        val token = if (releaseOnServer) Repository.session.token else null
+        val token = if (releaseOnServer && !Repository.session.offlineMode) Repository.session.token else null
         AppVpnService.stop(getApplication())
         manualRefreshJob?.cancel()
         syncJob?.cancel()
