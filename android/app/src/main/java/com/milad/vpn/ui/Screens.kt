@@ -1592,8 +1592,7 @@ fun ServerRow(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    textDirection = if (english) androidx.compose.ui.text.style.TextDirection.Ltr
-                                    else androidx.compose.ui.text.style.TextDirection.Rtl,
+                                    textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
                                 ),
                             )
                             if (selected || connected) {
@@ -1614,8 +1613,7 @@ fun ServerRow(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    textDirection = if (english) androidx.compose.ui.text.style.TextDirection.Ltr
-                                    else androidx.compose.ui.text.style.TextDirection.Rtl,
+                                    textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
                                 ),
                             )
                         }
