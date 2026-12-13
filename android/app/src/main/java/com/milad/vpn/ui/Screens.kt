@@ -73,6 +73,7 @@ import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.vpn.Phase
 import com.milad.vpn.vpn.VpnStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // ------------------------------------------------------------------------------------ tokens
 private const val DEVELOPER_NAME = "M.R"
@@ -364,7 +365,7 @@ fun MainScaffold(
 }
 
 @Composable
-private fun AccountIdentityFallback(username: String?, english: Boolean, onClick: () -> Unit = {}) {
+private fun AccountIdentityFallback(username: String?, english: Boolean, onClick: () -> Unit = {}, guestMode: Boolean = false) {
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick),
         shape = CardShape,
@@ -385,15 +386,15 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
             }
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (english) "Signed-in account" else "حساب واردشده", fontWeight = FontWeight.Bold)
+                Text(if (guestMode) (if (english) "XNET account" else "حساب XNET") else (if (english) "Signed-in account" else "حساب واردشده"), fontWeight = FontWeight.Bold)
                 Text(
-                    username?.takeIf { it.isNotBlank() } ?: if (english) "Username unavailable" else "نام کاربری در دسترس نیست",
+                    username?.takeIf { it.isNotBlank() } ?: if (guestMode) (if (english) "Guest mode · local VPN" else "حالت مهمان · اتصال محلی") else (if (english) "Username unavailable" else "نام کاربری در دسترس نیست"),
                     color = MaterialTheme.colorScheme.primary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    if (english) "Tap to sign in or manage your account." else "برای ورود یا مدیریت حساب لمس کنید.",
+                    if (guestMode) (if (english) "Tap to sign in to your XNET account." else "برای ورود به حساب XNET لمس کنید.") else (if (english) "Tap to manage your account." else "برای مدیریت حساب لمس کنید."),
                     color = muted(), fontSize = 11.sp,
                 )
             }
@@ -543,7 +544,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 } else {
                     com.milad.vpn.data.Repository.session.username?.let { username ->
                         Spacer(Modifier.height(16.dp))
-                        AccountIdentityFallback(username, english)
+                        AccountIdentityFallback(username, english, onOpenAccount)
                     }
                 }
                 Spacer(Modifier.height(22.dp))
@@ -1539,7 +1540,7 @@ fun AccountScreen(
             item { SubscriptionPanel(acc, password, english) }
         } else {
             item {
-                AccountIdentityFallback(usernameFallback, english, onOpenLogin)
+                AccountIdentityFallback(usernameFallback, english, onOpenLogin, guestMode)
             }
         }
 
