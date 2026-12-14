@@ -177,7 +177,10 @@ fun LoginScreen(
         HomeBackdrop(Cyan, 0.9f)
         Column(
             Modifier
-                .fillMaxSize()
+                .fillMaxHeight()
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
                 .systemBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
@@ -385,26 +388,37 @@ fun MainScaffold(
                 .then(if (tab == 0) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))),
         ) {
             if (tab != 0) HomeBackdrop(Cyan, 0.4f)
-            when (tab) {
-                0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 2 }) { vm.toggle(onStartVpn) }
-                1 -> ServersScreen(
-                    ui, english, vm::selectConfig,
-                    connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null,
-                    pingMs = vpn.pingMs,
-                    onRefresh = vm::refreshAccountNow,
-                    onImportConfig = vm::importConfig,
-                    onDeleteConfig = vm::deleteManualConfig,
-                )
-                else -> AccountScreen(
-                    acc = ui.account, english = english, darkMode = darkMode,
-                    supportTelegram = ui.supportTelegram,
-                    usernameFallback = com.milad.vpn.data.Repository.session.username,
-                    password = remember(ui.account?.username) { com.milad.vpn.data.Repository.session.password },
-                    onLanguageChange = onLanguageChange, onDarkModeChange = onDarkModeChange,
-                    guestMode = com.milad.vpn.data.Repository.session.guestMode,
-                    onOpenLogin = vm::openLogin,
-                    onLogout = vm::logout,
-                )
+            // Keep all primary page content within a consistent readable width.
+            // On phones this remains edge-to-edge; on wider devices it is centered.
+            Box(
+                Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Box(
+                    Modifier.fillMaxHeight().widthIn(max = 560.dp).fillMaxWidth(),
+                ) {
+                    when (tab) {
+                        0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 2 }) { vm.toggle(onStartVpn) }
+                        1 -> ServersScreen(
+                            ui, english, vm::selectConfig,
+                            connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null,
+                            pingMs = vpn.pingMs,
+                            onRefresh = vm::refreshAccountNow,
+                            onImportConfig = vm::importConfig,
+                            onDeleteConfig = vm::deleteManualConfig,
+                        )
+                        else -> AccountScreen(
+                            acc = ui.account, english = english, darkMode = darkMode,
+                            supportTelegram = ui.supportTelegram,
+                            usernameFallback = com.milad.vpn.data.Repository.session.username,
+                            password = remember(ui.account?.username) { com.milad.vpn.data.Repository.session.password },
+                            onLanguageChange = onLanguageChange, onDarkModeChange = onDarkModeChange,
+                            guestMode = com.milad.vpn.data.Repository.session.guestMode,
+                            onOpenLogin = vm::openLogin,
+                            onLogout = vm::logout,
+                        )
+                    }
+                }
             }
         }
     }
