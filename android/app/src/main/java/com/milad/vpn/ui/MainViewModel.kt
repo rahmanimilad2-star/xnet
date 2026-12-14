@@ -57,7 +57,7 @@ internal fun countChangedSubscriptionConfigs(previous: List<VpnConfig>, fresh: L
         old.name != new.name || old.country != new.country ||
             old.protocol != new.protocol || old.priority != new.priority
     }
-    return added.size + removed.size + metadataChanged
+    return maxOf(added.size, removed.size) + metadataChanged
 }
 
 private data class SubscriptionRefreshResult(
