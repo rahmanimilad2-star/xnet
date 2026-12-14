@@ -1503,45 +1503,45 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
         selected -> if (english) "FAILOVER ENABLED" else "جابه‌جایی خودکار فعال"
         else -> null
     }
-    Row(
+    Box(
         Modifier.fillMaxWidth().padding(vertical = 7.dp).height(48.dp)
             .clip(shape).background(cardSurface)
             .border(1.dp, Cyan.copy(alpha = .6f), shape)
             .clickable(role = Role.Button) { vibrate(context); onClick() }
             .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
-                .background(Brush.linearGradient(listOf(Brand, CyanDeep))),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.align(Alignment.Center),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Filled.Bolt, null, tint = Color.White, modifier = Modifier.size(21.dp))
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Icon(Icons.Filled.AddLink, null, tint = Cyan, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 if (english) "Automatic connection" else "اتصال خودکار",
-                color = Cyan, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                if (english) "Best server with automatic failover" else "بهترین سرور + جابه‌جایی خودکار در صورت قطعی",
-                color = p.autoMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = Cyan,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (status != null) {
-            Spacer(Modifier.width(6.dp))
             Text(
-                status, color = p.accent, fontSize = 8.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 74.dp),
+                status,
+                color = p.accent,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.CenterStart).widthIn(max = 68.dp),
             )
         }
-        Spacer(Modifier.width(6.dp))
         Icon(
             if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null,
-            tint = if (selected) p.autoBorderSelected else p.autoMuted, modifier = Modifier.size(20.dp),
+            tint = if (selected) p.autoBorderSelected else p.autoMuted,
+            modifier = Modifier.align(Alignment.CenterEnd).size(20.dp),
         )
     }
 }
