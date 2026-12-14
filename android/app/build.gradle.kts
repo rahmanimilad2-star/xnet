@@ -20,8 +20,8 @@ android {
         applicationId = "com.milad.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 57
-        versionName = "3.1.9"
+        versionCode = 58
+        versionName = "3.1.10"
         buildConfigField("String", "API_BASE_URL", "\"${apiBase.trimEnd('/')}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
