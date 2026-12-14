@@ -1408,17 +1408,7 @@ fun ServersScreen(
     ) {
         item(key = "refresh_account", contentType = "action") { RefreshAccountCard(english, loading = ui.isRefreshing, cardSurface = serversCardSurface) { vibrate(context); onRefresh() } }
         item(key = "import_config", contentType = "action") {
-            OutlinedButton(
-                onClick = { vibrate(context); showImport = true },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp).height(48.dp),
-                shape = RoundedCornerShape(15.dp),
-                border = BorderStroke(1.dp, Cyan.copy(alpha = .6f)),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = serversCardSurface, contentColor = Cyan),
-            ) {
-                Icon(Icons.Filled.AddLink, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (english) "Add link" else "افزودن لینک", fontWeight = FontWeight.Bold)
-            }
+            AddLinkCard(english, serversCardSurface) { vibrate(context); showImport = true }
         }
         item(key = "auto_connection", contentType = "action") {
             AutoConnectionCard(
