@@ -1238,24 +1238,24 @@ fun SubscriptionStrip(
         SubscriptionUsage.Time.NoLimit -> muted()
     }
 
+    val accent = MaterialTheme.colorScheme.primary
     Surface(
-        Modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 300.dp)
-            .wrapContentWidth(Alignment.CenterHorizontally)
-            .clip(CardShape)
+            .clip(RoundedCornerShape(20.dp))
             .clickable {
                 vibrate(context)
                 onOpen()
             },
-        shape = CardShape,
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = glassBorder(),
+        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        shadowElevation = 0.dp,
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 15.dp, vertical = 13.dp)
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -1263,20 +1263,17 @@ fun SubscriptionStrip(
             ) {
                 Box(
                     Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Brand, BrandDeep)
-                            )
-                        ),
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.11f))
+                        .border(1.dp, accent.copy(alpha = 0.36f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Filled.WorkspacePremium,
                         null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
+                        tint = accent,
+                        modifier = Modifier.size(23.dp),
                     )
                 }
 
