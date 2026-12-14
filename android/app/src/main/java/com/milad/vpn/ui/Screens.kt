@@ -1238,24 +1238,27 @@ fun SubscriptionStrip(
         SubscriptionUsage.Time.NoLimit -> muted()
     }
 
-    val accent = MaterialTheme.colorScheme.primary
+    // Match the home server card's green accent and geometry so the two cards
+    // read as one consistent component family.
+    val accent = Color(0xFF20C982)
+    val cardShape = RoundedCornerShape(20.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(cardShape)
             .clickable {
                 vibrate(context)
                 onOpen()
             },
-        shape = RoundedCornerShape(20.dp),
+        shape = cardShape,
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
         shadowElevation = 0.dp,
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 15.dp, vertical = 13.dp)
+                .padding(horizontal = 15.dp, vertical = 14.dp)
         ) {
             Row(
                 Modifier.fillMaxWidth(),
