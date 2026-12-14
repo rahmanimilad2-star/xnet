@@ -1843,7 +1843,7 @@ fun AccountScreen(
 
     LazyColumn(
         state = accountListState,
-        Modifier
+        modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.linearGradient(
