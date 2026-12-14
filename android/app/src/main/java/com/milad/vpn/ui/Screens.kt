@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.draggable
@@ -1398,13 +1399,15 @@ fun ServersScreen(
     // and provide a unique Bundle-saveable key for every visible row.
     val serverConfigs = ui.configs.distinctBy { it.id to it.outbound }
     val connectedConfig = serverConfigs.firstOrNull { it.id == connectedId }
+    val serverListState = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxSize().background(serversSurface),
+        state = serverListState,
+        modifier = Modifier.fillMaxSize().background(serversSurface),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        item { RefreshAccountCard(english, loading = ui.isRefreshing, cardSurface = serversCardSurface) { vibrate(context); onRefresh() } }
-        item {
+        item(key = "refresh_account", contentType = "action") { RefreshAccountCard(english, loading = ui.isRefreshing, cardSurface = serversCardSurface) { vibrate(context); onRefresh() } }
+        item(key = "import_config", contentType = "action") {
             OutlinedButton(
                 onClick = { vibrate(context); showImport = true },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp).height(48.dp),
@@ -1417,7 +1420,7 @@ fun ServersScreen(
                 Text(if (english) "Add link" else "افزودن لینک", fontWeight = FontWeight.Bold)
             }
         }
-        item {
+        item(key = "auto_connection", contentType = "action") {
             AutoConnectionCard(
                 english = english, selected = ui.selectedConfigId < 0,
                 active = connectedId != null && ui.selectedConfigId < 0,
@@ -1442,7 +1445,7 @@ fun ServersScreen(
                 onDelete = { onDeleteConfig(c.id) },
             ) { onSelect(c.id) }
         }
-        if (serverConfigs.isEmpty()) item { ServersEmptyState(ui, english) }
+        if (serverConfigs.isEmpty()) item(key = "servers_empty", contentType = "empty_state") { ServersEmptyState(ui, english) }
     }
 }
 
@@ -1491,15 +1494,13 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardS
             )
             Text(
                 if (loading) (if (english) "Please wait for the latest details" else "لطفاً تا دریافت اطلاعات صبر کنید")
-                else if (english) "Sync your latest account details" else "دریافت آخرین اطلاعات حساب",
+                else if (english) "Tap to refresh" else "برای به‌روزرسانی، لمس کنید",
                 color = muted(),
                 fontSize = 12.sp, maxLines = 1,
                 textAlign = if (english) TextAlign.Start else TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.accent)
     }
 }
 
@@ -1838,8 +1839,10 @@ fun AccountScreen(
 ) {
     var confirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val accountListState = rememberLazyListState()
 
     LazyColumn(
+        state = accountListState,
         Modifier
             .fillMaxSize()
             .background(
@@ -1854,18 +1857,18 @@ fun AccountScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(key = "account_header", contentType = "header") {
             AccountScreenHeader(english)
         }
         if (acc != null) {
-            item { SubscriptionPanel(acc, password, english) }
+            item(key = "subscription_panel", contentType = "card") { SubscriptionPanel(acc, password, english) }
         } else {
-            item {
+            item(key = "account_fallback", contentType = "card") {
                 AccountIdentityFallback(usernameFallback, english, onOpenLogin, guestMode)
             }
         }
 
-        item {
+        item(key = "account_settings", contentType = "card") {
             AccountSettingsCard {
                 SettingRow(icon = if (darkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode, title = if (english) "Dark mode" else "حالت تاریک", subtitle = if (english) "Premium dark interface" else "ظاهر تیره و حرفه‌ای") {
                     Switch(
@@ -1904,12 +1907,12 @@ fun AccountScreen(
             }
         }
 
-        item {
+        item(key = "support_card", contentType = "card") {
             SupportCard(english, supportTelegram)
         }
 
         if (!guestMode) {
-            item {
+            item(key = "logout_card", contentType = "card") {
                 AccountSettingsCard {
                     HorizontalDivider(
                         Modifier.padding(start = 54.dp),
@@ -1925,7 +1928,7 @@ fun AccountScreen(
                 }
             }
         }
-        item { Spacer(Modifier.height(8.dp)) }
+        item(key = "account_bottom_space", contentType = "spacer") { Spacer(Modifier.height(8.dp)) }
     }
 
     if (confirm) {
