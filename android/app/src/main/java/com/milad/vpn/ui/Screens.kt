@@ -1238,10 +1238,15 @@ fun SubscriptionStrip(
         SubscriptionUsage.Time.NoLimit -> muted()
     }
 
-    // Match the home server card's green accent and geometry so the two cards
-    // read as one consistent component family.
+    // Keep the usage card at exactly the same compact height and outer geometry
+    // as HomeServerSelector: 50dp trailing icon, 15dp/14dp row padding, 20dp corners.
     val accent = Color(0xFF20C982)
     val cardShape = RoundedCornerShape(20.dp)
+    val compactSubtitle = buildList {
+        if (volumeSubtitle.isNotBlank()) add(volumeSubtitle)
+        daysText?.let { add(it) }
+    }.joinToString(" · ")
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1255,102 +1260,70 @@ fun SubscriptionStrip(
         border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
         shadowElevation = 0.dp,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 15.dp, vertical = 14.dp)
-        ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(accent.copy(alpha = 0.11f))
-                        .border(1.dp, accent.copy(alpha = 0.36f), RoundedCornerShape(14.dp)),
+                    Modifier.size(50.dp).clip(RoundedCornerShape(15.dp))
+                        .background(accent.copy(alpha = 0.10f))
+                        .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(15.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Filled.WorkspacePremium,
                         null,
                         tint = accent,
-                        modifier = Modifier.size(23.dp),
+                        modifier = Modifier.size(25.dp),
                     )
                 }
-
-                Spacer(Modifier.width(12.dp))
-
-                Column(Modifier.weight(1f)) {
+                Spacer(Modifier.width(13.dp))
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         if (english) "Subscription usage" else "مصرف اشتراک",
-                        color = muted(),
-                        maxLines = 1,
-                    )
-
-                    Text(
-                        volumeTitle,
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
+                        textAlign = TextAlign.Start,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
+                        ),
                     )
-
                     Text(
-                        volumeSubtitle,
-                        fontSize = 11.sp,
+                        compactSubtitle,
+                        modifier = Modifier.fillMaxWidth(),
                         color = muted(),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Start,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
+                        ),
                     )
                 }
-
-                Spacer(Modifier.width(8.dp))
-
-                StatusChip(acc.status, english)
-
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    null,
-                    tint = muted(),
-                    modifier = Modifier
-                        .padding(start = 4.dp)
-                        .size(20.dp),
-                )
-            }
-
-            if (hasLimitedVolume) {
-                Spacer(Modifier.height(10.dp))
-
+                Spacer(Modifier.width(13.dp))
                 Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(muted().copy(alpha = 0.18f))
+                    Modifier.size(50.dp).clip(RoundedCornerShape(15.dp))
+                        .background(accent.copy(alpha = 0.10f))
+                        .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(15.dp)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(usedFraction)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(
-                                if (usedFraction >= 0.9f) Bad else Brand
-                            ),
+                    Icon(
+                        Icons.Filled.WorkspacePremium,
+                        null,
+                        tint = accent,
+                        modifier = Modifier.size(25.dp),
                     )
                 }
-            }
-
-            if (daysText != null) {
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    daysText,
-                    fontSize = 12.sp,
-                    color = daysColor,
-                    maxLines = 1,
-                )
             }
         }
     }
