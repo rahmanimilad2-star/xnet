@@ -1449,155 +1449,145 @@ fun ServersScreen(
     }
 }
 
-/** Refresh account: solid card, gradient icon tile; the click is forwarded unchanged to onRefresh. */
+/**
+ * Shared compact action-card geometry for the server screen.
+ * The actions remain separate so each keeps its original callback and state behavior.
+ */
 @Composable
 private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardSurface: Color, onClick: () -> Unit) {
-    val p = serverPalette()
-    val shape = RoundedCornerShape(15.dp)
+    val shape = RoundedCornerShape(18.dp)
     val transition = rememberInfiniteTransition(label = "refreshAccountIcon")
-    val idlePulse by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "refreshIdlePulse",
-    )
-    val loadingRotation by transition.animateFloat(
+    val rotation by transition.animateFloat(
         initialValue = 0f,
-        targetValue = if (loading) 360f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing)),
         label = "refreshLoadingRotation",
     )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 7.dp)
-            .height(48.dp)
-            .clip(shape)
-            .background(cardSurface)
-            .border(1.dp, Cyan.copy(alpha = .6f), shape)
-            .clickable(enabled = !loading, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
+    ServerActionSurface(
+        cardSurface = cardSurface,
+        shape = shape,
+        enabled = !loading,
+        onClick = onClick,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                if (loading) (if (english) "Refreshing account…" else "در حال بروزرسانی حساب…")
-                else if (english) "Refresh account" else "به‌روزرسانی حساب",
-                color = Cyan,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                if (loading) (if (english) "Please wait…" else "لطفاً صبر کنید…")
-                else if (english) "Tap to refresh" else "برای به‌روزرسانی، لمس کنید",
-                color = muted(),
-                fontSize = 11.sp,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(Cyan.copy(alpha = .12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(25.dp),
-                    color = Cyan,
-                    trackColor = Cyan.copy(alpha = .16f),
-                    strokeWidth = 2.dp,
+            ServerActionIcon(Icons.Filled.Refresh, loading = loading, rotation = if (loading) rotation else 0f)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    if (loading) (if (english) "Refreshing account…" else "در حال به‌روزرسانی حساب…")
+                    else if (english) "Refresh account" else "به‌روزرسانی حساب",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (loading) (if (english) "Please wait…" else "لطفاً صبر کنید…")
+                    else if (english) "Get the latest account information" else "دریافت آخرین اطلاعات حساب",
+                    color = muted(),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(
-                Icons.Filled.Refresh,
-                contentDescription = if (english) "Refresh account" else "به‌روزرسانی حساب",
-                tint = Cyan,
-                modifier = Modifier
-                    .size(19.dp)
-                    .graphicsLayer {
-                        rotationZ = if (loading) loadingRotation else 0f
-                        scaleX = if (loading) 1f else idlePulse
-                        scaleY = if (loading) 1f else idlePulse
-                        alpha = if (loading) 0f else 1f
-                    },
-            )
+            if (loading) {
+                CircularProgressIndicator(Modifier.size(19.dp), color = Cyan, strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted(), modifier = Modifier.size(21.dp))
+            }
         }
     }
 }
 
-/**
- * Automatic connection card. Its surface is a solid light-blue (Light) / deep navy-blue (Dark) colour from
- * [serverPalette], never a translucent tint. [active]/[selected]/[viaName] are plain UI state passed in by
- * ServersScreen, so no label depends on a translated title string.
- */
+@Composable
+private fun AddLinkCard(english: Boolean, cardSurface: Color, onClick: () -> Unit) {
+    ServerActionSurface(cardSurface = cardSurface, onClick = onClick) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ServerActionIcon(Icons.Filled.AddLink)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(if (english) "Add subscription link" else "افزودن لینک اشتراک", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (english) "Import a link to add servers" else "با وارد کردن لینک، سرورها را اضافه کنید", color = muted(), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted(), modifier = Modifier.size(21.dp))
+        }
+    }
+}
+
 @Composable
 private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, onClick: () -> Unit) {
     val context = LocalContext.current
-    val p = serverPalette()
-    val shape = RoundedCornerShape(15.dp)
-    val status: String? = when {
-        active -> if (english) "ACTIVE" + (viaName?.let { " · $it" } ?: "") else "فعال" + (viaName?.let { " · $it" } ?: "")
-        selected -> if (english) "FAILOVER ENABLED" else "جابه‌جایی خودکار فعال"
-        else -> null
+    val status = when {
+        active -> if (english) "ACTIVE" else "فعال"
+        selected -> if (english) "ENABLED" else "فعال"
+        else -> if (english) "OFF" else "خاموش"
     }
+    val statusTint = if (selected || active) Ok else muted()
+    ServerActionSurface(cardSurface = cardSurface, onClick = { vibrate(context); onClick() }) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ServerActionIcon(Icons.Filled.Autorenew, selected = selected || active)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(if (english) "Automatic connection" else "اتصال خودکار", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    when {
+                        active && !viaName.isNullOrBlank() -> if (english) "Connected through $viaName" else "متصل از طریق $viaName"
+                        selected -> if (english) "Automatically select the best server" else "انتخاب خودکار بهترین سرور"
+                        else -> if (english) "Tap to enable automatic selection" else "برای فعال‌سازی انتخاب خودکار لمس کنید"
+                    },
+                    color = muted(), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Surface(color = statusTint.copy(alpha = .12f), shape = RoundedCornerShape(50)) {
+                Text(status, Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = statusTint, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            Spacer(Modifier.width(7.dp))
+            Icon(if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null, tint = if (selected) Ok else muted().copy(alpha = .65f), modifier = Modifier.size(19.dp))
+        }
+    }
+}
+
+@Composable
+private fun ServerActionSurface(
+    cardSurface: Color,
+    shape: RoundedCornerShape = RoundedCornerShape(18.dp),
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clip(shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        shape = shape,
+        color = cardSurface,
+        border = BorderStroke(1.dp, Cyan.copy(alpha = .34f)),
+        shadowElevation = 0.dp,
+    ) { content() }
+}
+
+@Composable
+private fun ServerActionIcon(
+    icon: ImageVector,
+    loading: Boolean = false,
+    rotation: Float = 0f,
+    selected: Boolean = false,
+) {
     Box(
-        Modifier.fillMaxWidth().padding(vertical = 7.dp).height(48.dp)
-            .clip(shape).background(cardSurface)
-            .border(1.dp, Cyan.copy(alpha = .6f), shape)
-            .clickable(role = Role.Button) { vibrate(context); onClick() }
-            .padding(horizontal = 12.dp),
+        Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+            .background(Cyan.copy(alpha = if (selected) .18f else .10f))
+            .border(1.dp, Cyan.copy(alpha = .24f), RoundedCornerShape(13.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier.align(Alignment.Center),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(Icons.Filled.Autorenew, null, tint = Cyan, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                if (english) "Automatic connection" else "اتصال خودکار",
-                color = Cyan,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (status != null) {
-            Text(
-                status,
-                color = p.accent,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.CenterStart).widthIn(max = 68.dp),
-            )
-        }
-        Icon(
-            if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null,
-            tint = if (selected) p.autoBorderSelected else p.autoMuted,
-            modifier = Modifier.align(Alignment.CenterEnd).size(20.dp),
-        )
+        Icon(icon, null, tint = Cyan, modifier = Modifier.size(21.dp).graphicsLayer { rotationZ = rotation })
     }
 }
 
