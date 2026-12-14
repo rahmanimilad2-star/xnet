@@ -3,22 +3,11 @@ const { getDb } = require('./db');
 
 const GB = 1024 ** 3;
 
-function getUsage(userId) {
-  const db = getDb();
-  const a = db.prepare(`SELECT COALESCE(SUM(MAX(up_bytes - base_up, 0)),0) AS up,
-       COALESCE(SUM(MAX(down_bytes - base_down, 0)),0) AS down, MAX(updated_at) AS synced_at
-     FROM user_server_usage WHERE user_id = ?`).get(userId);
-  const b = db.prepare(`SELECT COALESCE(SUM(MAX(up_bytes - base_up, 0)),0) AS up,
-       COALESCE(SUM(MAX(down_bytes - base_down, 0)),0) AS down, MAX(synced_at) AS synced_at,
-       COALESCE(SUM(rate_up),0) AS rate_up, COALESCE(SUM(rate_down),0) AS rate_down
-     FROM user_clients WHERE user_id = ?`).get(userId);
-  const up = Number(a.up) + Number(b.up);
-  const down = Number(a.down) + Number(b.down);
-  return {
-    up, down, used: up + down,
-    synced_at: Math.max(a.synced_at || 0, b.synced_at || 0) || null,
-    rate_up: Number(b.rate_up), rate_down: Number(b.rate_down),
-  };
+// Legacy 3X-UI counters are retained in SQLite for recovery, but they are no longer
+// authoritative: no XUI collector runs in the detached architecture. Do not show
+// stale counters as live usage or enforce quota from them.
+function getUsage(_userId) {
+  return { up: 0, down: 0, used: 0, synced_at: null, rate_up: 0, rate_down: 0 };
 }
 
 function subscriptionStatus(user, usage, now = Date.now()) {
@@ -36,14 +25,13 @@ const STATUS_MESSAGES = {
   NO_CONFIG: 'در حال حاضر سرور فعالی برای حساب شما تعریف نشده است.',
 };
 
-/** True only if this user's traffic is actually measured somewhere (auto-provisioned 3X-UI clients or a mapped client email). */
-function usageKnown(user) {
-  if (user.xui_email) return true;
-  return !!getDb().prepare('SELECT 1 FROM user_clients WHERE user_id=? LIMIT 1').get(user.id);
+/** No live traffic source is currently authoritative for the XNET account quota. */
+function usageKnown(_user) {
+  return false;
 }
 
 /**
- * Display-only Subscription-Userinfo for subscription-only users (usage_known = false).
+ * Display-only Subscription-Userinfo when XNET has no authoritative live traffic source (usage_known = false).
  * Present only when exactly one enabled subscription is assigned to exactly this user and a validated
  * header was stored by POST /api/v1/subscriptions/refresh. It never feeds status, access, quota_bytes,
  * used_bytes, remaining_bytes, expires_at or days_left: those stay governed by the panel.

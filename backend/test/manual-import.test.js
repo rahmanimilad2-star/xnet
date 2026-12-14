@@ -1,4 +1,5 @@
 'use strict';
+process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'man_secret_'.padEnd(64, 'm');
 process.env.DATA_ENC_KEY = 'f'.repeat(64);
 process.env.STATS_INTERVAL_SECONDS = '0';
@@ -111,7 +112,14 @@ test('connect/disconnect cycle: zero requests to any panel or subscription; stat
     assert.ok((await call(m, p, { body: b, auth: token })).status < 400);
   }
   const s = await syncAll(() => {});
-  assert.deepEqual(s, { servers: 0, clients: 0, errors: [] });
+  assert.deepEqual(s, {
+    skipped: false,
+    providers: {
+      guard: { configured: false, synced: 0, missing: 0, skipped: true },
+      pasarguard: { configured: false, synced: 0, missing: 0, skipped: true },
+    },
+    errors: [],
+  });
   assert.equal(outboundHits, 0);
 });
 

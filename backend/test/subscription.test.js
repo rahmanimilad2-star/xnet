@@ -1,4 +1,5 @@
 'use strict';
+process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'sub_secret_'.padEnd(64, 's');
 process.env.DATA_ENC_KEY = 'e'.repeat(64);
 process.env.STATS_INTERVAL_SECONDS = '0';
@@ -15,7 +16,7 @@ const { createServer } = require('../src/app');
 const L1 = 'vless://a3482e88-686a-4a58-8126-99c9df64b7bf@nl.example.com:443?type=ws&security=tls&sni=nl.example.com&path=%2Fws#NL-sub';
 const L2 = 'trojan://pw123@tr.example.com:443?security=tls&type=tcp&sni=tr.example.com#TR-sub';
 const L3 = 'ss://' + Buffer.from('aes-256-gcm:sspw').toString('base64') + '@9.9.9.9:8388#SS-sub';
-let subBody = Buffer.from([L1, L2, 'garbage://x'].join('\n')).toString('base64');
+let subBody = Buffer.from([L1, L1, L2, 'garbage://x'].join('\n')).toString('base64');
 let subHits = 0; let xuiHits = 0;
 
 let base, app, subSrv, xuiSrv, cookie, token, userId, subId;
@@ -48,7 +49,7 @@ test('subscription URL (base64) is fetched by the backend and stored as configs'
   assert.equal(r.status, 201, JSON.stringify(r.body));
   subId = r.body.subscription.id;
   assert.equal(r.body.refresh.ok, true);
-  assert.equal(r.body.refresh.total, 2); assert.equal(r.body.refresh.invalid, 1);
+  assert.equal(r.body.refresh.total, 2); assert.equal(r.body.refresh.invalid, 1); assert.equal(r.body.refresh.duplicates, 1);
   assert.equal(r.body.subscription.config_count, 2);
 });
 
@@ -60,6 +61,19 @@ test('app gets those configs from OUR API; the subscription URL is never exposed
   const raw = JSON.stringify(r.body);
   assert.ok(!raw.includes('/sub/abc'), 'subscription URL not leaked');
   assert.ok(!raw.includes('trojan://') && !raw.includes('vless://'), 'only ready outbounds, no admin data');
+});
+
+test('subscription-derived configs cannot be edited, deleted or individually assigned', async () => {
+  const derived = getDb().prepare('SELECT id FROM configs WHERE subscription_id=? ORDER BY id LIMIT 1').get(subId);
+  assert.ok(derived);
+  let r = await call('PUT', `/api/admin/configs/${derived.id}`, { body: { name: 'manual override' } });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.error.code, 'DERIVED_CONFIG_READ_ONLY');
+  r = await call('DELETE', `/api/admin/configs/${derived.id}`);
+  assert.equal(r.status, 409);
+  r = await call('PUT', '/api/admin/users/1', { body: { config_ids: [derived.id] } });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error.code, 'DERIVED_CONFIG_READ_ONLY');
 });
 
 test('refresh keeps unchanged config ids (no forced reconnect), adds new, removes deleted', async () => {

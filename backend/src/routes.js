@@ -6,7 +6,8 @@ const sec = require('./security');
 const { parseLink, describeLink, LinkError } = require('./links');
 const { GB, getUsage, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES } = require('./services');
 const stats = require('./stats');
-const prov = require('./provision');
+const pg = require('./pasarguard');
+const guardPanel = require('./guard');
 const subs = require('./subscriptions');
 const userSubs = require('./user-subscription-refresh');
 const crypto = require('node:crypto');
@@ -104,8 +105,7 @@ function adminUserView(u) {
     device_session_expires_at: sessions.status(u.id, u.token_version).expires_at,
     config_ids: configIds, allowed_config_count: allowedConfigs(u).length,
     online: (acc.rate_up_bps + acc.rate_down_bps) > 0,
-    xui_clients: prov.clientsOf(u.id).map((c) => ({ server: c.server_name, inbound_id: c.inbound_id, protocol: c.protocol, email: c.email, enabled: !!c.enabled_on_xui, used_bytes: Math.max(0, c.up_bytes - c.base_up) + Math.max(0, c.down_bytes - c.base_down), last_error: c.last_error })),
-    provision_error: u.provision_error ? JSON.parse(u.provision_error) : null,
+    xui_clients: [], provision_error: null, // compatibility fields only; no external XUI calls
     subscriptions: getDb().prepare("SELECT id,name,url,enabled,last_error,last_count FROM subscriptions WHERE scope='users' AND user_ids LIKE ?").all(`%${u.id}%`),
     last_login_at: u.last_login_at, last_seen_at: u.last_seen_at, created_at: u.created_at, updated_at: u.updated_at,
   };
@@ -117,7 +117,7 @@ function adminConfigView(c) {
   try { const p = parseLink(c.link); host = `${p.address}:${p.port}`; } catch { /* stored links are validated */ }
   return {
     id: c.id, name: c.name, country: c.country, link: c.link, protocol: c.protocol, endpoint: host,
-    enabled: !!c.enabled, priority: c.priority, scope: c.scope, server_id: c.server_id, subscription_id: c.subscription_id || null, source: c.source || 'manual',
+    enabled: !!c.enabled, priority: c.priority, scope: c.scope, subscription_id: c.subscription_id || null, source: c.source || 'manual',
     user_ids: db.prepare('SELECT user_id FROM config_users WHERE config_id=?').all(c.id).map((r) => r.user_id),
     group_ids: db.prepare('SELECT group_id FROM config_groups WHERE config_id=?').all(c.id).map((r) => r.group_id),
     created_at: c.created_at, updated_at: c.updated_at,
@@ -137,7 +137,6 @@ function parseConfigBody(b, partial) {
     enabled: v.bool(b.enabled, 'وضعیت', { optional: true }),
     priority: v.int(b.priority, 'اولویت', { min: 0, max: 100000, optional: true }),
     scope: v.oneOf(b.scope, 'دامنه تخصیص', ['all', 'groups', 'users'], { optional: true }),
-    server_id: b.server_id === null ? null : v.int(b.server_id, 'سرور', { min: 1, optional: true }),
     user_ids: v.ids(b.user_ids, 'کاربران', { optional: true }),
     group_ids: v.ids(b.group_ids, 'گروه‌ها', { optional: true }),
     link: partial ? (b.link === undefined ? undefined : v.str(b.link, 'لینک', { min: 10, max: 8192 })) : v.str(b.link, 'لینک', { min: 10, max: 8192 }),
@@ -317,7 +316,7 @@ r.get('/api/admin/dashboard', requireAdmin, () => {
     if (u.last_connect_at && now - u.last_connect_at < 86400000) counts.connected_24h++;
   }
   const cfg = db.prepare('SELECT COUNT(*) total, SUM(enabled) enabled FROM configs').get();
-  const servers = db.prepare('SELECT id,name,country,enabled,last_sync_at,last_sync_error FROM servers ORDER BY id').all();
+  const servers = []; // no 3X-UI operational dependency
   return { users: counts, total_traffic_bytes: traffic, configs: { total: cfg.total, enabled: cfg.enabled || 0 }, servers };
 });
 
@@ -341,27 +340,21 @@ function parseUserBody(b, partial) {
     expires_at: b.expires_at === null ? null : v.int(b.expires_at, 'تاریخ انقضا', { min: 0, optional: true }),
     days: v.int(b.days, 'تعداد روز', { min: 0, max: 36500, optional: true }),
     group_id: b.group_id === null ? null : v.int(b.group_id, 'گروه', { min: 1, optional: true }),
-    xui_email: b.xui_email === null || b.xui_email === '' ? null : v.str(b.xui_email, 'ایمیل 3X-UI', { max: 128, re: /^[^\s/]+$/, optional: true }),
     note: v.str(b.note, 'یادداشت', { max: 500, optional: true }),
     config_ids: v.ids(b.config_ids, 'کانفیگ‌ها', { optional: true }),
-    provision_server_id: b.provision_server_id == null || b.provision_server_id === '' ? null : v.int(b.provision_server_id, 'سرور Provisioning', { min: 1, optional: true }),
-    provision_inbound_id: b.provision_inbound_id == null || b.provision_inbound_id === '' ? null : v.int(b.provision_inbound_id, 'Inbound Provisioning', { min: 1, optional: true }),
-    auto_provision: v.bool(b.auto_provision, 'ساخت خودکار', { optional: true }),
   };
   if (out.group_id) checkIdsExist('groups', [out.group_id], 'گروه‌ها');
   checkIdsExist('configs', out.config_ids, 'کانفیگ‌ها');
-  if (!partial && out.provision_server_id != null) {
-    const server = getDb().prepare('SELECT * FROM servers WHERE id=? AND enabled=1').get(out.provision_server_id);
-    if (!server) throw new HttpError(400, 'VALIDATION', 'سرور Provisioning معتبر یا فعال نیست');
-    const targets = prov.provisionTargets(server);
-    if (out.provision_inbound_id != null && !targets.includes(out.provision_inbound_id)) {
-      throw new HttpError(400, 'VALIDATION', 'Inbound انتخاب‌شده برای این سرور مجاز نیست');
-    }
-  }
   return out;
 }
 function userAssignConfigs(userId, configIds) {
   const db = getDb();
+  if (configIds.length) {
+    const rows = db.prepare(`SELECT id,source,subscription_id FROM configs WHERE id IN (${configIds.map(() => '?').join(',')})`).all(...configIds);
+    if (rows.some((row) => row.source !== 'manual' || row.subscription_id != null)) {
+      throw new HttpError(400, 'DERIVED_CONFIG_READ_ONLY', 'کانفیگ‌های مشتق‌شده از Subscription مستقیماً قابل تخصیص نیستند؛ دامنه تخصیص را از خود Subscription مدیریت کنید.');
+    }
+  }
   db.prepare('DELETE FROM config_users WHERE user_id=?').run(userId);
   const ins = db.prepare('INSERT INTO config_users(config_id,user_id) VALUES (?,?)');
   for (const c of configIds) ins.run(c, userId);
@@ -388,21 +381,14 @@ r.post('/api/admin/users', requireAdmin, async (ctx) => {
 
   const id = tx((db) => {
     const res = db.prepare(`INSERT INTO users(username,password_hash,status,quota_bytes,expires_at,xui_email,group_id,note,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(b.username, sec.hashPassword(b.password), b.status || 'active', gbToBytes(quotaGb), expires, b.xui_email ?? null, b.group_id ?? null, b.note || '', now, now);
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(b.username, sec.hashPassword(b.password), b.status || 'active', gbToBytes(quotaGb), expires, null, b.group_id ?? null, b.note || '', now, now);
     const uid = Number(res.lastInsertRowid);
     if (b.config_ids) userAssignConfigs(uid, b.config_ids);
     return uid;
   });
   audit(`admin:${ctx.admin.username}`, 'user.create', `user:${id}`, { username: b.username }, ctx.ip);
-  // Automatically create this user's clients on the selected 3X-UI inbounds (with quota + expiry).
-  const provision = b.auto_provision === false
-    ? { created: [], errors: [], skipped: true }
-    : await prov.provisionUser(getUserOr404(id), {
-      server_id: b.provision_server_id,
-      inbound_id: b.provision_inbound_id,
-    });
   ctx.status = 201;
-  return { user: adminUserView(getUserOr404(id)), provision };
+  return { user: adminUserView(getUserOr404(id)), provision: { created: [], errors: [], skipped: true } };
 });
 
 r.put('/api/admin/users/:id', requireAdmin, async (ctx) => {
@@ -419,16 +405,13 @@ r.put('/api/admin/users/:id', requireAdmin, async (ctx) => {
   if (b.expires_at !== undefined) put('expires_at', b.expires_at);
   else if (b.days !== undefined) put('expires_at', b.days ? Date.now() + b.days * 86400000 : null);
   if (b.group_id !== undefined) put('group_id', b.group_id);
-  if (b.xui_email !== undefined) put('xui_email', b.xui_email);
   if (b.note !== undefined) put('note', b.note);
   tx(() => {
     if (set.length) db.prepare(`UPDATE users SET ${set.join(',')}, updated_at=? WHERE id=?`).run(...vals, Date.now(), u.id);
     if (b.config_ids) userAssignConfigs(u.id, b.config_ids);
   });
   audit(`admin:${ctx.admin.username}`, 'user.update', `user:${u.id}`, { fields: changed.concat(b.config_ids ? ['config_ids'] : []) }, ctx.ip);
-  let xui_errors = [];
-  if (changed.some((c) => ['status', 'quota_bytes', 'expires_at'].includes(c))) xui_errors = await prov.pushLimits(getUserOr404(u.id));
-  return { user: adminUserView(getUserOr404(u.id)), xui_errors };
+  return { user: adminUserView(getUserOr404(u.id)), xui_errors: [] };
 });
 
 r.post('/api/admin/users/:id/renew', requireAdmin, async (ctx) => {
@@ -444,10 +427,7 @@ r.post('/api/admin/users/:id/renew', requireAdmin, async (ctx) => {
     if (reset) db.prepare('UPDATE user_server_usage SET base_up=up_bytes, base_down=down_bytes WHERE user_id=?').run(u.id);
   });
   audit(`admin:${ctx.admin.username}`, 'user.renew', `user:${u.id}`, { add_days: addDays, add_gb: addGb, reset_usage: reset }, ctx.ip);
-  const xui_errors = [];
-  if (reset) xui_errors.push(...await prov.resetTraffic(getUserOr404(u.id)));
-  xui_errors.push(...await prov.pushLimits(getUserOr404(u.id)));
-  return { user: adminUserView(getUserOr404(u.id)), xui_errors };
+  return { user: adminUserView(getUserOr404(u.id)), xui_errors: [] };
 });
 
 // Free a user's device slot (lost / reset phone). Their current token stops working.
@@ -460,21 +440,17 @@ r.post('/api/admin/users/:id/release-device', requireAdmin, (ctx) => {
 
 r.delete('/api/admin/users/:id', requireAdmin, async (ctx) => {
   const u = getUserOr404(+ctx.params.id);
-  const cfgIds = prov.clientsOf(u.id).map((c) => c.config_id).filter(Boolean);
-  const xui_errors = await prov.deprovisionUser(u.id);
+  const legacyConfigIds = getDb().prepare("SELECT config_id FROM user_clients WHERE user_id=? AND config_id IS NOT NULL").all(u.id).map((x) => x.config_id);
   tx((db) => {
     db.prepare('DELETE FROM users WHERE id=?').run(u.id);
-    for (const cid of cfgIds) db.prepare('DELETE FROM configs WHERE id=?').run(cid); // per-user generated configs
+    for (const cid of legacyConfigIds) db.prepare("DELETE FROM configs WHERE id=? AND source='xui'").run(cid);
   });
-  audit(`admin:${ctx.admin.username}`, 'user.delete', `user:${u.id}`, { username: u.username, xui_errors: xui_errors.length }, ctx.ip);
-  return { ok: true, xui_errors };
+  audit(`admin:${ctx.admin.username}`, 'user.delete', `user:${u.id}`, { username: u.username, legacy_configs_removed: legacyConfigIds.length }, ctx.ip);
+  return { ok: true, xui_errors: [] };
 });
 
-r.post('/api/admin/users/:id/provision', requireAdmin, async (ctx) => {
-  const u = getUserOr404(+ctx.params.id);
-  const provision = await prov.provisionUser(u);
-  audit(`admin:${ctx.admin.username}`, 'user.provision', `user:${u.id}`, { created: provision.created.length, errors: provision.errors.length }, ctx.ip);
-  return { user: adminUserView(getUserOr404(u.id)), provision };
+r.post('/api/admin/users/:id/provision', requireAdmin, () => {
+  throw new HttpError(410, 'PROVISIONING_DISABLED', 'ساخت خودکار 3X-UI غیرفعال است؛ کانفیگ‌ها از Subscription دریافت می‌شوند.');
 });
 
 // ---- groups
@@ -514,7 +490,7 @@ r.post('/api/admin/configs/validate', requireAdmin, (ctx) => {
 function insertConfig(db, b, parsed, now) {
   const res = db.prepare(`INSERT INTO configs(name,country,link,protocol,enabled,priority,scope,server_id,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?,?,?)`).run(b.name || parsed.name || `${parsed.protocol}-${parsed.address}`, b.country || '', b.link, parsed.protocol,
-    b.enabled === false ? 0 : 1, b.priority ?? 100, b.scope || 'users', b.server_id ?? null, now, now);
+    b.enabled === false ? 0 : 1, b.priority ?? 100, b.scope || 'users', null, now, now);
   const id = Number(res.lastInsertRowid);
   setConfigTargets(id, b.user_ids, b.group_ids);
   return id;
@@ -524,7 +500,6 @@ r.post('/api/admin/configs', requireAdmin, (ctx) => {
   const b = parseConfigBody(ctx.body, false);
   const parsed = validateLinkOr400(b.link);
   checkIdsExist('users', b.user_ids, 'کاربران'); checkIdsExist('groups', b.group_ids, 'گروه‌ها');
-  if (b.server_id) checkIdsExist('servers', [b.server_id], 'سرورها');
   const id = tx((db) => insertConfig(db, b, parsed, Date.now()));
   audit(`admin:${ctx.admin.username}`, 'config.create', `config:${id}`, { protocol: parsed.protocol }, ctx.ip);
   ctx.status = 201;
@@ -610,6 +585,7 @@ r.post('/api/admin/configs/bulk', requireAdmin, (ctx) => {
 
 r.put('/api/admin/configs/:id', requireAdmin, (ctx) => {
   const c = getConfigOr404(+ctx.params.id);
+  if (c.source === 'subscription' || c.subscription_id != null) throw new HttpError(409, 'DERIVED_CONFIG_READ_ONLY', 'این کانفیگ از Subscription ساخته شده است؛ فقط خود Subscription قابل ویرایش است.');
   const b = parseConfigBody(ctx.body, true);
   const set = []; const vals = [];
   const put = (col, val) => { set.push(`${col}=?`); vals.push(val); };
@@ -619,7 +595,6 @@ r.put('/api/admin/configs/:id', requireAdmin, (ctx) => {
   if (b.enabled !== undefined) put('enabled', b.enabled ? 1 : 0);
   if (b.priority !== undefined) put('priority', b.priority);
   if (b.scope !== undefined) put('scope', b.scope);
-  if (b.server_id !== undefined) { if (b.server_id) checkIdsExist('servers', [b.server_id], 'سرورها'); put('server_id', b.server_id); }
   checkIdsExist('users', b.user_ids, 'کاربران'); checkIdsExist('groups', b.group_ids, 'گروه‌ها');
   tx((db) => {
     db.prepare(`UPDATE configs SET ${set.concat('updated_at=?').join(',')} WHERE id=?`).run(...vals, Date.now(), c.id);
@@ -631,6 +606,7 @@ r.put('/api/admin/configs/:id', requireAdmin, (ctx) => {
 
 r.delete('/api/admin/configs/:id', requireAdmin, (ctx) => {
   const c = getConfigOr404(+ctx.params.id);
+  if (c.source === 'subscription' || c.subscription_id != null) throw new HttpError(409, 'DERIVED_CONFIG_READ_ONLY', 'این کانفیگ از Subscription ساخته شده است؛ برای حذف آن خود Subscription را مدیریت کنید.');
   getDb().prepare('DELETE FROM configs WHERE id=?').run(c.id);
   audit(`admin:${ctx.admin.username}`, 'config.delete', `config:${c.id}`, { name: c.name }, ctx.ip);
   return { ok: true };
@@ -694,71 +670,12 @@ r.delete('/api/admin/subscriptions/:id', requireAdmin, (ctx) => {
   return { ok: true };
 });
 
-// ---- 3X-UI servers (stats source)
-const serverView = (s) => ({ id: s.id, name: s.name, country: s.country, xui_url: s.xui_url, xui_username: s.xui_username, has_password: !!s.xui_password_enc, enabled: !!s.enabled, last_sync_at: s.last_sync_at, last_sync_error: s.last_sync_error,
-  public_host: s.public_host || '', effective_host: prov.publicHost(s), provision_inbounds: prov.provisionTargets(s),
-  client_count: getDb().prepare('SELECT COUNT(*) n FROM user_clients WHERE server_id=?').get(s.id).n });
-function parseServerBody(b, partial) {
-  const opt = { optional: partial };
-  const url = v.str(b.xui_url, 'آدرس پنل 3X-UI', { max: 300, optional: true });
-  if (url) { try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { throw new HttpError(400, 'VALIDATION', 'آدرس پنل 3X-UI نامعتبر است'); } }
-  return {
-    name: v.str(b.name, 'نام سرور', { min: 1, max: 100, ...opt }),
-    country: v.str(b.country, 'کشور', { max: 64, optional: true }),
-    xui_url: url, xui_username: v.str(b.xui_username, 'نام کاربری 3X-UI', { max: 100, optional: true }),
-    xui_password: v.str(b.xui_password, 'رمز 3X-UI', { max: 200, optional: true }),
-    enabled: v.bool(b.enabled, 'وضعیت', { optional: true }),
-    public_host: v.str(b.public_host, 'آدرس عمومی سرور', { max: 253, re: /^[a-zA-Z0-9.:\-\[\]]*$/, optional: true }),
-    provision_inbounds: v.ids(b.provision_inbounds, 'inboundها', { optional: true }),
-  };
-}
-r.get('/api/admin/servers', requireAdmin, () => ({ servers: getDb().prepare('SELECT * FROM servers ORDER BY id').all().map(serverView) }));
-r.post('/api/admin/servers', requireAdmin, (ctx) => {
-  const b = parseServerBody(ctx.body, false); const now = Date.now();
-  const res = getDb().prepare('INSERT INTO servers(name,country,xui_url,xui_username,xui_password_enc,enabled,public_host,provision_inbounds,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .run(b.name, b.country || '', b.xui_url || '', b.xui_username || '', sec.encryptSecret(b.xui_password || ''), b.enabled === false ? 0 : 1, b.public_host || '', JSON.stringify(b.provision_inbounds || []), now, now);
-  audit(`admin:${ctx.admin.username}`, 'server.create', `server:${res.lastInsertRowid}`, { name: b.name }, ctx.ip);
-  ctx.status = 201;
-  return { server: serverView(getDb().prepare('SELECT * FROM servers WHERE id=?').get(res.lastInsertRowid)) };
-});
-r.put('/api/admin/servers/:id', requireAdmin, (ctx) => {
-  const s = getDb().prepare('SELECT * FROM servers WHERE id=?').get(+ctx.params.id);
-  if (!s) throw new HttpError(404, 'NOT_FOUND', 'سرور پیدا نشد');
-  const b = parseServerBody(ctx.body, true);
-  const set = []; const vals = [];
-  const put = (c, val) => { set.push(`${c}=?`); vals.push(val); };
-  if (b.name !== undefined) put('name', b.name);
-  if (b.country !== undefined) put('country', b.country);
-  if (b.xui_url !== undefined) put('xui_url', b.xui_url);
-  if (b.xui_username !== undefined) put('xui_username', b.xui_username);
-  if (b.xui_password) put('xui_password_enc', sec.encryptSecret(b.xui_password));
-  if (b.enabled !== undefined) put('enabled', b.enabled ? 1 : 0);
-  if (b.public_host !== undefined) put('public_host', b.public_host);
-  if (b.provision_inbounds !== undefined) put('provision_inbounds', JSON.stringify(b.provision_inbounds));
-  getDb().prepare(`UPDATE servers SET ${set.concat('updated_at=?').join(',')} WHERE id=?`).run(...vals, Date.now(), s.id);
-  audit(`admin:${ctx.admin.username}`, 'server.update', `server:${s.id}`, { fields: Object.keys(ctx.body).filter((k) => k !== 'xui_password') }, ctx.ip);
-  return { server: serverView(getDb().prepare('SELECT * FROM servers WHERE id=?').get(s.id)) };
-});
-r.delete('/api/admin/servers/:id', requireAdmin, (ctx) => {
-  const res = getDb().prepare('DELETE FROM servers WHERE id=?').run(+ctx.params.id);
-  if (!res.changes) throw new HttpError(404, 'NOT_FOUND', 'سرور پیدا نشد');
-  audit(`admin:${ctx.admin.username}`, 'server.delete', `server:${ctx.params.id}`, null, ctx.ip);
-  return { ok: true };
-});
-// Test the connection and list inbounds (to choose where user clients are created).
-r.get('/api/admin/servers/:id/inbounds', requireAdmin, async (ctx) => {
-  const s = getDb().prepare('SELECT * FROM servers WHERE id=?').get(+ctx.params.id);
-  if (!s) throw new HttpError(404, 'NOT_FOUND', 'سرور پیدا نشد');
-  try {
-    const x = prov.clientFor(s); await x.login();
-    const list = await x.listInbounds();
-    return { inbounds: list.map((i) => ({ id: i.id, remark: i.remark, protocol: i.protocol, port: i.port, enable: i.enable,
-      network: i.streamSettings.network || 'tcp', security: i.streamSettings.security || 'none', clients: (i.settings.clients || []).length,
-      supported: ['vless', 'vmess', 'trojan', 'shadowsocks'].includes(i.protocol) })) };
-  } catch (e) {
-    throw new HttpError(502, 'XUI_ERROR', `اتصال به 3X-UI ناموفق بود: ${e.message}`);
-  }
-});
+// Legacy 3X-UI endpoints are disabled. Existing rows are preserved, never contacted.
+r.get('/api/admin/servers', requireAdmin, () => ({ servers: [] }));
+r.post('/api/admin/servers', requireAdmin, () => { throw new HttpError(410, 'XUI_DISABLED', 'مدیریت 3X-UI غیرفعال است.'); });
+r.put('/api/admin/servers/:id', requireAdmin, () => { throw new HttpError(410, 'XUI_DISABLED', 'مدیریت 3X-UI غیرفعال است.'); });
+r.delete('/api/admin/servers/:id', requireAdmin, () => { throw new HttpError(410, 'XUI_DISABLED', 'رکوردهای قدیمی برای جلوگیری از حذف ناخواسته حفظ شده‌اند.'); });
+r.get('/api/admin/servers/:id/inbounds', requireAdmin, () => { throw new HttpError(410, 'XUI_DISABLED', 'اتصال به 3X-UI غیرفعال است.'); });
 r.post('/api/admin/stats/sync', requireAdmin, async (ctx) => {
   const result = await stats.syncAll(() => {});
   audit(`admin:${ctx.admin.username}`, 'stats.manual_sync', null, result, ctx.ip);
@@ -768,6 +685,125 @@ r.post('/api/admin/stats/sync', requireAdmin, async (ctx) => {
 r.get('/api/admin/audit', requireAdmin, (ctx) => {
   const limit = Math.min(500, Math.max(1, Number(ctx.query.get('limit')) || 100));
   return { logs: getDb().prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?').all(limit) };
+});
+
+
+/* Independent read-only provider integrations. API keys are encrypted at rest.
+ * These adapters only read external account state; they never provision or mutate
+ * users on Guard/PasarGuard. */
+function saveProviderSettings(ctx, provider, adapter, errorCode) {
+  return (async () => {
+    const body=ctx.body||{};
+    let baseUrl;
+    try { baseUrl=adapter.normalizeBaseUrl(body.base_url); }
+    catch { throw new HttpError(400,'VALIDATION','آدرس پنل باید HTTPS و فقط شامل دامنه باشد'); }
+    const previous=adapter.getStoredSettings();
+    let apiKey, encrypted;
+    if(typeof body.api_key==='string' && body.api_key.trim()) {
+      apiKey=body.api_key.trim();
+      if(apiKey.length>4096) throw new HttpError(400,'VALIDATION','کلید API نامعتبر است');
+      encrypted=sec.encryptSecret(apiKey);
+    } else if(previous) {
+      encrypted=previous.api_key_enc;
+      try { apiKey=sec.decryptSecret(encrypted); }
+      catch { throw new HttpError(500,errorCode,'خواندن کلید رمزگذاری‌شده ناموفق بود'); }
+    } else throw new HttpError(400,'VALIDATION','کلید API الزامی است');
+    try { await adapter.testConnection(baseUrl,apiKey); }
+    catch { throw new HttpError(502,errorCode,'اتصال به پنل تأیید نشد؛ تنظیمات ذخیره نشد'); }
+    const now=Date.now();
+    getDb().prepare(`INSERT INTO ${provider}_settings(id,base_url,api_key_enc,updated_at) VALUES(1,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET base_url=excluded.base_url,api_key_enc=excluded.api_key_enc,updated_at=excluded.updated_at`)
+      .run(baseUrl,encrypted,now);
+    audit(`admin:${ctx.admin.username}`,provider+'.settings.update',null,{base_url:baseUrl,tested:true},ctx.ip);
+    return {ok:true,configured:true,base_url:baseUrl,updated_at:now};
+  })();
+}
+
+r.get('/api/admin/pasarguard/status',requireAdmin,()=>{
+  const cfg=pg.getStoredSettings(),db=getDb();
+  return {configured:!!cfg,base_url:cfg?.base_url||null,updated_at:cfg?.updated_at||null,
+    mapping_count:Number(db.prepare('SELECT COUNT(*) n FROM pasarguard_mappings').get().n),
+    last_sync_at:db.prepare('SELECT MAX(synced_at) t FROM pasarguard_usage').get().t||null};
+});
+r.put('/api/admin/pasarguard/settings',requireAdmin,ctx=>saveProviderSettings(ctx,'pasarguard',pg,'PASARGUARD_CONFIG'));
+r.get('/api/admin/pasarguard/users',requireAdmin,async()=>{
+  const cfg=pg.getStoredSettings();if(!cfg)throw new HttpError(400,'PASARGUARD_CONFIG','ابتدا تنظیمات PasarGuard را ثبت کنید');
+  try{return {users:await pg.listSafeUsers(cfg.base_url,sec.decryptSecret(cfg.api_key_enc))};}
+  catch{throw new HttpError(502,'PASARGUARD_ERROR','دریافت فهرست کاربران PasarGuard ناموفق بود');}
+});
+r.get('/api/admin/pasarguard/mappings',requireAdmin,()=>({mappings:getDb().prepare(`
+  SELECT m.user_id,u.username,m.pasarguard_user_id,x.status,x.data_limit_bytes,x.used_traffic_bytes,x.expire_at,x.synced_at
+  FROM pasarguard_mappings m JOIN users u ON u.id=m.user_id LEFT JOIN pasarguard_usage x ON x.user_id=m.user_id ORDER BY m.user_id`).all()}));
+r.put('/api/admin/pasarguard/mappings/:id',requireAdmin,async ctx=>{
+  const userId=v.int(ctx.params.id,'شناسه کاربر',{min:1});getUserOr404(userId);
+  const externalId=String((ctx.body||{}).pasarguard_user_id??'').trim();
+  if(!externalId||externalId.length>200)throw new HttpError(400,'VALIDATION','شناسه کاربر PasarGuard نامعتبر است');
+  const cfg=pg.getStoredSettings();if(!cfg)throw new HttpError(400,'PASARGUARD_CONFIG','ابتدا تنظیمات PasarGuard را ثبت کنید');
+  let users;try{users=await pg.listSafeUsers(cfg.base_url,sec.decryptSecret(cfg.api_key_enc));}
+  catch{throw new HttpError(502,'PASARGUARD_ERROR','بررسی شناسه PasarGuard ناموفق بود');}
+  if(!users.some(x=>String(x.id)===externalId))throw new HttpError(400,'VALIDATION','این شناسه در فهرست PasarGuard وجود ندارد');
+  const db=getDb(),occupied=db.prepare('SELECT user_id FROM pasarguard_mappings WHERE pasarguard_user_id=? AND user_id<>?').get(externalId,userId);
+  if(occupied)throw new HttpError(409,'MAPPING_EXISTS','این حساب قبلاً به کاربر دیگری متصل شده است');
+  const now=Date.now();db.prepare('DELETE FROM pasarguard_usage WHERE user_id=?').run(userId);
+  db.prepare(`INSERT INTO pasarguard_mappings(user_id,pasarguard_user_id,created_at,updated_at) VALUES(?,?,?,?)
+    ON CONFLICT(user_id) DO UPDATE SET pasarguard_user_id=excluded.pasarguard_user_id,updated_at=excluded.updated_at`).run(userId,externalId,now,now);
+  audit(`admin:${ctx.admin.username}`,'pasarguard.mapping.set',userId,{pasarguard_user_id:externalId},ctx.ip);
+  return {ok:true,user_id:userId,pasarguard_user_id:externalId};
+});
+r.delete('/api/admin/pasarguard/mappings/:id',requireAdmin,ctx=>{
+  const id=v.int(ctx.params.id,'شناسه کاربر',{min:1}),db=getDb();
+  if(!db.prepare('SELECT 1 FROM pasarguard_mappings WHERE user_id=?').get(id))throw new HttpError(404,'NOT_FOUND','نگاشت PasarGuard پیدا نشد');
+  db.prepare('DELETE FROM pasarguard_usage WHERE user_id=?').run(id);db.prepare('DELETE FROM pasarguard_mappings WHERE user_id=?').run(id);
+  audit(`admin:${ctx.admin.username}`,'pasarguard.mapping.delete',id,null,ctx.ip);return {ok:true};
+});
+r.post('/api/admin/pasarguard/sync',requireAdmin,async ctx=>{
+  let result;try{result=await pg.syncMappedUsage();}catch{throw new HttpError(502,'PASARGUARD_SYNC','همگام‌سازی PasarGuard ناموفق بود');}
+  audit(`admin:${ctx.admin.username}`,'pasarguard.usage.sync',null,result,ctx.ip);return result;
+});
+
+r.get('/api/admin/guard/status',requireAdmin,()=>{
+  const cfg=guardPanel.getStoredSettings(),db=getDb();
+  return {configured:!!cfg,base_url:cfg?.base_url||null,updated_at:cfg?.updated_at||null,
+    mapping_count:Number(db.prepare('SELECT COUNT(*) n FROM guard_mappings').get().n),
+    last_sync_at:db.prepare('SELECT MAX(synced_at) t FROM guard_usage').get().t||null};
+});
+r.put('/api/admin/guard/settings',requireAdmin,ctx=>saveProviderSettings(ctx,'guard',guardPanel,'GUARD_CONFIG'));
+r.get('/api/admin/guard/users',requireAdmin,async()=>{
+  const cfg=guardPanel.getStoredSettings();if(!cfg)throw new HttpError(400,'GUARD_CONFIG','ابتدا تنظیمات Guard را ثبت کنید');
+  try{return {users:await guardPanel.listSubscriptions(cfg.base_url,sec.decryptSecret(cfg.api_key_enc))};}
+  catch{throw new HttpError(502,'GUARD_ERROR','دریافت فهرست اشتراک‌های Guard ناموفق بود');}
+});
+r.get('/api/admin/guard/mappings',requireAdmin,()=>({mappings:getDb().prepare(`
+  SELECT m.user_id,u.username,m.guard_subscription_id,m.guard_username,x.enabled,x.activated,x.total_usage_raw,
+    x.limit_usage_raw,x.limit_expire_raw,x.expired_at,x.last_online_at,x.traffic_usage_raw,x.points_json,x.synced_at
+  FROM guard_mappings m JOIN users u ON u.id=m.user_id LEFT JOIN guard_usage x ON x.user_id=m.user_id ORDER BY m.user_id`).all()}));
+r.put('/api/admin/guard/mappings/:id',requireAdmin,async ctx=>{
+  const userId=v.int(ctx.params.id,'شناسه کاربر',{min:1});getUserOr404(userId);
+  const raw=(ctx.body||{}).guard_subscription_id,id=Number(raw);
+  if((typeof raw!=='string'&&typeof raw!=='number')||!Number.isSafeInteger(id)||id<=0)throw new HttpError(400,'VALIDATION','شناسه اشتراک Guard نامعتبر است');
+  const cfg=guardPanel.getStoredSettings();if(!cfg)throw new HttpError(400,'GUARD_CONFIG','ابتدا تنظیمات Guard را ثبت کنید');
+  let users;try{users=await guardPanel.listSubscriptions(cfg.base_url,sec.decryptSecret(cfg.api_key_enc));}
+  catch{throw new HttpError(502,'GUARD_ERROR','بررسی اشتراک Guard ناموفق بود');}
+  const external=users.find(x=>x.id===id);if(!external)throw new HttpError(400,'VALIDATION','این اشتراک در Guard وجود ندارد');
+  const db=getDb(),occupied=db.prepare('SELECT user_id FROM guard_mappings WHERE guard_subscription_id=? AND user_id<>?').get(id,userId);
+  if(occupied)throw new HttpError(409,'MAPPING_EXISTS','این اشتراک قبلاً به کاربر دیگری متصل شده است');
+  const now=Date.now();db.prepare('DELETE FROM guard_usage WHERE user_id=?').run(userId);
+  db.prepare(`INSERT INTO guard_mappings(user_id,guard_subscription_id,guard_username,created_at,updated_at) VALUES(?,?,?,?,?)
+    ON CONFLICT(user_id) DO UPDATE SET guard_subscription_id=excluded.guard_subscription_id,guard_username=excluded.guard_username,updated_at=excluded.updated_at`)
+    .run(userId,id,external.username,now,now);
+  audit(`admin:${ctx.admin.username}`,'guard.mapping.set',userId,{guard_subscription_id:id},ctx.ip);return {ok:true,user_id:userId,guard_subscription_id:id};
+});
+r.delete('/api/admin/guard/mappings/:id',requireAdmin,ctx=>{
+  const id=v.int(ctx.params.id,'شناسه کاربر',{min:1}),db=getDb();
+  if(!db.prepare('SELECT 1 FROM guard_mappings WHERE user_id=?').get(id))throw new HttpError(404,'NOT_FOUND','نگاشت Guard پیدا نشد');
+  db.prepare('DELETE FROM guard_usage WHERE user_id=?').run(id);db.prepare('DELETE FROM guard_mappings WHERE user_id=?').run(id);
+  audit(`admin:${ctx.admin.username}`,'guard.mapping.delete',id,null,ctx.ip);return {ok:true};
+});
+r.post('/api/admin/guard/sync',requireAdmin,async ctx=>{
+  const cfg=guardPanel.getStoredSettings();if(!cfg)throw new HttpError(400,'GUARD_CONFIG','ابتدا تنظیمات Guard را ثبت کنید');
+  let result;try{result=await guardPanel.syncMappedUsage(cfg.base_url,sec.decryptSecret(cfg.api_key_enc));}
+  catch{throw new HttpError(502,'GUARD_SYNC','همگام‌سازی Guard ناموفق بود');}
+  audit(`admin:${ctx.admin.username}`,'guard.usage.sync',null,result,ctx.ip);return result;
 });
 
 module.exports = { router: r, limiter };

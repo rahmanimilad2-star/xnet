@@ -6,6 +6,47 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.Base64
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+import com.milad.vpn.data.Account
+
+/** A locally imported subscription URL and the config IDs currently owned by it. */
+data class ManualSubscription(
+    val url: String,
+    val configIds: List<Long>,
+    val updatedAt: Long,
+)
+
+/**
+ * Merge a freshly parsed provider subscription without losing stable config IDs.
+ * Matching is based on the Xray outbound: metadata is refreshed while an existing ID
+ * remains stable, and configs no longer present are removed only when owned exclusively
+ * by the subscription being refreshed.
+ */
+internal fun mergeManualSubscriptionConfigs(
+    current: List<VpnConfig>,
+    previousSubscriptionIds: Set<Long>,
+    otherSubscriptionIds: Set<Long>,
+    incoming: List<VpnConfig>,
+): Pair<List<VpnConfig>, List<VpnConfig>> {
+    require(incoming.isNotEmpty()) { "اشتراک یا فهرست کانفیگ‌ها خالی است." }
+    val retained = current.filterNot {
+        it.id in previousSubscriptionIds && it.id !in otherSubscriptionIds
+    }.toMutableList()
+    val currentByOutbound = current.associateBy { it.outbound }
+    val stored = incoming.map { fresh ->
+        val existing = currentByOutbound[fresh.outbound]
+        val replacement = fresh.copy(id = existing?.id ?: fresh.id)
+        val retainedIndex = retained.indexOfFirst { it.outbound == fresh.outbound }
+        if (retainedIndex >= 0) retained[retainedIndex] = replacement
+        else retained.add(replacement)
+        replacement
+    }.distinctBy { it.outbound }
+    return retained to stored
+}
 
 /**
  * Encrypted on-device storage (AES-256, key in Android Keystore).
@@ -21,6 +62,72 @@ class SessionStore(context: Context) {
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
+
+    /** Explicit local-only mode. No server authentication is implied by this flag. */
+    var offlineMode: Boolean
+        get() = prefs.getBoolean("offline_mode", false)
+        set(v) = prefs.edit().putBoolean("offline_mode", v).apply()
+
+    var guestMode: Boolean
+        get() = prefs.getBoolean("guest_mode", false)
+        set(v) = prefs.edit().putBoolean("guest_mode", v).apply()
+
+    private fun derivePassword(password: CharArray, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(password, salt, 160_000, 256)
+        return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
+        finally { spec.clearPassword() }
+    }
+
+    /** Store only a salted password verifier; EncryptedSharedPreferences protects salt/hash at rest. */
+    fun saveOfflineCredential(username: String, password: String) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val hash = derivePassword(password.toCharArray(), salt)
+        prefs.edit()
+            .putString("offline_username", username.trim())
+            .putString("offline_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putString("offline_hash", Base64.encodeToString(hash, Base64.NO_WRAP))
+            .apply()
+    }
+
+    /** Verify only when the server is unreachable; never use this to override a server rejection. */
+    fun verifyOfflineCredential(username: String, password: String): Boolean {
+        val account = loadAccount() ?: return false
+        val bundle = loadConfigs() ?: return false
+        if (bundle.configs.isEmpty() || account.status != "ACTIVE") return false
+        val savedUsername = prefs.getString("offline_username", null) ?: username
+        if (!savedUsername.equals(username.trim(), ignoreCase = true) ||
+            !account.username.equals(username.trim(), ignoreCase = true)) return false
+
+        val saltText = prefs.getString("offline_salt", null)
+        val hashText = prefs.getString("offline_hash", null)
+        if (saltText != null && hashText != null) {
+            val salt = runCatching { Base64.decode(saltText, Base64.NO_WRAP) }.getOrNull() ?: return false
+            val expected = runCatching { Base64.decode(hashText, Base64.NO_WRAP) }.getOrNull() ?: return false
+            val actual = runCatching { derivePassword(password.toCharArray(), salt) }.getOrNull() ?: return false
+            return MessageDigest.isEqual(expected, actual)
+        }
+
+        // Migration path for installations that already stored the password encrypted before this update.
+        val legacy = prefs.getString("password", null) ?: return false
+        if (legacy != password) return false
+        saveOfflineCredential(account.username, password)
+        return true
+    }
+
+    fun hasOfflineCredential(): Boolean =
+        (!prefs.getString("offline_hash", null).isNullOrBlank() || !prefs.getString("password", null).isNullOrBlank()) &&
+            (!prefs.getString("offline_username", null).isNullOrBlank() || !username.isNullOrBlank())
+
+    /** Offline continuation is offered only when local credentials and a usable cached account/config set exist. */
+    fun canContinueOffline(nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
+        if (!hasOfflineCredential()) return false
+        val account = loadAccount() ?: return false
+        val bundle = loadConfigs() ?: return false
+        if (bundle.configs.isEmpty() || account.status != "ACTIVE") return false
+        if (account.expiresAt != null && account.expiresAt <= nowSeconds) return false
+        if (account.usageKnown && !account.unlimited && account.remainingBytes != null && account.remainingBytes <= 0L) return false
+        return true
+    }
 
     var token: String?
         get() = prefs.getString("token", null)
@@ -40,17 +147,135 @@ class SessionStore(context: Context) {
         get() = prefs.getLong("selected_config", -1L)
         set(v) = prefs.edit().putLong("selected_config", v).apply()
 
-    fun saveConfigs(b: ConfigBundle) {
-        val arr = JSONArray().apply { b.configs.forEach { put(it.toJson()) } }
-        prefs.edit().putString("configs", JSONObject().put("version", b.version).put("sync", b.syncAfterSeconds).put("list", arr).toString()).apply()
+    /** Last known account snapshot, encrypted with the rest of the local session. */
+    fun saveAccount(account: Account) {
+        prefs.edit().putString("account", account.toJson().toString()).apply()
     }
 
-    fun loadConfigs(): ConfigBundle? = prefs.getString("configs", null)?.let {
+    fun loadAccount(): Account? = prefs.getString("account", null)?.let {
+        runCatching { Account.from(JSONObject(it)) }.getOrNull()
+    }
+
+    fun saveConfigs(b: ConfigBundle) {
+        val arr = JSONArray().apply { b.configs.forEach { put(it.toJson()) } }
+        val usage = JSONArray().apply { b.subscriptionUsage.forEach { put(it.toJson()) } }
+        prefs.edit().putString(
+            "configs",
+            JSONObject()
+                .put("version", b.version)
+                .put("sync", b.syncAfterSeconds)
+                .put("list", arr)
+                .put("subscription_usage", usage)
+                .put("support_telegram", b.supportTelegram)
+                .toString(),
+        ).apply()
+    }
+
+    fun saveManualConfig(config: VpnConfig) {
+        val list = loadManualConfigs().filterNot { it.id == config.id || it.outbound == config.outbound }.toMutableList()
+        list.add(config)
+        val arr = JSONArray().apply { list.forEach { put(it.toJson()) } }
+        prefs.edit().putString("manual_configs", arr.toString()).apply()
+    }
+
+    fun loadManualSubscriptions(): List<ManualSubscription> =
+        prefs.getString("manual_subscriptions", null)?.let { raw ->
+            runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).map { i ->
+                    val item = arr.getJSONObject(i)
+                    val ids = item.optJSONArray("config_ids") ?: JSONArray()
+                    ManualSubscription(
+                        url = item.getString("url"),
+                        configIds = (0 until ids.length()).map { ids.getLong(it) },
+                        updatedAt = item.optLong("updated_at"),
+                    )
+                }
+            }.getOrDefault(emptyList())
+        } ?: emptyList()
+
+    /**
+     * Atomically replace only the configs belonging to this subscription.
+     * Other subscriptions and manually imported configs are retained; an empty/invalid
+     * parse must be rejected by the caller before this method is invoked.
+     */
+    fun replaceManualSubscription(url: String, configs: List<VpnConfig>): List<VpnConfig> {
+        require(url.isNotBlank() && configs.isNotEmpty()) { "اشتراک یا فهرست کانفیگ‌ها خالی است." }
+        val subscriptions = loadManualSubscriptions()
+        val previous = subscriptions.firstOrNull { it.url == url }
+        val otherOwnedIds = subscriptions.filterNot { it.url == url }.flatMap { it.configIds }.toSet()
+        val current = loadManualConfigs()
+        val (retained, stored) = mergeManualSubscriptionConfigs(
+            current = current,
+            previousSubscriptionIds = previous?.configIds.orEmpty().toSet(),
+            otherSubscriptionIds = otherOwnedIds,
+            incoming = configs,
+        )
+        val record = ManualSubscription(url, stored.map { it.id }, System.currentTimeMillis() / 1000L)
+        val updatedSubscriptions = (subscriptions.filterNot { it.url == url } + record)
+        val configArray = JSONArray().apply { retained.forEach { put(it.toJson()) } }
+        val subscriptionArray = JSONArray().apply {
+            updatedSubscriptions.forEach { item ->
+                put(JSONObject().put("url", item.url)
+                    .put("config_ids", JSONArray(item.configIds))
+                    .put("updated_at", item.updatedAt))
+            }
+        }
+        prefs.edit()
+            .putString("manual_configs", configArray.toString())
+            .putString("manual_subscriptions", subscriptionArray.toString())
+            .apply()
+        return stored
+    }
+
+    /** Remove one locally imported config without touching provider-managed configs. */
+    fun deleteManualConfig(id: Long): Boolean {
+        val current = loadManualConfigs()
+        if (current.none { it.id == id }) return false
+        val remaining = current.filterNot { it.id == id }
+        val arr = JSONArray().apply { remaining.forEach { put(it.toJson()) } }
+        val subscriptions = loadManualSubscriptions().map { it.copy(configIds = it.configIds.filterNot { configId -> configId == id }) }
+        val subscriptionArray = JSONArray().apply {
+            subscriptions.forEach { item ->
+                put(JSONObject().put("url", item.url)
+                    .put("config_ids", JSONArray(item.configIds))
+                    .put("updated_at", item.updatedAt))
+            }
+        }
+        prefs.edit().putString("manual_configs", arr.toString())
+            .putString("manual_subscriptions", subscriptionArray.toString()).apply()
+        return true
+    }
+
+    fun loadManualConfigs(): List<VpnConfig> = prefs.getString("manual_configs", null)?.let { raw ->
         runCatching {
-            val j = JSONObject(it)
-            val arr = j.getJSONArray("list")
-            ConfigBundle((0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) }, j.optString("version"), j.optInt("sync", 300))
-        }.getOrNull()
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) }
+        }.getOrDefault(emptyList())
+    } ?: emptyList()
+
+    fun loadConfigs(): ConfigBundle? {
+        val serverBundle = prefs.getString("configs", null)?.let { raw ->
+            runCatching {
+                val j = JSONObject(raw)
+                val arr = j.getJSONArray("list")
+                val usage = j.optJSONArray("subscription_usage")
+                ConfigBundle(
+                    configs = (0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) },
+                    version = j.optString("version"),
+                    syncAfterSeconds = j.optInt("sync", 300),
+                    subscriptionUsage = if (usage == null) emptyList() else
+                        (0 until usage.length()).map { i -> SubscriptionItemUsage.from(usage.getJSONObject(i)) },
+                    supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
+                )
+            }.getOrNull()
+        }
+        val manual = loadManualConfigs()
+        return when {
+            serverBundle != null -> serverBundle.copy(configs = (serverBundle.configs + manual).distinctBy { it.id })
+            manual.isNotEmpty() -> ConfigBundle(configs = manual, version = "local", syncAfterSeconds = 300)
+            else -> null
+        }
     }
 
     /** Token of a sign-out that couldn't reach the server yet (offline); retried later. */
@@ -58,5 +283,11 @@ class SessionStore(context: Context) {
         get() = prefs.getString("pending_release", null)
         set(v) = prefs.edit().putString("pending_release", v).apply()
 
+    /** Sign out remotely when possible, but retain encrypted local credentials and cached snapshot for offline re-entry. */
+    fun clearAuthenticationPreservingOfflineData() {
+        prefs.edit().remove("token").remove("offline_mode").remove("guest_mode").apply()
+    }
+
+    /** Full local wipe is reserved for an explicit future "remove this device data" action. */
     fun clear() = prefs.edit().clear().apply()
 }

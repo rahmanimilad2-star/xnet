@@ -248,7 +248,7 @@ class AppVpnService : VpnService() {
         }
 
         // 1) refresh from the backend (bounded; transient failure -> encrypted cache)
-        val refreshed = refresh(generation)
+        val refreshed = if (Repository.session.offlineMode || Repository.session.guestMode) Refresh.Cached else refresh(generation)
         if (refreshed is Refresh.Stopped || !isCurrent(generation)) return null
         val bundle = Repository.session.loadConfigs()
         val version = bundle?.version
@@ -360,7 +360,7 @@ class AppVpnService : VpnService() {
         }
         if (!isCurrent(generation)) return Attempt.Stale
         Log.i(TAG, "attempt failed: ${cfg.id} ($error)")
-        scope.launch { Repository.api.event("failed", cfg.id, error) }
+        if (!Repository.session.offlineMode && !Repository.session.guestMode) scope.launch { Repository.api.event("failed", cfg.id, error) }
         stopCore(generation) // a failed candidate never leaves a running core or an open TUN behind
         return Attempt.Failed(error)
     }
@@ -379,7 +379,7 @@ class AppVpnService : VpnService() {
         if (!ok) return null
         Log.i(TAG, "connected: ${cfg.id} ${cfg.name} (${delayMs} ms, version=$version)")
         updateNotification("متصل به ${cfg.name}")
-        scope.launch { Repository.api.event("connected", cfg.id) }
+        if (!Repository.session.offlineMode && !Repository.session.guestMode) scope.launch { Repository.api.event("connected", cfg.id) }
         return Link(cfg, version)
     }
 
@@ -469,7 +469,7 @@ class AppVpnService : VpnService() {
                 } else if (!health.failure()) {
                     nextHealthAt = System.currentTimeMillis() + HEALTH_RETRY_MS // temporary request failure
                 } else {
-                    val reachable = Repository.api.reachable()
+                    val reachable = if (Repository.session.offlineMode || Repository.session.guestMode) false else Repository.api.reachable()
                     if (!isCurrent(generation)) return null
                     when (ServerSelector.classifyTunnelFailure(net.validated, reachable)) {
                         ServerSelector.TunnelVerdict.TUNNEL_DOWN ->
@@ -485,13 +485,13 @@ class AppVpnService : VpnService() {
             }
 
             // 4) account still allowed?
-            if (now - lastAccount >= ACCOUNT_CHECK_MS) {
+            if (!Repository.session.offlineMode && !Repository.session.guestMode && now - lastAccount >= ACCOUNT_CHECK_MS) {
                 lastAccount = now
                 if (!checkAccount(generation)) return null
             }
 
             // 5) subscription refresh every sync_after_seconds, independent of the UI
-            if (now >= nextSyncAt) {
+            if (!Repository.session.offlineMode && !Repository.session.guestMode && now >= nextSyncAt) {
                 when (val r = refresh(generation)) {
                     Refresh.Stopped -> return null
                     Refresh.Cached -> nextSyncAt = System.currentTimeMillis() + ServerSelector.syncIntervalMs(Repository.session.loadConfigs())
@@ -809,7 +809,7 @@ class AppVpnService : VpnService() {
                         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
                     }
                     if (!isCurrent(token)) return@withContext
-                    if (last != null) scope.launch { Repository.api.event("disconnected", last.id) }
+                    if (last != null && !Repository.session.offlineMode && !Repository.session.guestMode) scope.launch { Repository.api.event("disconnected", last.id) }
                     VpnState.set(VpnStatus(phase = Phase.DISCONNECTED, error = error, stopCode = code))
                     ServiceCompat.stopForeground(this@AppVpnService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                     stopSelf()

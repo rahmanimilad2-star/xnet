@@ -201,6 +201,41 @@ function migrate(d) {
     updated_at INTEGER NOT NULL
   )`);
   d.prepare('UPDATE schema_version SET version = 7 WHERE version < 7').run();
+
+  // v8: read-only PasarGuard and Guard provider integrations.
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS pasarguard_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1), base_url TEXT NOT NULL,
+      api_key_enc TEXT NOT NULL, updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS pasarguard_mappings (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      pasarguard_user_id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS pasarguard_usage (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      pasarguard_user_id TEXT NOT NULL, status TEXT, data_limit_bytes INTEGER,
+      used_traffic_bytes INTEGER NOT NULL, expire_at INTEGER, synced_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS guard_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1), base_url TEXT NOT NULL,
+      api_key_enc TEXT NOT NULL, updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS guard_mappings (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      guard_subscription_id INTEGER NOT NULL UNIQUE, guard_username TEXT NOT NULL,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS guard_usage (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      guard_subscription_id INTEGER NOT NULL, enabled INTEGER NOT NULL, activated INTEGER NOT NULL,
+      total_usage_raw INTEGER, limit_usage_raw INTEGER, limit_expire_raw INTEGER,
+      expired_at TEXT, last_online_at TEXT, traffic_usage_raw INTEGER,
+      points_json TEXT NOT NULL DEFAULT '[]', synced_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_guard_mappings_subscription ON guard_mappings(guard_subscription_id);
+  `);
+  d.prepare('UPDATE schema_version SET version = 8 WHERE version < 8').run();
 }
 
 let db;

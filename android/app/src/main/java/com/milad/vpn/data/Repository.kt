@@ -14,9 +14,10 @@ object Repository {
     fun init(ctx: Context) {
         session = SessionStore(ctx.applicationContext)
         api = ApiClient { session.token }
+        _account.value = session.loadAccount()
     }
 
-    val isLoggedIn get() = session.token != null
+    val isLoggedIn get() = session.token != null || session.offlineMode || session.guestMode
 
     /** Latest account from ANY successful /api/v1/configs refresh (UI or VPN service). */
     private val _account = MutableStateFlow<Account?>(null)
@@ -24,7 +25,7 @@ object Repository {
     fun publishAccount(a: Account) { _account.value = a }
 
     fun logout() {
-        session.clear()
-        _account.value = null
+        session.clearAuthenticationPreservingOfflineData()
+        _account.value = session.loadAccount()
     }
 }

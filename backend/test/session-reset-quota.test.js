@@ -90,24 +90,19 @@ test('Reset Session frees only the login lock: account, quota, expiry, usage and
   await call('POST', '/api/v1/auth/logout', { token: c.body.token });
 });
 
-test('quota exhausted: explicit QUOTA_EXCEEDED state with the user-facing message (not a generic error)', async () => {
+test('legacy 3X-UI counters are ignored after detachment; unknown usage never blocks quota', async () => {
   const t = (await login()).body.token;
   setUsage(GB + 1);
   const cfgs = await call('GET', '/api/v1/configs', { token: t });
-  assert.equal(cfgs.status, 403);
-  assert.equal(cfgs.body.error.code, 'QUOTA_EXCEEDED');
-  assert.equal(cfgs.body.error.message, 'حجم اشتراک شما تمام شده است.');
-  assert.equal(cfgs.body.error.account.status, 'QUOTA_EXCEEDED');
-  assert.equal(cfgs.body.error.account.remaining_bytes, 0);
+  assert.equal(cfgs.status, 200);
+  assert.equal(cfgs.body.account.usage_known, false);
+  assert.equal(cfgs.body.account.used_bytes, 0);
+  assert.equal(cfgs.body.account.status, 'ACTIVE');
+  assert.equal(cfgs.body.account.remaining_bytes, GB);
   const acc = await call('GET', '/api/v1/account', { token: t });
-  assert.equal(acc.status, 200, 'account endpoint still answers so the app can show the state');
-  assert.equal(acc.body.account.status, 'QUOTA_EXCEEDED');
-  assert.equal(acc.body.account.status_message, 'حجم اشتراک شما تمام شده است.');
+  assert.equal(acc.status, 200);
+  assert.equal(acc.body.account.status, 'ACTIVE');
   await call('POST', '/api/v1/auth/logout', { token: t });
-  const again = await login();
-  assert.equal(again.status, 200, 'login itself is not refused for an exhausted quota');
-  assert.equal(again.body.account.status, 'QUOTA_EXCEEDED');
-  await call('POST', '/api/v1/auth/logout', { token: again.body.token });
   setUsage(100 * 1024 ** 2);
 });
 

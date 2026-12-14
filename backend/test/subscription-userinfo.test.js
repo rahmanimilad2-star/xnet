@@ -1,4 +1,5 @@
 'use strict';
+process.env.NODE_ENV = 'test';
 // Subscription-Userinfo -> account.subscription_userinfo (display only; never changes status/access).
 process.env.JWT_SECRET = 'sui_secret_'.padEnd(64, 's');
 process.env.DATA_ENC_KEY = 'f'.repeat(64);
@@ -162,12 +163,15 @@ test('a subscription shared by several users, or several subscriptions: nothing 
   assert.equal((await call('GET', '/api/v1/account', { auth: td })).body.account.subscription_userinfo, null);
 });
 
-test('measured users (usage_known=true) never get upstream values', async () => {
+test('legacy XUI email no longer marks traffic as measured; upstream usage stays display-only', async () => {
   const uid = await makeUser('user_se', 10, 30);
   getDb().prepare("UPDATE users SET xui_email='se@x' WHERE id=?").run(uid);
   await addSub('user_se', [uid]);
   const t = await login('user_se');
+  header = userinfo({ up: 1, down: 2, total: 100, expire: 0 });
   assert.equal((await call('POST', '/api/v1/subscriptions/refresh', { auth: t })).status, 200);
   const a = (await call('GET', '/api/v1/account', { auth: t })).body.account;
-  assert.equal(a.usage_known, true); assert.equal(a.subscription_userinfo, null);
+  assert.equal(a.usage_known, false);
+  assert.equal(a.used_bytes, 0, 'legacy XUI counters are not authoritative');
+  assert.equal(a.subscription_userinfo.used_bytes, 3, 'validated upstream usage remains available as display data');
 });
