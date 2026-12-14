@@ -1774,7 +1774,6 @@ fun ServerRow(
                     )
                 }
             }
-            }
         }
         if (selected || connected) {
             Icon(
