@@ -89,6 +89,31 @@ class ManualSubscriptionMergeTest {
     }
 
     @Test
+    fun accountAndGuestOutboundsWithDifferentJsonKeyOrderAreDeduplicated() {
+        val account = VpnConfig(
+            id = 12,
+            name = "Account location",
+            country = "US",
+            protocol = "vless",
+            priority = 1,
+            outbound = """{"protocol":"vless","settings":{"vnext":[{"address":"same.example","port":443}]}}""",
+        )
+        val guest = VpnConfig(
+            id = 92,
+            name = "Guest duplicate",
+            country = "US",
+            protocol = "vless",
+            priority = 1,
+            outbound = """{ "settings" : { "vnext" : [ { "port":443, "address":"same.example" } ] }, "protocol":"vless" }""",
+        )
+
+        val merged = mergeServerAndManualConfigs(listOf(account), listOf(guest))
+
+        assertEquals(1, merged.size)
+        assertEquals(12L, merged.single().id)
+    }
+
+    @Test
     fun duplicateOutboundsInsideAccountAndGuestListsAreShownOnlyOnce() {
         val first = config(1, "First", address = "same.example")
         val second = config(2, "Second", address = "same.example")
