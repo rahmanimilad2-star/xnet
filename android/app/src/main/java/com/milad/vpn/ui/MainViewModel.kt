@@ -447,7 +447,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             manualSubscriptions = Repository.session.loadManualSubscriptions(),
             selectedConfigId = Repository.session.selectedConfigId,
         )
-        if (updated > 0 && vpn.value.phase != Phase.DISCONNECTED) {
+        if (changedServers > 0 && vpn.value.phase != Phase.DISCONNECTED) {
             runCatching { AppVpnService.reload(getApplication()) }
         }
         return SubscriptionRefreshResult(changedServers, successfulSubscriptions, failedSubscriptions, failureDetail)
