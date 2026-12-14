@@ -8,6 +8,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -49,8 +50,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -81,6 +80,7 @@ import com.milad.vpn.data.Account
 import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.vpn.Phase
 import com.milad.vpn.vpn.VpnStatus
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -1599,10 +1599,25 @@ fun ServerRow(
     // Drag the card left to reveal a fixed delete action on the physical right.
     val revealWidth = 68.dp
     val revealPx = with(androidx.compose.ui.platform.LocalDensity.current) { revealWidth.toPx() }
-    val swipeOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    var swipeOffset by remember { mutableFloatStateOf(0f) }
     val swipeScope = rememberCoroutineScope()
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    val dragState = androidx.compose.foundation.gestures.rememberDraggableState { delta ->
+        settleJob?.cancel()
+        swipeOffset = (swipeOffset + delta).coerceIn(-revealPx, 0f)
+    }
+    fun settleSwipe(target: Float) {
+        settleJob?.cancel()
+        settleJob = swipeScope.launch {
+            animate(
+                initialValue = swipeOffset,
+                targetValue = target,
+                animationSpec = tween(220),
+            ) { value, _ -> swipeOffset = value }
+        }
+    }
     val deleteIconProgress by animateFloatAsState(
-        targetValue = (swipeOffset.value / -revealPx).coerceIn(0f, 1f),
+        targetValue = (swipeOffset / -revealPx).coerceIn(0f, 1f),
         animationSpec = tween(110),
         label = "deleteIconReveal",
     )
@@ -1654,37 +1669,24 @@ fun ServerRow(
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
                 Modifier.fillMaxWidth()
-                    .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                    .graphicsLayer { translationX = swipeOffset }
                     .then(
                         if (deletable) {
                             Modifier.draggable(
                                 orientation = androidx.compose.foundation.gestures.Orientation.Horizontal,
-                                state = androidx.compose.foundation.gestures.rememberDraggableState { delta ->
-                                    swipeScope.launch {
-                                        swipeOffset.snapTo((swipeOffset.value + delta).coerceIn(-revealPx, 0f))
-                                    }
-                                },
-                                onDragStarted = {
-                                    swipeScope.launch { swipeOffset.stop() }
-                                },
+                                state = dragState,
+                                onDragStarted = { settleJob?.cancel() },
                                 onDragStopped = { velocity ->
-                                    swipeScope.launch {
-                                        val reveal = swipeOffset.value <= -revealPx * 0.35f || velocity < -700f
-                                        swipeOffset.animateTo(
-                                            targetValue = if (reveal) -revealPx else 0f,
-                                            animationSpec = tween(220),
-                                        )
-                                    }
+                                    val reveal = swipeOffset <= -revealPx * 0.35f || velocity < -700f
+                                    settleSwipe(if (reveal) -revealPx else 0f)
                                 },
                             )
                         } else Modifier
                     )
                     .background(cardSurface)
                     .clickable(role = Role.Button) {
-                        if (swipeOffset.value < -revealPx * 0.25f) {
-                            swipeScope.launch {
-                                swipeOffset.animateTo(0f, animationSpec = tween(200))
-                            }
+                        if (swipeOffset < -revealPx * 0.25f) {
+                            settleSwipe(0f)
                         } else {
                             vibrate(context)
                             onClick()
