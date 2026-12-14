@@ -1265,19 +1265,7 @@ fun SubscriptionStrip(
                 Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier.size(50.dp).clip(RoundedCornerShape(15.dp))
-                        .background(accent.copy(alpha = 0.10f))
-                        .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(15.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.WorkspacePremium,
-                        null,
-                        tint = accent,
-                        modifier = Modifier.size(25.dp),
-                    )
-                }
+                StatusChip(acc.status, english)
                 Spacer(Modifier.width(13.dp))
                 Column(
                     Modifier.weight(1f),
