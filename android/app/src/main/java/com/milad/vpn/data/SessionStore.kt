@@ -53,13 +53,34 @@ internal fun mergeManualSubscriptionConfigs(
  * Account configs win when the same outbound exists in both sources, so a link
  * imported in Guest mode cannot appear a second time after account sign-in.
  */
+/** Canonicalize JSON so semantically identical Xray outbounds match even if key order/spacing differs. */
+private fun canonicalJsonValue(value: Any?): String = when (value) {
+    null, JSONObject.NULL -> "null"
+    is JSONObject -> {
+        val keys = value.keys().asSequence().toList().sorted()
+        keys.joinToString(prefix = "{", postfix = "}") { key ->
+            JSONObject.quote(key) + ":" + canonicalJsonValue(value.opt(key))
+        }
+    }
+    is JSONArray -> (0 until value.length()).joinToString(prefix = "[", postfix = "]") { index ->
+        canonicalJsonValue(value.opt(index))
+    }
+    is String -> JSONObject.quote(value)
+    is Number, is Boolean -> value.toString()
+    else -> JSONObject.quote(value.toString())
+}
+
+private fun canonicalOutbound(outbound: String): String =
+    runCatching { canonicalJsonValue(JSONObject(outbound)) }.getOrElse { outbound.trim() }
+
 internal fun mergeServerAndManualConfigs(
     serverConfigs: List<VpnConfig>,
     manualConfigs: List<VpnConfig>,
 ): List<VpnConfig> {
     val seen = HashSet<String>()
     return (serverConfigs + manualConfigs).filter { config ->
-        val key = config.outbound.trim().ifBlank { "id:${config.id}" }
+        val canonical = canonicalOutbound(config.outbound)
+        val key = canonical.ifBlank { "id:${config.id}" }
         seen.add(key)
     }
 }
