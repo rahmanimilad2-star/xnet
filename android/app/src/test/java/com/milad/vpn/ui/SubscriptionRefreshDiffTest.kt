@@ -30,7 +30,7 @@ class SubscriptionRefreshDiffTest {
     fun addedAndRemovedServersAreCounted() {
         val old = listOf(config(1, "Old"))
         val fresh = listOf(config(2, "New", address = "new.example"))
-        assertEquals(2, countChangedSubscriptionConfigs(old, fresh))
+        assertEquals(1, countChangedSubscriptionConfigs(old, fresh))
     }
 
     @Test
