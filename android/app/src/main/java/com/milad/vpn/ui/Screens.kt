@@ -1516,7 +1516,7 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Filled.AddLink, null, tint = Cyan, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Autorenew, null, tint = Cyan, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 if (english) "Automatic connection" else "اتصال خودکار",
