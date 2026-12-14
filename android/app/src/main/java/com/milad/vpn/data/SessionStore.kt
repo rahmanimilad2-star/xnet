@@ -21,6 +21,34 @@ data class ManualSubscription(
 )
 
 /**
+ * Merge a freshly parsed provider subscription without losing stable config IDs.
+ * Matching is based on the Xray outbound: metadata is refreshed while an existing ID
+ * remains stable, and configs no longer present are removed only when owned exclusively
+ * by the subscription being refreshed.
+ */
+internal fun mergeManualSubscriptionConfigs(
+    current: List<VpnConfig>,
+    previousSubscriptionIds: Set<Long>,
+    otherSubscriptionIds: Set<Long>,
+    incoming: List<VpnConfig>,
+): Pair<List<VpnConfig>, List<VpnConfig>> {
+    require(incoming.isNotEmpty()) { "اشتراک یا فهرست کانفیگ‌ها خالی است." }
+    val retained = current.filterNot {
+        it.id in previousSubscriptionIds && it.id !in otherSubscriptionIds
+    }.toMutableList()
+    val currentByOutbound = current.associateBy { it.outbound }
+    val stored = incoming.map { fresh ->
+        val existing = currentByOutbound[fresh.outbound]
+        val replacement = fresh.copy(id = existing?.id ?: fresh.id)
+        val retainedIndex = retained.indexOfFirst { it.outbound == fresh.outbound }
+        if (retainedIndex >= 0) retained[retainedIndex] = replacement
+        else retained.add(replacement)
+        replacement
+    }.distinctBy { it.outbound }
+    return retained to stored
+}
+
+/**
  * Encrypted on-device storage (AES-256, key in Android Keystore).
  * Stores the session token and (for the in-app Subscription Details view) the user's own login
  * password, both encrypted with AES-256 (Android Keystore); wiped on sign-out. Configs are cached encrypted so a
@@ -177,11 +205,12 @@ class SessionStore(context: Context) {
         val previous = subscriptions.firstOrNull { it.url == url }
         val otherOwnedIds = subscriptions.filterNot { it.url == url }.flatMap { it.configIds }.toSet()
         val current = loadManualConfigs()
-        val retained = current.filterNot { it.id in previous?.configIds.orEmpty() && it.id !in otherOwnedIds }.toMutableList()
-        val stored = configs.map { incoming ->
-            retained.firstOrNull { it.outbound == incoming.outbound }
-                ?: incoming.also { retained.add(it) }
-        }.distinctBy { it.outbound }
+        val (retained, stored) = mergeManualSubscriptionConfigs(
+            current = current,
+            previousSubscriptionIds = previous?.configIds.orEmpty().toSet(),
+            otherSubscriptionIds = otherOwnedIds,
+            incoming = configs,
+        )
         val record = ManualSubscription(url, stored.map { it.id }, System.currentTimeMillis() / 1000L)
         val updatedSubscriptions = (subscriptions.filterNot { it.url == url } + record)
         val configArray = JSONArray().apply { retained.forEach { put(it.toJson()) } }
