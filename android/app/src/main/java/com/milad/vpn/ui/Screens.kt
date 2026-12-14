@@ -529,32 +529,33 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                     ) {
                         Box(
                             Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(9.dp))
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(15.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .82f))
-                                .border(1.dp, accent.copy(alpha = .28f), RoundedCornerShape(9.dp)),
+                                .border(1.dp, accent.copy(alpha = .32f), RoundedCornerShape(15.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
                                 painter = painterResource(R.drawable.xnet_logo),
-                                contentDescription = null,
-                                modifier = Modifier.size(23.dp),
+                                contentDescription = "XNET",
+                                modifier = Modifier.size(43.dp),
                             )
                         }
 
-                        Column {
+                        Column(verticalArrangement = Arrangement.Center) {
                             Text(
                                 "XNET",
                                 color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 23.sp,
+                                fontSize = 30.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 5.sp,
+                                letterSpacing = 6.sp,
+                                lineHeight = 34.sp,
                             )
                             Text(
                                 if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
                                 color = muted(),
-                                fontSize = 9.sp,
-                                letterSpacing = 2.sp,
+                                fontSize = 10.sp,
+                                letterSpacing = 1.5.sp,
                             )
                         }
                     }
@@ -1496,53 +1497,51 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardS
 private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, onClick: () -> Unit) {
     val context = LocalContext.current
     val p = serverPalette()
-    val shape = RoundedCornerShape(24.dp)
-    val surface = cardSurface
-    val stroke = if (selected) BorderStroke(2.dp, p.autoBorderSelected) else BorderStroke(1.dp, p.autoBorder)
+    val shape = RoundedCornerShape(15.dp)
     val status: String? = when {
         active -> if (english) "ACTIVE" + (viaName?.let { " · $it" } ?: "") else "فعال" + (viaName?.let { " · $it" } ?: "")
         selected -> if (english) "FAILOVER ENABLED" else "جابه‌جایی خودکار فعال"
         else -> null
     }
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(surface).border(stroke, shape)
-            .clickable(role = Role.Button) { vibrate(context); onClick() }.padding(16.dp),
+        Modifier.fillMaxWidth().padding(vertical = 7.dp).height(48.dp)
+            .clip(shape).background(cardSurface)
+            .border(if (selected) 2.dp else 1.dp, if (selected) p.autoBorderSelected else p.autoBorder, shape)
+            .clickable(role = Role.Button) { vibrate(context); onClick() }
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Brand, CyanDeep))),
+            Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
+                .background(Brush.linearGradient(listOf(Brand, CyanDeep))),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.Bolt, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ) {
+            Icon(Icons.Filled.Bolt, null, tint = Color.White, modifier = Modifier.size(21.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
-                if (english) "Automatic connection" else "اتصال خودکار", color = p.autoOnSurface,
-                fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                if (english) "Automatic connection" else "اتصال خودکار",
+                color = p.autoOnSurface, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 if (english) "Best server with automatic failover" else "بهترین سرور + جابه‌جایی خودکار در صورت قطعی",
-                color = p.autoMuted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = p.autoMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (status != null) {
-                Row(
-                    Modifier.padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(p.autoChip)
-                        .border(1.dp, p.autoBorderSelected.copy(alpha = .6f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (active) p.okText else p.accent))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        status, color = p.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                        letterSpacing = if (english) 0.8.sp else 0.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
         }
-        Spacer(Modifier.width(10.dp))
+        if (status != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                status, color = p.accent, fontSize = 8.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 74.dp),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
         Icon(
             if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null,
-            tint = if (selected) p.autoBorderSelected else p.autoMuted, modifier = Modifier.size(26.dp),
+            tint = if (selected) p.autoBorderSelected else p.autoMuted, modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -1718,15 +1717,6 @@ fun ServerRow(
                                         textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
                                     ),
                                 )
-                            if (selected || connected) {
-                                Spacer(Modifier.width(5.dp))
-                                Icon(
-                                    if (connected) Icons.Filled.Verified else Icons.Filled.Star,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
                         }
                         if (sub.isNotBlank()) {
                             Text(
@@ -1786,6 +1776,15 @@ fun ServerRow(
             }
             }
         }
+        if (selected || connected) {
+            Icon(
+                if (connected) Icons.Filled.Verified else Icons.Filled.Star,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 10.dp).size(16.dp),
+            )
+        }
+    }
     Spacer(Modifier.height(1.dp))
 
     if (confirmDelete) {
