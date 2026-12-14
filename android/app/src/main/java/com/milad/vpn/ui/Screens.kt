@@ -912,11 +912,7 @@ fun SubscriptionStrip(
     onOpen: () -> Unit,
 ) {
     val context = LocalContext.current
-
-    // This is the authenticated user's subscription_usage from /api/v1/configs.
-    // RefreshAccountNow() refreshes this data online before calling refresh().
     val sub = subscriptionUsage.singleOrNull()
-
     val totalBytes = sub?.totalBytes
     val usedBytes = sub?.usedBytes
 
@@ -924,12 +920,8 @@ fun SubscriptionStrip(
         if (totalBytes <= 0L) {
             SubscriptionUsage.Volume.Unlimited(usedBytes)
         } else {
-            val remainingBytes = sub?.remainingBytes ?: (totalBytes - usedBytes).coerceAtLeast(0L)
-            SubscriptionUsage.Volume.Limited(
-                usedBytes = usedBytes,
-                quotaBytes = totalBytes,
-                remainingBytes = remainingBytes,
-            )
+            val remainingBytes = sub.remainingBytes ?: (totalBytes - usedBytes).coerceAtLeast(0L)
+            SubscriptionUsage.Volume.Limited(usedBytes, totalBytes, remainingBytes)
         }
     } else {
         SubscriptionUsage.Volume.Unknown
@@ -937,25 +929,20 @@ fun SubscriptionStrip(
 
     val time = sub?.expireAt?.let { expireAt ->
         val now = System.currentTimeMillis()
-        if (expireAt <= now) {
-            SubscriptionUsage.Time.Expired
-        } else {
-            val days = kotlin.math.ceil(
-                (expireAt - now) / 86_400_000.0
-            ).toInt().coerceAtLeast(1)
+        if (expireAt <= now) SubscriptionUsage.Time.Expired
+        else {
+            val days = kotlin.math.ceil((expireAt - now) / 86_400_000.0).toInt().coerceAtLeast(1)
             SubscriptionUsage.Time.DaysLeft(days)
         }
     } ?: SubscriptionUsage.Time.NoLimit
 
     val hasLimitedVolume = volume is SubscriptionUsage.Volume.Limited
     val usedFraction = (volume as? SubscriptionUsage.Volume.Limited)?.usedFraction ?: 0f
-
     val volumeTitle = when (volume) {
         SubscriptionUsage.Volume.Unknown -> if (english) "Subscription usage" else "مصرف اشتراک"
         is SubscriptionUsage.Volume.Unlimited -> if (english) "Unlimited" else "نامحدود"
         is SubscriptionUsage.Volume.Limited -> Format.bytes(volume.remainingBytes)
     }
-
     val volumeSubtitle = when (volume) {
         SubscriptionUsage.Volume.Unknown -> if (english) "Usage not available" else "حجم نامشخص"
         is SubscriptionUsage.Volume.Unlimited -> if (english) "Unlimited volume" else "حجم نامحدود"
@@ -963,39 +950,36 @@ fun SubscriptionStrip(
             if (english) "${Format.bytes(volume.remainingBytes)} remaining of ${Format.bytes(volume.quotaBytes)}"
             else "${Format.bytes(volume.remainingBytes)} باقی‌مانده از ${Format.bytes(volume.quotaBytes)}"
     }
-
     val daysText = when (time) {
         SubscriptionUsage.Time.NoLimit -> null
         SubscriptionUsage.Time.Expired -> if (english) "Expired" else "منقضی شده"
         is SubscriptionUsage.Time.DaysLeft ->
-            if (english) "⏳ ${time.days} days left"
-            else "⏳ ${Format.num(time.days)} روز باقی‌مانده"
+            if (english) "⏳ ${time.days} days left" else "⏳ ${Format.num(time.days)} روز باقی‌مانده"
     }
-
     val daysColor = when (time) {
         SubscriptionUsage.Time.Expired -> Bad
         is SubscriptionUsage.Time.DaysLeft -> if (time.days <= 3) Bad else muted()
         SubscriptionUsage.Time.NoLimit -> muted()
     }
+    val accent = MaterialTheme.colorScheme.primary
 
     Surface(
-        Modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 300.dp)
-            .wrapContentWidth(Alignment.CenterHorizontally)
-            .clip(CardShape)
+            .clip(RoundedCornerShape(20.dp))
             .clickable {
                 vibrate(context)
                 onOpen()
             },
-        shape = CardShape,
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = glassBorder(),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        shadowElevation = 0.dp,
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 15.dp, vertical = 13.dp)
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -1003,43 +987,42 @@ fun SubscriptionStrip(
             ) {
                 Box(
                     Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Brand, BrandDeep)
-                            )
-                        ),
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.11f))
+                        .border(1.dp, accent.copy(alpha = 0.36f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Filled.WorkspacePremium,
                         null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
+                        tint = accent,
+                        modifier = Modifier.size(23.dp),
                     )
                 }
 
                 Spacer(Modifier.width(12.dp))
 
-                Column(Modifier.weight(1f)) {
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         if (english) "Subscription usage" else "مصرف اشتراک",
                         color = muted(),
+                        fontSize = 12.sp,
                         maxLines = 1,
                     )
-
                     Text(
                         volumeTitle,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
+                        fontSize = 18.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-
                     Text(
                         volumeSubtitle,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         color = muted(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1047,26 +1030,21 @@ fun SubscriptionStrip(
                 }
 
                 Spacer(Modifier.width(8.dp))
-
                 StatusChip(acc.status, english)
-
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     null,
                     tint = muted(),
-                    modifier = Modifier
-                        .padding(start = 4.dp)
-                        .size(20.dp),
+                    modifier = Modifier.padding(start = 4.dp).size(20.dp),
                 )
             }
 
             if (hasLimitedVolume) {
-                Spacer(Modifier.height(10.dp))
-
+                Spacer(Modifier.height(9.dp))
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(4.dp)
                         .clip(RoundedCornerShape(3.dp))
                         .background(muted().copy(alpha = 0.18f))
                 ) {
@@ -1075,19 +1053,18 @@ fun SubscriptionStrip(
                             .fillMaxWidth(usedFraction)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(3.dp))
-                            .background(
-                                if (usedFraction >= 0.9f) Bad else Brand
-                            ),
+                            .background(if (usedFraction >= 0.9f) Bad else accent),
                     )
                 }
             }
 
             if (daysText != null) {
-                Spacer(Modifier.height(8.dp))
-
+                Spacer(Modifier.height(6.dp))
                 Text(
                     daysText,
-                    fontSize = 12.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.End,
+                    fontSize = 11.sp,
                     color = daysColor,
                     maxLines = 1,
                 )
