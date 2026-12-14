@@ -46,6 +46,27 @@ data class UiState(
 
 private val DENIAL_CODES = setOf("QUOTA_EXCEEDED", "EXPIRED", "BLOCKED", "NO_CONFIG")
 
+internal fun countChangedSubscriptionConfigs(previous: List<VpnConfig>, fresh: List<VpnConfig>): Int {
+    val oldByOutbound = previous.associateBy { it.outbound }
+    val newByOutbound = fresh.associateBy { it.outbound }
+    val added = newByOutbound.keys - oldByOutbound.keys
+    val removed = oldByOutbound.keys - newByOutbound.keys
+    val metadataChanged = (oldByOutbound.keys intersect newByOutbound.keys).count { outbound ->
+        val old = oldByOutbound.getValue(outbound)
+        val new = newByOutbound.getValue(outbound)
+        old.name != new.name || old.country != new.country ||
+            old.protocol != new.protocol || old.priority != new.priority
+    }
+    return added.size + removed.size + metadataChanged
+}
+
+private data class SubscriptionRefreshResult(
+    val changedServers: Int,
+    val successfulSubscriptions: Int,
+    val failedSubscriptions: Int,
+    val failureDetail: String?,
+)
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui
@@ -162,6 +183,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             readTimeout = 18_000
             instanceFollowRedirects = true
             requestMethod = "GET"
+            useCaches = false
+            ifModifiedSince = 0L
             setRequestProperty("User-Agent", "XNET-Android/${com.milad.vpn.BuildConfig.VERSION_NAME}")
             setRequestProperty("Accept", "text/plain, */*")
             setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
@@ -333,11 +356,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val subscriptions = Repository.session.loadManualSubscriptions()
                 if (subscriptions.isNotEmpty()) {
-                    val (updated, failed, failureDetail) = refreshSavedSubscriptions()
+                    val result = refreshSavedSubscriptions()
                     val summary = when {
-                        failed == 0 -> "$updated اشتراک شخصی با موفقیت بروزرسانی شد."
-                        updated == 0 -> "بروزرسانی اشتراک‌های شخصی ناموفق بود؛ کانفیگ‌های قبلی حفظ شدند. ${failureDetail.orEmpty()}"
-                        else -> "$updated اشتراک بروزرسانی شد؛ $failed اشتراک ناموفق بود و اطلاعات قبلی آن حفظ شد. ${failureDetail.orEmpty()}"
+                        result.failedSubscriptions == 0 && result.changedServers == 0 ->
+                            "لینک اشتراک دریافت شد، اما ارائه‌دهنده هیچ تغییر تازه‌ای در سرورها ارسال نکرده است."
+                        result.failedSubscriptions == 0 ->
+                            "${result.changedServers} سرور با اطلاعات تازه بروزرسانی شد."
+                        result.successfulSubscriptions > 0 ->
+                            "${result.changedServers} سرور تغییر کرد؛ ${result.failedSubscriptions} اشتراک ناموفق بود و اطلاعات قبلی آن حفظ شد. ${result.failureDetail.orEmpty()}"
+                        else ->
+                            "بروزرسانی اشتراک‌های شخصی ناموفق بود؛ سرورهای قبلی حفظ شدند. ${result.failureDetail.orEmpty()}"
                     }
                     _ui.value = _ui.value.copy(info = listOfNotNull(accountError, summary).filter { it.isNotBlank() }.joinToString(" "))
                 } else if (Repository.session.loadManualConfigs().isNotEmpty()) {
@@ -361,10 +389,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Each URL is fetched and parsed before its old configs are replaced. Failed URLs keep their cache. */
-    private suspend fun refreshSavedSubscriptions(): Triple<Int, Int, String?> {
+    private suspend fun refreshSavedSubscriptions(): SubscriptionRefreshResult {
         val subscriptions = Repository.session.loadManualSubscriptions()
-        var updated = 0
-        var failed = 0
+        var changedServers = 0
+        var successfulSubscriptions = 0
+        var failedSubscriptions = 0
         var failureDetail: String? = null
         var selectedOutbound: String? = null
         val selectedId = Repository.session.selectedConfigId
@@ -376,26 +405,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (selectedId in subscription.configIds) {
                     selectedOutbound = previousConfigs.firstOrNull { it.id == selectedId }?.outbound
                 }
-                var parsed: List<VpnConfig>? = null
+                var bestParsed: List<VpnConfig>? = null
                 var lastError: Exception? = null
+                // Check every supported representation: one endpoint may return a partial list.
                 for (candidate in subscriptionCandidates(subscription.url)) {
                     try {
                         val candidateConfigs = com.milad.vpn.data.ShareLinkParser.parseMany(fetchSubscription(candidate))
-                        if (candidateConfigs.isNotEmpty()) {
-                            parsed = candidateConfigs
-                            break
+                        if (candidateConfigs.isNotEmpty() &&
+                            (bestParsed == null || candidateConfigs.size > bestParsed.size)) {
+                            bestParsed = candidateConfigs
+                        } else if (candidateConfigs.isEmpty()) {
+                            lastError = IllegalArgumentException("پاسخ لینک دریافت شد، اما کانفیگ قابل‌استفاده‌ای در آن نبود.")
                         }
-                        lastError = IllegalArgumentException("پاسخ لینک دریافت شد، اما کانفیگ قابل‌استفاده‌ای در آن نبود.")
                     } catch (e: Exception) {
                         lastError = e
                     }
                 }
-                val fresh = parsed ?: throw (lastError ?: IllegalArgumentException("اشتراک قابل‌خواندن نیست."))
+                val fresh = bestParsed ?: throw (lastError ?: IllegalArgumentException("اشتراک قابل‌خواندن نیست."))
                 require(fresh.isNotEmpty()) { "اشتراک جدید خالی است؛ اطلاعات قبلی حفظ شد." }
+                changedServers += countChangedSubscriptionConfigs(previousConfigs, fresh)
                 Repository.session.replaceManualSubscription(subscription.url, fresh)
-                updated++
+                successfulSubscriptions++
             } catch (e: Exception) {
-                failed++
+                failedSubscriptions++
                 if (failureDetail == null) failureDetail = e.message
             }
         }
@@ -418,7 +450,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (updated > 0 && vpn.value.phase != Phase.DISCONNECTED) {
             runCatching { AppVpnService.reload(getApplication()) }
         }
-        return Triple(updated, failed, failureDetail)
+        return SubscriptionRefreshResult(changedServers, successfulSubscriptions, failedSubscriptions, failureDetail)
     }
 
     private suspend fun refresh(): Int {
