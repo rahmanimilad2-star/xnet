@@ -1453,52 +1453,91 @@ fun ServersScreen(
 @Composable
 private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardSurface: Color, onClick: () -> Unit) {
     val p = serverPalette()
-    val shape = RoundedCornerShape(20.dp)
-    Row(
-        Modifier.fillMaxWidth().clip(shape).background(cardSurface).border(1.dp, p.cardBorder, shape)
-            .clickable(enabled = !loading, role = Role.Button, onClick = onClick).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val shape = RoundedCornerShape(15.dp)
+    val transition = rememberInfiniteTransition(label = "refreshAccountIcon")
+    val idlePulse by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "refreshIdlePulse",
+    )
+    val loadingRotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (loading) 360f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "refreshLoadingRotation",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 7.dp)
+            .height(48.dp)
+            .clip(shape)
+            .background(cardSurface)
+            .border(1.dp, Cyan.copy(alpha = .6f), shape)
+            .clickable(enabled = !loading, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Brand, BrandDeep))),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(38.dp),
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.20f),
-                    strokeWidth = 2.4.dp,
-                )
-            }
-            Icon(
-                Icons.Filled.Refresh,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(23.dp),
-            )
-        }
-        Spacer(Modifier.width(13.dp))
         Column(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-            horizontalAlignment = if (english) Alignment.Start else Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 if (loading) (if (english) "Refreshing account…" else "در حال بروزرسانی حساب…")
                 else if (english) "Refresh account" else "به‌روزرسانی حساب",
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                textAlign = if (english) TextAlign.Start else TextAlign.Center,
+                color = Cyan,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (loading) (if (english) "Please wait for the latest details" else "لطفاً تا دریافت اطلاعات صبر کنید")
+                if (loading) (if (english) "Please wait…" else "لطفاً صبر کنید…")
                 else if (english) "Tap to refresh" else "برای به‌روزرسانی، لمس کنید",
                 color = muted(),
-                fontSize = 12.sp, maxLines = 1,
-                textAlign = if (english) TextAlign.Start else TextAlign.Center,
+                fontSize = 11.sp,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(Cyan.copy(alpha = .12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(25.dp),
+                    color = Cyan,
+                    trackColor = Cyan.copy(alpha = .16f),
+                    strokeWidth = 2.dp,
+                )
+            }
+            Icon(
+                Icons.Filled.Refresh,
+                contentDescription = if (english) "Refresh account" else "به‌روزرسانی حساب",
+                tint = Cyan,
+                modifier = Modifier
+                    .size(19.dp)
+                    .graphicsLayer {
+                        rotationZ = if (loading) loadingRotation else 0f
+                        scaleX = if (loading) 1f else idlePulse
+                        scaleY = if (loading) 1f else idlePulse
+                        alpha = if (loading) 0f else 1f
+                    },
             )
         }
     }
