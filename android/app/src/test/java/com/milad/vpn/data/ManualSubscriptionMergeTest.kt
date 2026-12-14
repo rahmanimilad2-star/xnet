@@ -72,4 +72,34 @@ class ManualSubscriptionMergeTest {
         assertTrue(retained.any { it.id == 7L && it.name == "Shared" })
         assertTrue(retained.any { it.id == 8L && it.name == "New" })
     }
+
+    @Test
+    fun accountConfigWinsWhenGuestImportedSameOutboundAndUniqueGuestConfigsRemain() {
+        val account = config(10, "Account location", country = "US", address = "same.example")
+        val guestDuplicate = config(90, "Guest copy", country = "US", address = "same.example")
+        val guestOnly = config(91, "Guest-only location", country = "NL", address = "guest.example")
+
+        val merged = mergeServerAndManualConfigs(
+            serverConfigs = listOf(account),
+            manualConfigs = listOf(guestDuplicate, guestOnly),
+        )
+
+        assertEquals(listOf(10L, 91L), merged.map { it.id })
+        assertEquals("Account location", merged.first().name)
+    }
+
+    @Test
+    fun duplicateOutboundsInsideAccountAndGuestListsAreShownOnlyOnce() {
+        val first = config(1, "First", address = "same.example")
+        val second = config(2, "Second", address = "same.example")
+        val guest = config(3, "Guest", address = "same.example")
+
+        val merged = mergeServerAndManualConfigs(
+            serverConfigs = listOf(first, second),
+            manualConfigs = listOf(guest),
+        )
+
+        assertEquals(1, merged.size)
+        assertEquals(1L, merged.single().id)
+    }
 }
