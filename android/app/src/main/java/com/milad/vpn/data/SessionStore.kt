@@ -289,7 +289,7 @@ class SessionStore(context: Context) {
         val manual = loadManualConfigs()
         return when {
             serverBundle != null -> serverBundle.copy(configs = mergeServerAndManualConfigs(serverBundle.configs, manual))
-            manual.isNotEmpty() -> ConfigBundle(configs = manual, version = "local", syncAfterSeconds = 300)
+            manual.isNotEmpty() -> ConfigBundle(configs = mergeServerAndManualConfigs(emptyList(), manual), version = "local", syncAfterSeconds = 300)
             else -> null
         }
     }
