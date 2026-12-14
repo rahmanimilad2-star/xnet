@@ -1506,7 +1506,7 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
     Row(
         Modifier.fillMaxWidth().padding(vertical = 7.dp).height(48.dp)
             .clip(shape).background(cardSurface)
-            .border(if (selected) 2.dp else 1.dp, if (selected) p.autoBorderSelected else p.autoBorder, shape)
+            .border(1.dp, Cyan.copy(alpha = .6f), shape)
             .clickable(role = Role.Button) { vibrate(context); onClick() }
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1522,7 +1522,7 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 if (english) "Automatic connection" else "اتصال خودکار",
-                color = p.autoOnSurface, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                color = Cyan, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
