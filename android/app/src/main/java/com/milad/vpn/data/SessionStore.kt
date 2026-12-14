@@ -49,6 +49,22 @@ internal fun mergeManualSubscriptionConfigs(
 }
 
 /**
+ * Merge account-delivered configs with device-local imports.
+ * Account configs win when the same outbound exists in both sources, so a link
+ * imported in Guest mode cannot appear a second time after account sign-in.
+ */
+internal fun mergeServerAndManualConfigs(
+    serverConfigs: List<VpnConfig>,
+    manualConfigs: List<VpnConfig>,
+): List<VpnConfig> {
+    val seen = HashSet<String>()
+    return (serverConfigs + manualConfigs).filter { config ->
+        val key = config.outbound.trim().ifBlank { "id:${config.id}" }
+        seen.add(key)
+    }
+}
+
+/**
  * Encrypted on-device storage (AES-256, key in Android Keystore).
  * Stores the session token and (for the in-app Subscription Details view) the user's own login
  * password, both encrypted with AES-256 (Android Keystore); wiped on sign-out. Configs are cached encrypted so a
@@ -272,7 +288,7 @@ class SessionStore(context: Context) {
         }
         val manual = loadManualConfigs()
         return when {
-            serverBundle != null -> serverBundle.copy(configs = (serverBundle.configs + manual).distinctBy { it.id })
+            serverBundle != null -> serverBundle.copy(configs = mergeServerAndManualConfigs(serverBundle.configs, manual))
             manual.isNotEmpty() -> ConfigBundle(configs = manual, version = "local", syncAfterSeconds = 300)
             else -> null
         }
