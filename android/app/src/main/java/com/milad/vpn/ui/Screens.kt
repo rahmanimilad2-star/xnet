@@ -84,6 +84,7 @@ import com.milad.vpn.vpn.Phase
 import com.milad.vpn.vpn.VpnStatus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 // ------------------------------------------------------------------------------------ tokens
@@ -360,9 +361,40 @@ fun MainScaffold(
     val snack = remember { SnackbarHostState() }
     val context = LocalContext.current
 
-    LaunchedEffect(ui.info) { ui.info?.let { snack.showSnackbar(it) } }
-    LaunchedEffect(vpn.error) {
-        vpn.error?.let { snack.showSnackbar(if (vpn.isQuotaExceeded) (if (english) VpnStatus.QUOTA_MESSAGE_EN else VpnStatus.QUOTA_MESSAGE_FA) else it) }
+    // Keep snackbar collectors alive while the underlying state is cleared by background sync.
+    // The old key-based effects were cancelled by info=null / error=null updates, often before
+    // the snackbar had a chance to finish showing.
+    val latestInfo = rememberUpdatedState(ui.info)
+    val latestVpnError = rememberUpdatedState(
+        vpn.error?.let {
+            if (vpn.isQuotaExceeded) {
+                if (english) VpnStatus.QUOTA_MESSAGE_EN else VpnStatus.QUOTA_MESSAGE_FA
+            } else it
+        },
+    )
+    LaunchedEffect(snack) {
+        launch {
+            snapshotFlow { latestInfo.value }
+                .filterNotNull()
+                .collect { message ->
+                    snack.showSnackbar(
+                        message = message,
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Long,
+                    )
+                }
+        }
+        launch {
+            snapshotFlow { latestVpnError.value }
+                .filterNotNull()
+                .collect { message ->
+                    snack.showSnackbar(
+                        message = message,
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Long,
+                    )
+                }
+        }
     }
     LaunchedEffect(vpn.stopCode) { if (vpn.stopCode != null) vm.refreshNow() }
 
