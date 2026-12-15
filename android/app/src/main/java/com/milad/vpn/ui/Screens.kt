@@ -844,9 +844,9 @@ private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> 
             modifier = Modifier.size(20.dp),
         )
         if (unreadCount > 0) {
-            // The red count sits directly on the bell body, not outside the icon.
+            // Center the red count just above the bell icon.
             Box(
-                Modifier.align(Alignment.Center).offset(y = (-3).dp)
+                Modifier.align(Alignment.TopCenter).offset(y = 1.dp)
                     .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                     .clip(CircleShape)
                     .background(Bad)
@@ -863,7 +863,6 @@ private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> 
                     textAlign = TextAlign.Center,
                 )
             }
-        }
     }
 }
 
