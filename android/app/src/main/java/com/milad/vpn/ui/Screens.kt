@@ -635,29 +635,36 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
             Column(Modifier.widthIn(max = 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(18.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 104.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Brand starts at the left edge: logo first, wordmark beside it.
+                    // Match the supplied reference: large glowing logo, divider, then stacked wordmark.
                     Box(
                         Modifier
-                            .size(62.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .size(80.dp)
+                            .clip(RoundedCornerShape(22.dp))
                             .background(
                                 Brush.radialGradient(
-                                    listOf(accent.copy(alpha = .22f), MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .92f)),
+                                    listOf(accent.copy(alpha = .30f), MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .96f)),
                                 ),
                             )
-                            .border(1.dp, accent.copy(alpha = .42f), RoundedCornerShape(16.dp)),
+                            .border(1.5.dp, accent.copy(alpha = .72f), RoundedCornerShape(22.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
                             painter = painterResource(R.drawable.xnet_logo),
                             contentDescription = "XNET",
-                            modifier = Modifier.size(50.dp),
+                            modifier = Modifier.size(62.dp),
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(58.dp)
+                            .background(accent.copy(alpha = .72f)),
+                    )
+                    Spacer(Modifier.width(20.dp))
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.Center,
@@ -666,17 +673,18 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         Text(
                             if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
                             color = muted(),
-                            fontSize = 10.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Medium,
                             letterSpacing = if (english) 1.5.sp else 0.sp,
+                            lineHeight = 24.sp,
                         )
                         Text(
                             "XNET",
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 30.sp,
+                            fontSize = 38.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 6.sp,
-                            lineHeight = 34.sp,
+                            letterSpacing = 5.sp,
+                            lineHeight = 44.sp,
                         )
                     }
                     StatusChip(look.label, english, onDark = true, stateColor = accent)
