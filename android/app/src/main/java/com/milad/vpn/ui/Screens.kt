@@ -630,6 +630,10 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
     val unreadAnnouncements = remember(announcements, readRevision) {
         announcements.count { !com.milad.vpn.data.Repository.session.isAnnouncementRead(it.id) }
     }
+    val tickerAnnouncement = remember(announcements, readRevision) {
+        announcements.firstOrNull { !com.milad.vpn.data.Repository.session.isAnnouncementRead(it.id) }
+            ?: announcements.firstOrNull()
+    }
     LaunchedEffect(announcements) {
         val urgent = announcements.firstOrNull {
             it.kind == "urgent" && !com.milad.vpn.data.Repository.session.isAnnouncementRead(it.id)
@@ -739,7 +743,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                     exit = fadeOut(tween(160)) + shrinkVertically(tween(160)),
                 ) {
                     AnnouncementTicker(
-                        announcement = announcements.firstOrNull(),
+                        announcement = tickerAnnouncement,
                         english = english,
                         onClick = { showAnnouncementList = true },
                     )
