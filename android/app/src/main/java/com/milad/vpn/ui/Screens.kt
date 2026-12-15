@@ -392,28 +392,46 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
         ) {
             Column(Modifier.widthIn(max = 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(18.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 42.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Center the complete logo + wordmark group independently of the status chip.
                     Row(
+                        modifier = Modifier.align(Alignment.Center),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        modifier = Modifier.weight(1f),
                     ) {
                         Box(
                             Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .82f))
-                                .border(1.dp, accent.copy(alpha = .28f), RoundedCornerShape(9.dp)),
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(accent.copy(alpha = .22f), MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .92f)),
+                                    ),
+                                )
+                                .border(1.dp, accent.copy(alpha = .42f), RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
                                 painter = painterResource(R.drawable.xnet_logo),
                                 contentDescription = null,
-                                modifier = Modifier.size(23.dp),
+                                modifier = Modifier.size(29.dp),
                             )
                         }
 
-                        Column {
+                        Column(
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.Start,
+                        ) {
+                            Text(
+                                if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
+                                color = muted(),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = if (english) 1.35.sp else 0.sp,
+                            )
                             Text(
                                 "XNET",
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -421,16 +439,11 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 5.sp,
                             )
-                            Text(
-                                if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
-                                color = muted(),
-                                fontSize = 9.sp,
-                                letterSpacing = 2.sp,
-                            )
                         }
                     }
-
-                    StatusChip(look.label, english, onDark = true, stateColor = accent)
+                    Box(Modifier.align(Alignment.CenterEnd)) {
+                        StatusChip(look.label, english, onDark = true, stateColor = accent)
+                    }
                 }
                 Spacer(Modifier.height(18.dp))
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .94f)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp)).padding(top = 20.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
