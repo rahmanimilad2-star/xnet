@@ -20,6 +20,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
@@ -79,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milad.vpn.R
 import com.milad.vpn.data.Account
+import com.milad.vpn.data.Announcement
 import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.vpn.Phase
 import com.milad.vpn.vpn.VpnStatus
@@ -424,7 +427,7 @@ fun MainScaffold(
                     Modifier.fillMaxHeight().widthIn(max = 560.dp).fillMaxWidth(),
                 ) {
                     when (tab) {
-                        0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 2 }) { vm.toggle(onStartVpn) }
+                        0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 2 }, announcements = ui.announcements) { vm.toggle(onStartVpn) }
                         1 -> ServersScreen(
                             ui, english, vm::selectConfig,
                             connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null,
@@ -612,7 +615,7 @@ private fun phaseLook(vpn: VpnStatus, english: Boolean): PhaseLook = if (vpn.pha
 }
 
 @Composable
-fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () -> Unit, onOpenAccount: () -> Unit = {}, onToggle: () -> Unit) {
+fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () -> Unit, onOpenAccount: () -> Unit = {}, announcements: List<Announcement> = emptyList(), onToggle: () -> Unit) {
     val look = phaseLook(vpn, english)
     val accent by animateColorAsState(look.color, tween(420), label = "homeAccent")
     val selected = ui.configs.firstOrNull { it.id == ui.selectedConfigId }
@@ -620,6 +623,22 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
     val shown = selected ?: connected
     val name = shown?.name ?: if (ui.selectedConfigId < 0) (if (english) "Auto select" else "انتخاب خودکار") else (if (english) "Selected server" else "سرور انتخاب‌شده")
     val details = listOfNotNull(shown?.country?.takeIf { it.isNotBlank() }, shown?.protocol?.uppercase()?.takeIf { it.isNotBlank() }).joinToString(" · ")
+    var showAnnouncementList by remember { mutableStateOf(false) }
+    var selectedAnnouncement by remember { mutableStateOf<Announcement?>(null) }
+    var readRevision by remember { mutableIntStateOf(0) }
+    val unreadAnnouncements = remember(announcements, readRevision) {
+        announcements.count { !com.milad.vpn.data.Repository.session.isAnnouncementRead(it.id) }
+    }
+    LaunchedEffect(announcements) {
+        val urgent = announcements.firstOrNull {
+            it.kind == "urgent" && !com.milad.vpn.data.Repository.session.isAnnouncementRead(it.id)
+        }
+        if (urgent != null) {
+            com.milad.vpn.data.Repository.session.markAnnouncementRead(urgent.id)
+            readRevision++
+            selectedAnnouncement = urgent
+        }
+    }
     val hint = when (vpn.phase) {
         Phase.CONNECTED -> if (english) "Your traffic is protected" else "ترافیک شما محافظت می‌شود"
         Phase.CONNECTING, Phase.RECONNECTING -> vpn.detail?.takeIf { !english } ?: if (english) "Negotiating secure tunnel" else "در حال برقراری تونل امن"
@@ -687,6 +706,12 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                             lineHeight = 35.sp,
                         )
                     }
+                    NotificationBell(
+                        unreadCount = unreadAnnouncements,
+                        english = english,
+                        onClick = { showAnnouncementList = true },
+                    )
+                    Spacer(Modifier.width(7.dp))
                     StatusChip(look.label, english, onDark = true, stateColor = accent)
                 }
                 Spacer(Modifier.height(18.dp))
@@ -704,7 +729,19 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         key(tick) { Text(Format.duration(vpn.connectedSince), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(12.dp))
+                AnimatedVisibility(
+                    visible = announcements.isNotEmpty(),
+                    enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(160)) + shrinkVertically(tween(160)),
+                ) {
+                    AnnouncementTicker(
+                        announcement = announcements.firstOrNull(),
+                        english = english,
+                        onClick = { showAnnouncementList = true },
+                    )
+                }
+                if (announcements.isNotEmpty()) Spacer(Modifier.height(12.dp))
                 HomeServerSelector(flagOf(shown?.country ?: ""), name, details.ifBlank { if (english) "Automatic selection" else "انتخاب خودکار" }, accent, vpn.pingMs?.let { "${Format.num(it)} ms" }, vpn.phase == Phase.CONNECTED, onOpenServers)
                 if (ui.account != null) {
                     Spacer(Modifier.height(16.dp))
@@ -717,6 +754,135 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 }
                 Spacer(Modifier.height(22.dp))
             }
+        }
+        if (showAnnouncementList) {
+            ModalBottomSheet(
+                onDismissRequest = { showAnnouncementList = false },
+                containerColor = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 560.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp).padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(if (english) "XNET ANNOUNCEMENTS" else "اطلاعیه‌های XNET", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (english) "Service news and important updates" else "آخرین اخبار و اطلاع‌رسانی‌های سرویس", color = muted(), fontSize = 12.sp)
+                    announcements.forEach { item ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                if (!com.milad.vpn.data.Repository.session.isAnnouncementRead(item.id)) {
+                                    com.milad.vpn.data.Repository.session.markAnnouncementRead(item.id)
+                                    readRevision++
+                                }
+                                showAnnouncementList = false
+                                selectedAnnouncement = item
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                                        .background(Cyan.copy(alpha = .12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Icons.Filled.Campaign, null, tint = Cyan, modifier = Modifier.size(20.dp)) }
+                                Spacer(Modifier.width(11.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(item.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(item.body, color = muted(), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (!com.milad.vpn.data.Repository.session.isAnnouncementRead(item.id)) {
+                                    Box(Modifier.size(7.dp).clip(CircleShape).background(Cyan))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        selectedAnnouncement?.let { item ->
+            AlertDialog(
+                onDismissRequest = { selectedAnnouncement = null },
+                icon = { Icon(Icons.Filled.Campaign, null, tint = Cyan) },
+                title = { Text(item.title, fontWeight = FontWeight.Bold) },
+                text = { Text(item.body, color = muted()) },
+                confirmButton = {
+                    TextButton(onClick = { selectedAnnouncement = null }) {
+                        Text(if (english) "Close" else "بستن")
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> Unit) {
+    var pulse by remember(unreadCount) { mutableStateOf(false) }
+    LaunchedEffect(unreadCount) {
+        if (unreadCount > 0) repeat(3) {
+            pulse = true
+            delay(170)
+            pulse = false
+            delay(230)
+        }
+    }
+    val scale by animateFloatAsState(if (pulse) 1.10f else 1f, tween(180), label = "announcementBellScale")
+    val rotation by animateFloatAsState(if (pulse) 9f else 0f, tween(180), label = "announcementBellRotation")
+    Box(
+        Modifier.size(38.dp).graphicsLayer { scaleX = scale; scaleY = scale; rotationZ = rotation }
+            .clip(CircleShape)
+            .background(Cyan.copy(alpha = if (unreadCount > 0) .13f else .07f))
+            .border(1.dp, Cyan.copy(alpha = if (unreadCount > 0) .55f else .22f), CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (unreadCount > 0) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsNone,
+            contentDescription = if (english) "Announcements" else "اطلاعیه‌ها",
+            tint = if (unreadCount > 0) Cyan else muted(),
+            modifier = Modifier.size(20.dp),
+        )
+        if (unreadCount > 0) {
+            Box(
+                Modifier.align(Alignment.TopEnd).offset(x = (-1).dp, y = 1.dp)
+                    .size(8.dp).clip(CircleShape).background(Bad)
+                    .border(1.dp, MaterialTheme.colorScheme.background, CircleShape),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, onClick: () -> Unit) {
+    if (announcement == null) return
+    Surface(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+            .clickable(role = Role.Button, onClick = onClick),
+        shape = RoundedCornerShape(15.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = .88f),
+        border = BorderStroke(1.dp, Cyan.copy(alpha = .26f)),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Campaign, null, tint = Cyan, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(if (english) "ANNOUNCEMENT" else "اطلاعیه", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = if (english) 1.sp else 0.sp)
+                Text(announcement.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!com.milad.vpn.data.Repository.session.isAnnouncementRead(announcement.id)) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Cyan))
+            }
+            Spacer(Modifier.width(7.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted(), modifier = Modifier.size(18.dp))
         }
     }
 }
