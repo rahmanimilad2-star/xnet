@@ -2,7 +2,7 @@ name: Backend Tests
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, codex/xnet-independent-backend-preserve-admin ]
     paths: [ "backend/**", ".github/workflows/backend.yml" ]
   pull_request:
     paths: [ "backend/**", ".github/workflows/backend.yml" ]
