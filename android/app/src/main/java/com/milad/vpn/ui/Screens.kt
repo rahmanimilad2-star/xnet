@@ -638,7 +638,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                     modifier = Modifier.fillMaxWidth().heightIn(min = 83.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Match the supplied reference: large glowing logo, divider, then stacked wordmark.
+                    // Match the supplied reference at 80% scale: glowing logo, divider, then stacked wordmark.
                     Box(
                         Modifier
                             .size(64.dp)
