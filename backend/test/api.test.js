@@ -161,7 +161,7 @@ test('announcements: admin CRUD, schedule validation and public app visibility',
   assert.equal(r.status, 200);
   assert.equal(r.body.announcement.title, 'Updated service notice');
   assert.equal((await call('DELETE', `/api/admin/announcements/${scheduledId}`, { cookie: adminCookie })).status, 200);
-  assert.equal((await call('GET', '/api/admin/announcements')).body.announcements.length, 2);
+  assert.equal((await call('GET', '/api/admin/announcements', { cookie: adminCookie })).body.announcements.length, 2);
 });
 
 test('admin: groups, users and configs CRUD', async () => {
