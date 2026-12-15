@@ -868,24 +868,51 @@ private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> 
 @Composable
 private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, onClick: () -> Unit) {
     if (announcement == null) return
+    val motion = rememberInfiniteTransition(label = "announcementTickerMotion")
+    val glow by motion.animateFloat(
+        initialValue = 0.20f,
+        targetValue = 0.48f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "announcementTickerGlow",
+    )
+    val iconTilt by motion.animateFloat(
+        initialValue = -5f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "announcementTickerIcon",
+    )
+    val unread = !com.milad.vpn.data.Repository.session.isAnnouncementRead(announcement.id)
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(15.dp))
             .clickable(role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(15.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = .88f),
-        border = BorderStroke(1.dp, Cyan.copy(alpha = .26f)),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = .90f),
+        border = BorderStroke(1.dp, Cyan.copy(alpha = if (unread) glow else .20f)),
+        shadowElevation = if (unread && isDarkTheme()) 5.dp else 0.dp,
     ) {
         Row(
             Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.Campaign, null, tint = Cyan, modifier = Modifier.size(19.dp))
+            Box(
+                Modifier.size(29.dp).clip(RoundedCornerShape(10.dp))
+                    .background(Cyan.copy(alpha = .11f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.Campaign,
+                    null,
+                    tint = Cyan,
+                    modifier = Modifier.size(19.dp).graphicsLayer { rotationZ = if (unread) iconTilt else 0f },
+                )
+            }
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(if (english) "ANNOUNCEMENT" else "اطلاعیه", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = if (english) 1.sp else 0.sp)
                 Text(announcement.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (!com.milad.vpn.data.Repository.session.isAnnouncementRead(announcement.id)) {
+            if (unread) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(Cyan))
             }
             Spacer(Modifier.width(7.dp))
@@ -909,12 +936,25 @@ private fun ServerSelector(flag: String, title: String, sub: String, accent: Col
 private fun HomeServerSelector(flag: String, title: String, sub: String, accent: Color, ping: String?, connected: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
     val liveGreen = Color(0xFF20C982)
+    val serverMotion = rememberInfiniteTransition(label = "homeServerMotion")
+    val serverGlow by serverMotion.animateFloat(
+        initialValue = 0.24f,
+        targetValue = 0.52f,
+        animationSpec = infiniteRepeatable(tween(2100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "homeServerGlow",
+    )
+    val serverBreath by serverMotion.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.035f,
+        animationSpec = infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "homeServerBreath",
+    )
     val cardShape = RoundedCornerShape(20.dp)
     Surface(
         modifier = Modifier.fillMaxWidth().clip(cardShape).clickable { vibrate(context); onClick() },
         shape = cardShape,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, liveGreen.copy(alpha = if (connected) .48f else .28f)),
+        border = BorderStroke(1.dp, liveGreen.copy(alpha = if (connected) serverGlow else .28f)),
         shadowElevation = 0.dp,
     ) {
         // Keep the same physical card layout in both app languages. Text direction is
@@ -991,7 +1031,8 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, accent:
                 }
                 Spacer(Modifier.width(13.dp))
                 Box(
-                    Modifier.size(50.dp).clip(RoundedCornerShape(15.dp))
+                    Modifier.size(50.dp).graphicsLayer { scaleX = if (connected) serverBreath else 1f; scaleY = if (connected) serverBreath else 1f }
+                        .clip(RoundedCornerShape(15.dp))
                         .background(liveGreen.copy(alpha = .10f))
                         .border(1.dp, liveGreen.copy(alpha = .30f), RoundedCornerShape(15.dp)),
                     contentAlignment = Alignment.Center,
@@ -1443,6 +1484,13 @@ fun SubscriptionStrip(
     onOpen: () -> Unit,
 ) {
     val context = LocalContext.current
+    val usageMotion = rememberInfiniteTransition(label = "subscriptionCardMotion")
+    val badgeBreath by usageMotion.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.045f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "subscriptionBadgeBreath",
+    )
 
     // Prefer the live list, then the encrypted account snapshot saved on this device.
     // This keeps known subscription data visible while the backend is temporarily offline.
@@ -1493,6 +1541,11 @@ fun SubscriptionStrip(
 
     val hasLimitedVolume = volume is SubscriptionUsage.Volume.Limited
     val usedFraction = (volume as? SubscriptionUsage.Volume.Limited)?.usedFraction ?: 0f
+    val animatedUsageFraction by animateFloatAsState(
+        targetValue = usedFraction.coerceIn(0f, 1f),
+        animationSpec = tween(950, easing = FastOutSlowInEasing),
+        label = "subscriptionUsageProgress",
+    )
 
     val volumeTitle = when (volume) {
         SubscriptionUsage.Volume.Unknown -> if (english) "Subscription usage" else "مصرف اشتراک"
@@ -1581,10 +1634,28 @@ fun SubscriptionStrip(
                             textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
                         ),
                     )
+                    if (hasLimitedVolume) {
+                        Spacer(Modifier.height(2.dp))
+                        Box(
+                            Modifier.fillMaxWidth().height(3.dp).clip(CircleShape)
+                                .background(accent.copy(alpha = .12f)),
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth(animatedUsageFraction).fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFF25A978), Color(0xFF42E6B2)),
+                                        ),
+                                    ),
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.width(13.dp))
                 Box(
-                    Modifier.size(50.dp).clip(RoundedCornerShape(15.dp))
+                    Modifier.size(50.dp).graphicsLayer { scaleX = badgeBreath; scaleY = badgeBreath }
+                        .clip(RoundedCornerShape(15.dp))
                         .background(accent.copy(alpha = 0.10f))
                         .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(15.dp)),
                     contentAlignment = Alignment.Center,
