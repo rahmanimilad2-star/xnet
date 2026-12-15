@@ -236,6 +236,23 @@ function migrate(d) {
     CREATE INDEX IF NOT EXISTS idx_guard_mappings_subscription ON guard_mappings(guard_subscription_id);
   `);
   d.prepare('UPDATE schema_version SET version = 8 WHERE version < 8').run();
+  // v9: admin-managed in-app announcements (kept separate from transient system messages).
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS announcements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'info' CHECK (kind IN ('info','update','offer','urgent')),
+      enabled INTEGER NOT NULL DEFAULT 1,
+      starts_at INTEGER,
+      ends_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_announcements_active
+      ON announcements(enabled, starts_at, ends_at, created_at);
+  `);
+  d.prepare('UPDATE schema_version SET version = 9 WHERE version < 9').run();
 }
 
 let db;
