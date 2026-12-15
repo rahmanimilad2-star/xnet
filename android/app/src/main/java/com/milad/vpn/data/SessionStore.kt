@@ -184,6 +184,17 @@ class SessionStore(context: Context) {
         get() = prefs.getLong("selected_config", -1L)
         set(v) = prefs.edit().putLong("selected_config", v).apply()
 
+    /** Read markers are local to this installation and never affect server publication. */
+    fun isAnnouncementRead(id: Long): Boolean =
+        prefs.getStringSet("announcement_read_ids", emptySet()).orEmpty().contains(id.toString())
+
+    fun markAnnouncementRead(id: Long) {
+        val ids = prefs.getStringSet("announcement_read_ids", emptySet()).orEmpty().toMutableSet()
+        ids.add(id.toString())
+        val bounded = ids.sortedByDescending { it.toLongOrNull() ?: 0L }.take(200).toSet()
+        prefs.edit().putStringSet("announcement_read_ids", bounded).apply()
+    }
+
     /** Last known account snapshot, encrypted with the rest of the local session. */
     fun saveAccount(account: Account) {
         prefs.edit().putString("account", account.toJson().toString()).apply()
