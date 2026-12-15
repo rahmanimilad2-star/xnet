@@ -640,7 +640,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
         if (urgent != null) {
             com.milad.vpn.data.Repository.session.markAnnouncementRead(urgent.id)
             readRevision++
-            selectedAnnouncement = urgent
+            showAnnouncementList = true
         }
     }
     val hint = when (vpn.phase) {
