@@ -870,53 +870,81 @@ private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, on
     if (announcement == null) return
     val motion = rememberInfiniteTransition(label = "announcementTickerMotion")
     val glow by motion.animateFloat(
-        initialValue = 0.20f,
-        targetValue = 0.48f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = 0.18f,
+        targetValue = 0.42f,
+        animationSpec = infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "announcementTickerGlow",
     )
     val iconTilt by motion.animateFloat(
-        initialValue = -5f,
-        targetValue = 5f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = -4f,
+        targetValue = 4f,
+        animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "announcementTickerIcon",
+    )
+    val textDrift by motion.animateFloat(
+        initialValue = -3f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "announcementTickerTextDrift",
     )
     val unread = !com.milad.vpn.data.Repository.session.isAnnouncementRead(announcement.id)
     Surface(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
             .clip(RoundedCornerShape(15.dp))
             .clickable(role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(15.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = .90f),
-        border = BorderStroke(1.dp, Cyan.copy(alpha = if (unread) glow else .20f)),
-        shadowElevation = if (unread && isDarkTheme()) 5.dp else 0.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = .82f),
+        border = BorderStroke(1.dp, Cyan.copy(alpha = if (unread) glow else .18f)),
+        shadowElevation = if (unread && isDarkTheme()) 3.dp else 0.dp,
     ) {
         Row(
-            Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // RTL layout places the announcement icon at the right edge.
             Box(
-                Modifier.size(29.dp).clip(RoundedCornerShape(10.dp))
-                    .background(Cyan.copy(alpha = .11f)),
+                Modifier.size(28.dp).clip(RoundedCornerShape(9.dp))
+                    .background(Cyan.copy(alpha = .10f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Filled.Campaign,
                     null,
                     tint = Cyan,
-                    modifier = Modifier.size(19.dp).graphicsLayer { rotationZ = if (unread) iconTilt else 0f },
+                    modifier = Modifier.size(18.dp).graphicsLayer {
+                        rotationZ = if (unread) iconTilt else 0f
+                    },
                 )
             }
-            Spacer(Modifier.width(9.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(if (english) "ANNOUNCEMENT" else "اطلاعیه", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = if (english) 1.sp else 0.sp)
-                Text(announcement.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    announcement.title,
+                    modifier = Modifier.fillMaxWidth().graphicsLayer {
+                        translationX = textDrift * density
+                    },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (unread) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(Cyan))
+                Spacer(Modifier.width(5.dp))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Cyan))
             }
-            Spacer(Modifier.width(7.dp))
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted(), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                null,
+                tint = muted().copy(alpha = .82f),
+                modifier = Modifier.size(17.dp),
+            )
         }
     }
 }
