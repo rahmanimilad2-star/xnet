@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.milad.vpn.data.Account
+import com.milad.vpn.data.Announcement
 import com.milad.vpn.data.ApiException
 import com.milad.vpn.data.Repository
 import com.milad.vpn.data.VpnConfig
@@ -30,6 +31,7 @@ data class UiState(
     val loginError: String? = null,
     val loginErrorCode: String? = null, // xnet-single-device-v1
     val account: Account? = Repository.account.value,
+    val announcements: List<Announcement> = emptyList(),
     val configs: List<VpnConfig> = Repository.session.loadConfigs()?.configs.orEmpty(),
     val manualConfigIds: Set<Long> = Repository.session.loadManualConfigs().map { it.id }.toSet(),
     val manualSubscriptions: List<com.milad.vpn.data.ManualSubscription> = Repository.session.loadManualSubscriptions(),
@@ -466,12 +468,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun refresh(): Int {
         try {
             val (acc, bundle) = Repository.api.configs()
+            val announcements = runCatching { Repository.api.announcements() }.getOrDefault(_ui.value.announcements)
             val oldVersion = Repository.session.loadConfigs()?.version
             Repository.session.saveConfigs(bundle)
             Repository.session.saveAccount(acc)
             Repository.publishAccount(acc)
             _ui.value = _ui.value.copy(
                 account = acc,
+                announcements = announcements,
                 configs = Repository.session.loadConfigs()?.configs ?: bundle.configs,
                 subscriptionUsage = bundle.subscriptionUsage,
                 supportTelegram = bundle.supportTelegram,
