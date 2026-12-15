@@ -865,6 +865,7 @@ private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> 
             }
     }
 }
+}
 
 @Composable
 private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, onClick: () -> Unit) {
