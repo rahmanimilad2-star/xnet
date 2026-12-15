@@ -278,8 +278,8 @@ const announcementView = (x) => ({
 });
 function parseAnnouncementBody(b, partial) {
   const opt = { optional: partial };
-  const startsAt = b.starts_at === null ? null : v.int(b.starts_at, 'زمان انتشار', { min: 0, ...opt });
-  const endsAt = b.ends_at === null ? null : v.int(b.ends_at, 'زمان انقضا', { min: 0, ...opt });
+  const startsAt = b.starts_at === null ? null : v.int(b.starts_at, 'زمان انتشار', { min: 0, optional: true });
+  const endsAt = b.ends_at === null ? null : v.int(b.ends_at, 'زمان انقضا', { min: 0, optional: true });
   if (startsAt != null && endsAt != null && endsAt <= startsAt) {
     throw new HttpError(400, 'VALIDATION', 'زمان انقضا باید بعد از زمان انتشار باشد');
   }
@@ -311,6 +311,11 @@ r.put('/api/admin/announcements/:id', requireAdmin, (ctx) => {
   const current = getDb().prepare('SELECT * FROM announcements WHERE id=?').get(+ctx.params.id);
   if (!current) throw new HttpError(404, 'NOT_FOUND', 'اطلاعیه پیدا نشد');
   const b = parseAnnouncementBody(ctx.body, true);
+  const nextStarts = Object.prototype.hasOwnProperty.call(ctx.body, 'starts_at') ? b.starts_at : current.starts_at;
+  const nextEnds = Object.prototype.hasOwnProperty.call(ctx.body, 'ends_at') ? b.ends_at : current.ends_at;
+  if (nextStarts != null && nextEnds != null && nextEnds <= nextStarts) {
+    throw new HttpError(400, 'VALIDATION', 'زمان انقضا باید بعد از زمان انتشار باشد');
+  }
   const values = [];
   const fields = [];
   for (const key of ['title', 'body', 'kind', 'enabled', 'starts_at', 'ends_at']) {
@@ -322,9 +327,6 @@ r.put('/api/admin/announcements/:id', requireAdmin, (ctx) => {
   }
   if (fields.length) getDb().prepare(`UPDATE announcements SET ${fields.concat('updated_at=?').join(',')} WHERE id=?`).run(...values, Date.now(), current.id);
   const updated = getDb().prepare('SELECT * FROM announcements WHERE id=?').get(current.id);
-  if (updated.starts_at != null && updated.ends_at != null && updated.ends_at <= updated.starts_at) {
-    throw new HttpError(400, 'VALIDATION', 'زمان انقضا باید بعد از زمان انتشار باشد');
-  }
   audit(`admin:${ctx.admin.username}`, 'announcement.update', `announcement:${current.id}`, { fields: Object.keys(ctx.body) }, ctx.ip);
   return { announcement: announcementView(updated) };
 });
