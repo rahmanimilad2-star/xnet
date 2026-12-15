@@ -91,7 +91,7 @@ import kotlinx.coroutines.launch
 private const val DEVELOPER_NAME = "M.R"
 private const val APP_TITLE = "Xnet"
 
-private val CardShape = RoundedCornerShape(22.dp)
+private val CardShape = RoundedCornerShape(18.dp)
 private val HomeCardShape = RoundedCornerShape(20.dp)
 
 // ---------------------------------------------------------------------------------- haptics
@@ -635,36 +635,36 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
             Column(Modifier.widthIn(max = 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(18.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 104.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 83.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // Match the supplied reference: large glowing logo, divider, then stacked wordmark.
                     Box(
                         Modifier
-                            .size(80.dp)
+                            .size(64.dp)
                             .clip(RoundedCornerShape(22.dp))
                             .background(
                                 Brush.radialGradient(
-                                    listOf(accent.copy(alpha = .30f), MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .96f)),
+                                    listOf(accent.copy(alpha = .24f), MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .96f)),
                                 ),
                             )
-                            .border(1.5.dp, accent.copy(alpha = .72f), RoundedCornerShape(22.dp)),
+                            .border(1.2.dp, accent.copy(alpha = .72f), RoundedCornerShape(22.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
                             painter = painterResource(R.drawable.xnet_logo),
                             contentDescription = "XNET",
-                            modifier = Modifier.size(62.dp),
+                            modifier = Modifier.size(50.dp),
                         )
                     }
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(13.dp))
                     Box(
                         Modifier
                             .width(1.dp)
-                            .height(58.dp)
+                            .height(46.dp)
                             .background(accent.copy(alpha = .72f)),
                     )
-                    Spacer(Modifier.width(20.dp))
+                    Spacer(Modifier.width(16.dp))
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.Center,
@@ -673,18 +673,18 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         Text(
                             if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
                             color = muted(),
-                            fontSize = 18.sp,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.Medium,
                             letterSpacing = if (english) 1.5.sp else 0.sp,
-                            lineHeight = 24.sp,
+                            lineHeight = 19.sp,
                         )
                         Text(
                             "XNET",
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 38.sp,
+                            fontSize = 30.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 5.sp,
-                            lineHeight = 44.sp,
+                            letterSpacing = 4.sp,
+                            lineHeight = 35.sp,
                         )
                     }
                     StatusChip(look.label, english, onDark = true, stateColor = accent)
