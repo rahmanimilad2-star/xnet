@@ -634,59 +634,52 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
         ) {
             Column(Modifier.widthIn(max = 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(18.dp))
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 58.dp),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Keep the brand centered independently of the connection status chip.
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    // Brand starts at the left edge: logo first, wordmark beside it.
+                    Box(
+                        Modifier
+                            .size(62.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(accent.copy(alpha = .22f), MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .92f)),
+                                ),
+                            )
+                            .border(1.dp, accent.copy(alpha = .42f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Column(
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
-                                color = muted(),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                letterSpacing = if (english) 1.5.sp else 0.sp,
-                            )
-                            Text(
-                                "XNET",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 6.sp,
-                                lineHeight = 34.sp,
-                            )
-                        }
-
-                        Box(
-                            Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(
-                                    Brush.radialGradient(
-                                        listOf(accent.copy(alpha = .22f), MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .92f)),
-                                    ),
-                                )
-                                .border(1.dp, accent.copy(alpha = .42f), RoundedCornerShape(15.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.xnet_logo),
-                                contentDescription = "XNET",
-                                modifier = Modifier.size(43.dp),
-                            )
-                        }
+                        Image(
+                            painter = painterResource(R.drawable.xnet_logo),
+                            contentDescription = "XNET",
+                            modifier = Modifier.size(50.dp),
+                        )
                     }
-                    Box(Modifier.align(Alignment.CenterStart)) {
-                        StatusChip(look.label, english, onDark = true, stateColor = accent)
+                    Spacer(Modifier.width(12.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                        Text(
+                            if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
+                            color = muted(),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = if (english) 1.5.sp else 0.sp,
+                        )
+                        Text(
+                            "XNET",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 6.sp,
+                            lineHeight = 34.sp,
+                        )
                     }
+                    StatusChip(look.label, english, onDark = true, stateColor = accent)
                 }
                 Spacer(Modifier.height(18.dp))
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .94f)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp)).padding(top = 20.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
