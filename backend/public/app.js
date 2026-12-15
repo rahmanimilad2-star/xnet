@@ -31,7 +31,7 @@
   const STATUS = { ACTIVE: ['فعال', 'ok'], BLOCKED: ['مسدود', 'bad'], EXPIRED: ['منقضی', 'warn'], QUOTA_EXCEEDED: ['اتمام حجم', 'warn'] };
   const SOURCE = { manual: 'دستی', subscription: 'Subscription', xui: 'قدیمی' };
   const SCOPE = { all: 'همه کاربران', groups: 'گروه‌ها', users: 'کاربران خاص' };
-  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', providers: 'پنل‌های خارجی', configs: 'لینک‌ها و کانفیگ‌ها', groups: 'گروه‌ها', audit: 'رویدادها', settings: 'تنظیمات' };
+  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', providers: 'پنل‌های خارجی', configs: 'لینک‌ها و کانفیگ‌ها', announcements: 'اطلاعیه‌ها', groups: 'گروه‌ها', audit: 'رویدادها', settings: 'تنظیمات' };
 
   // Small stroke icon set (inline SVG; no external assets, CSP-safe).
   const P = {
@@ -173,6 +173,7 @@
   // ---------------------------------------------------------- dashboard
   const ACTIONS = {
     'user.create': 'ساخت کاربر', 'user.update': 'ویرایش کاربر', 'user.delete': 'حذف کاربر', 'user.renew': 'تمدید کاربر', 'user.provision': 'Provisioning کاربر',
+    'announcement.create': 'ایجاد اطلاعیه', 'announcement.update': 'ویرایش اطلاعیه', 'announcement.delete': 'حذف اطلاعیه',
     'config.create': 'افزودن کانفیگ', 'config.update': 'ویرایش کانفیگ', 'config.delete': 'حذف کانفیگ', 'config.bulk_create': 'افزودن گروهی کانفیگ', 'config.import': 'وارد کردن کانفیگ',
     'subscription.create': 'افزودن Subscription', 'subscription.update': 'ویرایش Subscription', 'subscription.delete': 'حذف Subscription', 'subscription.refresh': 'به‌روزرسانی Subscription',
     'server.create': 'افزودن سرور', 'server.update': 'ویرایش سرور', 'server.delete': 'حذف سرور', 'admin.login': 'ورود مدیر', 'admin.logout': 'خروج مدیر', 'user.release_device': 'آزادسازی دستگاه کاربر',
@@ -841,6 +842,57 @@
       const field = key === 'guard' ? 'guard_subscription_id' : 'pasarguard_user_id';
       await api('PUT', `/api/admin/${key}/mappings/${userId}`, { [field]: select.value });
       toast('نگاشت کاربر ذخیره شد'); reload();
+    }));
+  };
+
+  // ------------------------------------------------------ announcements
+  pages.announcements = async () => {
+    const { announcements } = await api('GET', '/api/admin/announcements');
+    const kinds = { info: 'اطلاع‌رسانی', update: 'به‌روزرسانی', offer: 'پیشنهاد ویژه', urgent: 'فوری' };
+    const state = (x) => x.enabled ? badge('فعال', 'ok') : badge('غیرفعال');
+    $('#page').innerHTML = `
+      ${pageHead('اطلاعیه‌ها', 'مدیریت پیام‌هایی که در صفحه اصلی اپ XNET نمایش داده می‌شوند', `<button class="btn primary" id="add-announcement">${ic('plus')}اطلاعیه جدید</button>`)}
+      <div class="table-wrap"><table class="compact"><thead><tr><th>عنوان</th><th>نوع</th><th>وضعیت</th><th>انتشار</th><th>انقضا</th><th class="actions">عملیات</th></tr></thead><tbody id="ann-body">
+      ${announcements.map((x) => `<tr>
+        <td><strong>${esc(x.title)}</strong><small class="sub-line">${esc(x.body.slice(0, 110))}${x.body.length > 110 ? '…' : ''}</small></td>
+        <td>${esc(kinds[x.kind] || x.kind)}</td><td>${state(x)}</td>
+        <td class="num">${x.starts_at ? fmtDate(x.starts_at) : 'بلافاصله'}</td>
+        <td class="num">${x.ends_at ? fmtDate(x.ends_at) : 'بدون انقضا'}</td>
+        <td class="actions"><div class="btn-group"><button class="btn sm ghost" data-act="edit" data-id="${x.id}">ویرایش</button><button class="btn sm ghost" data-act="del" data-id="${x.id}">حذف</button></div></td>
+      </tr>`).join('') || '<tr><td colspan="6" class="empty">هنوز اطلاعیه‌ای ثبت نشده است</td></tr>'}
+      </tbody></table></div>`;
+    const form = (x) => openModal(x ? 'ویرایش اطلاعیه' : 'اطلاعیه جدید', `
+      <form>
+        <div class="form-grid">
+          <label class="full">عنوان<input name="title" maxlength="100" required value="${esc(x?.title || '')}" placeholder="مثلاً به‌روزرسانی زیرساخت"></label>
+          <label class="full">متن اطلاعیه<textarea name="body" rows="5" maxlength="4000" required>${esc(x?.body || '')}</textarea></label>
+          <label>نوع اطلاعیه<select name="kind">
+            <option value="info" ${x?.kind === 'info' ? 'selected' : ''}>اطلاع‌رسانی</option>
+            <option value="update" ${x?.kind === 'update' ? 'selected' : ''}>به‌روزرسانی</option>
+            <option value="offer" ${x?.kind === 'offer' ? 'selected' : ''}>پیشنهاد ویژه</option>
+            <option value="urgent" ${x?.kind === 'urgent' ? 'selected' : ''}>فوری</option>
+          </select></label>
+          <label>تاریخ شروع (اختیاری)<input name="starts_at" type="date" value="${x?.starts_at ? toDateInput(x.starts_at) : ''}"></label>
+          <label>تاریخ انقضا (اختیاری)<input name="ends_at" type="date" value="${x?.ends_at ? toDateInput(x.ends_at) : ''}"></label>
+          <label class="toggle-row"><input name="enabled" type="checkbox" ${x?.enabled === false ? '' : 'checked'}><span>انتشار فعال باشد</span></label>
+        </div>
+        <p class="hint">اطلاعیه فوری می‌تواند هنگام ورود کاربر به اپ به‌صورت برجسته نمایش داده شود. تاریخ‌ها بر اساس ساعت محلی پنل تفسیر می‌شوند.</p>
+        <p class="error"></p><div class="form-actions"><button class="btn primary" type="submit">ذخیره اطلاعیه</button></div>
+      </form>`, async (f) => {
+        const stamp = (v) => v ? new Date(v + 'T00:00:00').getTime() : null;
+        const payload = { title: f.title.value.trim(), body: f.body.value.trim(), kind: f.kind.value,
+          enabled: f.enabled.checked, starts_at: stamp(f.starts_at.value), ends_at: stamp(f.ends_at.value) };
+        await api(x ? 'PUT' : 'POST', x ? `/api/admin/announcements/${x.id}` : '/api/admin/announcements', payload);
+        closeModal(); reload();
+      }, { wide: true });
+    $('#add-announcement').addEventListener('click', () => form(null));
+    $('#ann-body').addEventListener('click', guard(async (e) => {
+      const b = e.target.closest('button[data-act]'); if (!b) return;
+      const x = announcements.find((n) => n.id === +b.dataset.id); if (!x) return;
+      if (b.dataset.act === 'edit') form(x);
+      if (b.dataset.act === 'del' && confirmBox(`اطلاعیه «${x.title}» حذف شود؟`)) {
+        await api('DELETE', `/api/admin/announcements/${x.id}`); reload();
+      }
     }));
   };
 
