@@ -625,7 +625,6 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
     val name = shown?.name ?: if (ui.selectedConfigId < 0) (if (english) "Auto select" else "انتخاب خودکار") else (if (english) "Selected server" else "سرور انتخاب‌شده")
     val details = listOfNotNull(shown?.country?.takeIf { it.isNotBlank() }, shown?.protocol?.uppercase()?.takeIf { it.isNotBlank() }).joinToString(" · ")
     var showAnnouncementList by remember { mutableStateOf(false) }
-    var selectedAnnouncement by remember { mutableStateOf<Announcement?>(null) }
     var readRevision by remember { mutableIntStateOf(0) }
     val unreadAnnouncements = remember(announcements, readRevision) {
         announcements.count { !com.milad.vpn.data.Repository.session.isAnnouncementRead(it.id) }
@@ -777,53 +776,42 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                     Text(if (english) "XNET ANNOUNCEMENTS" else "اطلاعیه‌های XNET", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
                     Text(if (english) "Service news and important updates" else "آخرین اخبار و اطلاع‌رسانی‌های سرویس", color = muted(), fontSize = 12.sp)
                     announcements.forEach { item ->
+                        val isRead = com.milad.vpn.data.Repository.session.isAnnouncementRead(item.id)
                         Surface(
                             modifier = Modifier.fillMaxWidth().clickable {
-                                if (!com.milad.vpn.data.Repository.session.isAnnouncementRead(item.id)) {
+                                if (!isRead) {
                                     com.milad.vpn.data.Repository.session.markAnnouncementRead(item.id)
                                     readRevision++
                                 }
-                                showAnnouncementList = false
-                                selectedAnnouncement = item
                             },
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            border = BorderStroke(1.dp, if (isRead) MaterialTheme.colorScheme.outlineVariant else Cyan.copy(alpha = .42f)),
                         ) {
-                            Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
-                                        .background(Cyan.copy(alpha = .12f)),
-                                    contentAlignment = Alignment.Center,
-                                ) { Icon(Icons.Filled.Campaign, null, tint = Cyan, modifier = Modifier.size(20.dp)) }
-                                Spacer(Modifier.width(11.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(item.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(item.body, color = muted(), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier.size(36.dp).clip(RoundedCornerShape(11.dp))
+                                            .background(Cyan.copy(alpha = .12f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) { Icon(Icons.Filled.Campaign, null, tint = Cyan, modifier = Modifier.size(19.dp)) }
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(item.title, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                                    if (!isRead) {
+                                        Box(Modifier.size(8.dp).clip(CircleShape).background(Bad))
+                                    }
                                 }
-                                if (!com.milad.vpn.data.Repository.session.isAnnouncementRead(item.id)) {
-                                    Box(Modifier.size(7.dp).clip(CircleShape).background(Cyan))
-                                }
+                                Text(
+                                    item.body,
+                                    color = muted(),
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                )
                             }
                         }
                     }
                 }
             }
-        }
-        selectedAnnouncement?.let { item ->
-            AlertDialog(
-                onDismissRequest = { selectedAnnouncement = null },
-                icon = { Icon(Icons.Filled.Campaign, null, tint = Cyan) },
-                title = { Text(item.title, fontWeight = FontWeight.Bold) },
-                text = { Text(item.body, color = muted()) },
-                confirmButton = {
-                    TextButton(onClick = { selectedAnnouncement = null }) {
-                        Text(if (english) "Close" else "بستن")
-                    }
-                },
-                containerColor = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(22.dp),
-            )
         }
     }
 }
@@ -856,11 +844,25 @@ private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> 
             modifier = Modifier.size(20.dp),
         )
         if (unreadCount > 0) {
+            // The red count sits directly on the bell body, not outside the icon.
             Box(
-                Modifier.align(Alignment.TopEnd).offset(x = (-1).dp, y = 1.dp)
-                    .size(8.dp).clip(CircleShape).background(Bad)
-                    .border(1.dp, MaterialTheme.colorScheme.background, CircleShape),
-            )
+                Modifier.align(Alignment.Center).offset(y = (-3).dp)
+                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                    .clip(CircleShape)
+                    .background(Bad)
+                    .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (unreadCount > 9) "9+" else unreadCount.toString(),
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    lineHeight = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
