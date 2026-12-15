@@ -2,6 +2,24 @@ package com.milad.vpn.data
 
 import org.json.JSONObject
 
+data class Announcement(
+    val id: Long,
+    val title: String,
+    val body: String,
+    val kind: String,
+    val createdAt: Long,
+) {
+    companion object {
+        fun from(j: JSONObject) = Announcement(
+            id = j.getLong("id"),
+            title = j.optString("title").take(100),
+            body = j.optString("body").take(4000),
+            kind = j.optString("kind", "info").takeIf { it in setOf("info", "update", "offer", "urgent") } ?: "info",
+            createdAt = j.optLong("created_at"),
+        )
+    }
+}
+
 data class SubscriptionUsage(
     val totalBytes: Long,
     val usedBytes: Long,
