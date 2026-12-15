@@ -963,7 +963,8 @@ private fun ServerSelector(flag: String, title: String, sub: String, accent: Col
 @Composable
 private fun HomeServerSelector(flag: String, title: String, sub: String, accent: Color, ping: String?, connected: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
-    val liveGreen = Color(0xFF20C982)
+    val liveGreen = Ok
+    val serverAccent = Cyan
     val serverMotion = rememberInfiniteTransition(label = "homeServerMotion")
     val serverGlow by serverMotion.animateFloat(
         initialValue = 0.24f,
@@ -982,7 +983,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, accent:
         modifier = Modifier.fillMaxWidth().clip(cardShape).clickable { vibrate(context); onClick() },
         shape = cardShape,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, liveGreen.copy(alpha = if (connected) serverGlow else .28f)),
+        border = BorderStroke(1.dp, serverAccent.copy(alpha = if (connected) serverGlow else .28f)),
         shadowElevation = 0.dp,
     ) {
         // Keep the same physical card layout in both app languages. Text direction is
@@ -995,7 +996,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, accent:
                 Icon(
                     Icons.Filled.Tune,
                     null,
-                    tint = liveGreen.copy(alpha = .88f),
+                    tint = serverAccent.copy(alpha = .92f),
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(13.dp))
@@ -1046,7 +1047,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, accent:
                         ping?.let {
                             Text(
                                 it,
-                                color = if (connected) liveGreen.copy(alpha = .92f) else muted(),
+                                color = if (connected) serverAccent.copy(alpha = .92f) else muted(),
                                 fontSize = 11.sp,
                                 fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Normal,
                                 textAlign = TextAlign.Left,
@@ -1061,12 +1062,12 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, accent:
                 Box(
                     Modifier.size(50.dp).graphicsLayer { scaleX = if (connected) serverBreath else 1f; scaleY = if (connected) serverBreath else 1f }
                         .clip(RoundedCornerShape(15.dp))
-                        .background(liveGreen.copy(alpha = .10f))
-                        .border(1.dp, liveGreen.copy(alpha = .30f), RoundedCornerShape(15.dp)),
+                        .background(serverAccent.copy(alpha = .10f))
+                        .border(1.dp, serverAccent.copy(alpha = .30f), RoundedCornerShape(15.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (flag == "🌐") {
-                        Icon(Icons.Filled.Language, null, tint = liveGreen, modifier = Modifier.size(25.dp))
+                        Icon(Icons.Filled.Language, null, tint = serverAccent, modifier = Modifier.size(25.dp))
                     } else {
                         Text(flag, fontSize = 28.sp, lineHeight = 32.sp)
                     }
@@ -1605,7 +1606,7 @@ fun SubscriptionStrip(
 
     // Keep the usage card at exactly the same compact height and outer geometry
     // as HomeServerSelector: 50dp trailing icon, 15dp/14dp row padding, 20dp corners.
-    val accent = Color(0xFF20C982)
+    val accent = Cyan
     val cardShape = RoundedCornerShape(20.dp)
     val compactSubtitle = buildList {
         if (volumeSubtitle.isNotBlank()) add(volumeSubtitle)
@@ -1673,7 +1674,7 @@ fun SubscriptionStrip(
                                     .clip(CircleShape)
                                     .background(
                                         Brush.horizontalGradient(
-                                            listOf(Color(0xFF25A978), Color(0xFF42E6B2)),
+                                            listOf(CyanDeep, Cyan),
                                         ),
                                     ),
                             )
