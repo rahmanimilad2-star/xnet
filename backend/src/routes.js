@@ -198,6 +198,20 @@ r.post('/api/v1/auth/logout', (ctx) => {
 });
 
 r.get('/api/v1/account', requireUser, (ctx) => ({ account: accountView(ctx.user) }));
+
+// Published announcements are read-only for app users and never affect VPN access.
+r.get('/api/v1/announcements', requireUser, () => {
+  const now = Date.now();
+  const announcements = getDb().prepare(`
+    SELECT id, title, body, kind, created_at, updated_at
+    FROM announcements
+    WHERE enabled=1 AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>?)
+    ORDER BY CASE kind WHEN 'urgent' THEN 0 WHEN 'update' THEN 1 WHEN 'offer' THEN 2 ELSE 3 END,
+      created_at DESC, id DESC
+    LIMIT 10
+  `).all(now, now);
+  return { announcements };
+});
 // No user/subscription id or URL from the client; ownership is resolved server-side.
 r.post('/api/v1/subscriptions/refresh', requireUser, async (ctx) => {
   await userSubs.refreshUser(ctx.user.id, () => requireUser(ctx));
@@ -255,6 +269,72 @@ r.post('/api/admin/logout', requireAdmin, (ctx) => {
   return { ok: true };
 });
 r.get('/api/admin/me', requireAdmin, (ctx) => ({ username: ctx.admin.username }));
+
+// ---- announcements
+const announcementView = (x) => ({
+  id: x.id, title: x.title, body: x.body, kind: x.kind,
+  enabled: !!x.enabled, starts_at: x.starts_at, ends_at: x.ends_at,
+  created_at: x.created_at, updated_at: x.updated_at,
+});
+function parseAnnouncementBody(b, partial) {
+  const opt = { optional: partial };
+  const startsAt = b.starts_at === null ? null : v.int(b.starts_at, 'زمان انتشار', { min: 0, ...opt });
+  const endsAt = b.ends_at === null ? null : v.int(b.ends_at, 'زمان انقضا', { min: 0, ...opt });
+  if (startsAt != null && endsAt != null && endsAt <= startsAt) {
+    throw new HttpError(400, 'VALIDATION', 'زمان انقضا باید بعد از زمان انتشار باشد');
+  }
+  return {
+    title: v.str(b.title, 'عنوان', { min: 1, max: 100, ...opt }),
+    body: v.str(b.body, 'متن اطلاعیه', { min: 1, max: 4000, ...opt }),
+    kind: v.oneOf(b.kind, 'نوع اطلاعیه', ['info', 'update', 'offer', 'urgent'], { optional: partial }),
+    enabled: v.bool(b.enabled, 'وضعیت انتشار', { optional: partial }),
+    starts_at: startsAt,
+    ends_at: endsAt,
+  };
+}
+r.get('/api/admin/announcements', requireAdmin, () => ({
+  announcements: getDb().prepare('SELECT * FROM announcements ORDER BY created_at DESC, id DESC').all().map(announcementView),
+}));
+r.post('/api/admin/announcements', requireAdmin, (ctx) => {
+  const b = parseAnnouncementBody(ctx.body, false);
+  const now = Date.now();
+  const result = getDb().prepare(`
+    INSERT INTO announcements(title,body,kind,enabled,starts_at,ends_at,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?)
+  `).run(b.title, b.body, b.kind || 'info', b.enabled === false ? 0 : 1, b.starts_at ?? null, b.ends_at ?? null, now, now);
+  const id = Number(result.lastInsertRowid);
+  audit(`admin:${ctx.admin.username}`, 'announcement.create', `announcement:${id}`, { kind: b.kind || 'info' }, ctx.ip);
+  ctx.status = 201;
+  return { announcement: announcementView(getDb().prepare('SELECT * FROM announcements WHERE id=?').get(id)) };
+});
+r.put('/api/admin/announcements/:id', requireAdmin, (ctx) => {
+  const current = getDb().prepare('SELECT * FROM announcements WHERE id=?').get(+ctx.params.id);
+  if (!current) throw new HttpError(404, 'NOT_FOUND', 'اطلاعیه پیدا نشد');
+  const b = parseAnnouncementBody(ctx.body, true);
+  const values = [];
+  const fields = [];
+  for (const key of ['title', 'body', 'kind', 'enabled', 'starts_at', 'ends_at']) {
+    if (Object.prototype.hasOwnProperty.call(ctx.body, key)) {
+      fields.push(`${key}=?`);
+      const value = b[key];
+      values.push(key === 'enabled' ? (value ? 1 : 0) : value);
+    }
+  }
+  if (fields.length) getDb().prepare(`UPDATE announcements SET ${fields.concat('updated_at=?').join(',')} WHERE id=?`).run(...values, Date.now(), current.id);
+  const updated = getDb().prepare('SELECT * FROM announcements WHERE id=?').get(current.id);
+  if (updated.starts_at != null && updated.ends_at != null && updated.ends_at <= updated.starts_at) {
+    throw new HttpError(400, 'VALIDATION', 'زمان انقضا باید بعد از زمان انتشار باشد');
+  }
+  audit(`admin:${ctx.admin.username}`, 'announcement.update', `announcement:${current.id}`, { fields: Object.keys(ctx.body) }, ctx.ip);
+  return { announcement: announcementView(updated) };
+});
+r.delete('/api/admin/announcements/:id', requireAdmin, (ctx) => {
+  const current = getDb().prepare('SELECT * FROM announcements WHERE id=?').get(+ctx.params.id);
+  if (!current) throw new HttpError(404, 'NOT_FOUND', 'اطلاعیه پیدا نشد');
+  getDb().prepare('DELETE FROM announcements WHERE id=?').run(current.id);
+  audit(`admin:${ctx.admin.username}`, 'announcement.delete', `announcement:${current.id}`, { title: current.title }, ctx.ip);
+  return { ok: true };
+});
 r.get('/api/admin/settings', requireAdmin, () => ({
   settings: settings.getAll(),
 }));
