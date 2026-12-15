@@ -467,8 +467,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun refresh(): Int {
         try {
-            val (acc, bundle) = Repository.api.configs()
             val announcements = runCatching { Repository.api.announcements() }.getOrDefault(_ui.value.announcements)
+            val (acc, bundle) = Repository.api.configs()
             val oldVersion = Repository.session.loadConfigs()?.version
             Repository.session.saveConfigs(bundle)
             Repository.session.saveAccount(acc)
