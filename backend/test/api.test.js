@@ -129,7 +129,40 @@ test('provider admin APIs are protected, migrated and reject insecure endpoints'
   assert.equal(r.status, 400);
   assert.equal((await call('GET', '/api/admin/guard/status')).status, 401);
   const version = getDb().prepare('SELECT version FROM schema_version').get().version;
-  assert.equal(version, 8);
+  assert.equal(version, 9);
+});
+
+let noticeInfoId, noticeUrgentId;
+test('announcements: admin CRUD, schedule validation and public app visibility', async () => {
+  assert.equal((await call('GET', '/api/admin/announcements')).status, 200);
+  assert.equal((await call('GET', '/api/admin/announcements')).body.announcements.length, 0);
+  assert.equal((await call('GET', '/api/admin/announcements')).status, 200);
+  let r = await call('POST', '/api/admin/announcements', { cookie: adminCookie, body: {
+    title: 'Service update', body: 'A routine infrastructure update.', kind: 'info', enabled: true,
+    starts_at: null, ends_at: null,
+  } });
+  assert.equal(r.status, 201, JSON.stringify(r.body)); noticeInfoId = r.body.announcement.id;
+  r = await call('POST', '/api/admin/announcements', { cookie: adminCookie, body: {
+    title: 'Urgent notice', body: 'Please review this important notice.', kind: 'urgent', enabled: true,
+    starts_at: null, ends_at: null,
+  } });
+  assert.equal(r.status, 201, JSON.stringify(r.body)); noticeUrgentId = r.body.announcement.id;
+  const future = Date.now() + 60_000;
+  r = await call('POST', '/api/admin/announcements', { cookie: adminCookie, body: {
+    title: 'Scheduled', body: 'Not published yet.', kind: 'update', enabled: true, starts_at: future, ends_at: null,
+  } });
+  assert.equal(r.status, 201);
+  const scheduledId = r.body.announcement.id;
+  r = await call('PUT', `/api/admin/announcements/${noticeInfoId}`, { cookie: adminCookie, body: {
+    starts_at: future, ends_at: Date.now(),
+  } });
+  assert.equal(r.status, 400);
+  assert.equal((await call('GET', '/api/admin/announcements', { cookie: adminCookie })).body.announcements.find(x => x.id === noticeInfoId).starts_at, null);
+  r = await call('PUT', `/api/admin/announcements/${noticeInfoId}`, { cookie: adminCookie, body: { title: 'Updated service notice' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.announcement.title, 'Updated service notice');
+  assert.equal((await call('DELETE', `/api/admin/announcements/${scheduledId}`, { cookie: adminCookie })).status, 200);
+  assert.equal((await call('GET', '/api/admin/announcements')).body.announcements.length, 2);
 });
 
 test('admin: groups, users and configs CRUD', async () => {
@@ -183,6 +216,11 @@ test('app: login, account and allowed configs only', async () => {
   assert.deepEqual(r.body.configs.map((c) => c.id), [cfgAli.id]); // trojan(all) disabled -> hidden
   assert.equal(r.body.configs[0].outbound.protocol, 'vless');
   assert.equal(r.body.configs[0].link, undefined);
+
+  r = await call('GET', '/api/v1/announcements', { token: aliToken });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.announcements.map((x) => x.id), [noticeUrgentId, noticeInfoId]);
+  assert.equal((await call('GET', '/api/v1/announcements')).status, 401);
 
   r = await call('GET', '/api/v1/configs', { token: saraToken });
   // sara: own (prio 5) + 3 group configs (prio 20,21,22)
