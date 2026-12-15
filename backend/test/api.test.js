@@ -134,9 +134,8 @@ test('provider admin APIs are protected, migrated and reject insecure endpoints'
 
 let noticeInfoId, noticeUrgentId;
 test('announcements: admin CRUD, schedule validation and public app visibility', async () => {
-  assert.equal((await call('GET', '/api/admin/announcements')).status, 200);
-  assert.equal((await call('GET', '/api/admin/announcements')).body.announcements.length, 0);
-  assert.equal((await call('GET', '/api/admin/announcements')).status, 200);
+  assert.equal((await call('GET', '/api/admin/announcements')).status, 401);
+  assert.equal((await call('GET', '/api/admin/announcements', { cookie: adminCookie })).body.announcements.length, 0);
   let r = await call('POST', '/api/admin/announcements', { cookie: adminCookie, body: {
     title: 'Service update', body: 'A routine infrastructure update.', kind: 'info', enabled: true,
     starts_at: null, ends_at: null,
