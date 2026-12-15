@@ -325,6 +325,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val refreshStartedAt = System.currentTimeMillis()
             _ui.value = _ui.value.copy(isRefreshing = true, info = null)
             var accountError: String? = null
+            var accountRefreshSucceeded = false
             try {
                 if (!Repository.session.guestMode) {
                     if (Repository.session.offlineMode) {
@@ -341,11 +342,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             Repository.session.saveAccount(account)
                             Repository.publishAccount(account)
                             _ui.value = _ui.value.copy(account = account)
+                            accountRefreshSucceeded = true
                             startSync()
                         }
                     } else {
                         Repository.api.refreshSubscription()
                         refresh()
+                        // refresh() handles API failures internally; detect its error/block state
+                        // so a failed refresh is never reported as a successful one.
+                        accountRefreshSucceeded = _ui.value.info == null && _ui.value.blockMessage == null
+                        if (!accountRefreshSucceeded) accountError = _ui.value.info
                     }
                 }
             } catch (e: ApiException) {
@@ -377,6 +383,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.value = _ui.value.copy(info = accountError ?: "لینک سابسکریپشن ذخیره‌شده‌ای برای بروزرسانی وجود ندارد.")
                 } else if (accountError != null) {
                     _ui.value = _ui.value.copy(info = accountError)
+                } else if (accountRefreshSucceeded) {
+                    _ui.value = _ui.value.copy(info = "اطلاعات حساب و کانفیگ‌ها با موفقیت بروزرسانی شد.")
                 }
             } catch (e: Exception) {
                 _ui.value = _ui.value.copy(info = listOfNotNull(accountError, e.message ?: "بروزرسانی اشتراک‌های شخصی انجام نشد.").joinToString(" "))
