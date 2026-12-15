@@ -379,8 +379,8 @@ fun MainScaffold(
                 .collect { message ->
                     snack.showSnackbar(
                         message = message,
-                        withDismissAction = true,
-                        duration = SnackbarDuration.Long,
+                        withDismissAction = false,
+                        duration = SnackbarDuration.Indefinite,
                     )
                 }
         }
@@ -390,8 +390,8 @@ fun MainScaffold(
                 .collect { message ->
                     snack.showSnackbar(
                         message = message,
-                        withDismissAction = true,
-                        duration = SnackbarDuration.Long,
+                        withDismissAction = false,
+                        duration = SnackbarDuration.Indefinite,
                     )
                 }
         }
@@ -401,14 +401,7 @@ fun MainScaffold(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {
-            SnackbarHost(snack) { data ->
-                Snackbar(
-                    data, shape = RoundedCornerShape(14.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    actionColor = MaterialTheme.colorScheme.primary,
-                )
-            }
+            XnetSystemSnackbarHost(snack)
         },
         // xnet-ui-polish-v1: we handle system bars ourselves (edge-to-edge)
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -451,6 +444,78 @@ fun MainScaffold(
                             onLogout = vm::logout,
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun XnetSystemSnackbarHost(hostState: SnackbarHostState) {
+    SnackbarHost(hostState) { data ->
+        // The host uses an indefinite Material snackbar and dismisses it after exactly 3 seconds.
+        // Timing starts only once the message is actually visible, including queued messages.
+        LaunchedEffect(data) {
+            delay(3_000)
+            data.dismiss()
+        }
+
+        val message = data.visuals.message.lowercase()
+        val isError = listOf("خطا", "ناموفق", "error", "failed", "failure").any(message::contains)
+        val isSuccess = listOf("موفق", "success", "connected", "اتصال برقرار", "ذخیره شد", "به‌روزرسانی شد", "بروزرسانی شد").any(message::contains)
+        val accent = when {
+            isError -> Bad
+            isSuccess -> Ok
+            else -> Cyan
+        }
+        val statusIcon: ImageVector = when {
+            isError -> Icons.Filled.ErrorOutline
+            isSuccess -> Icons.Filled.CheckCircle
+            else -> Icons.Filled.Info
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(17.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(accent.copy(alpha = 0.62f), MaterialTheme.colorScheme.outlineVariant, accent.copy(alpha = 0.24f)),
+                ),
+            ),
+            shadowElevation = 12.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 13.dp, end = 7.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = 0.13f))
+                        .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(statusIcon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+                }
+                Spacer(Modifier.width(11.dp))
+                Text(
+                    text = data.visuals.message,
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 19.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(4.dp))
+                IconButton(onClick = data::dismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = "Dismiss message", tint = muted(), modifier = Modifier.size(17.dp))
                 }
             }
         }
