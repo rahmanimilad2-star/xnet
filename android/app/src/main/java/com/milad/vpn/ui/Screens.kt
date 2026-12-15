@@ -706,12 +706,14 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                             lineHeight = 35.sp,
                         )
                     }
-                    NotificationBell(
-                        unreadCount = unreadAnnouncements,
-                        english = english,
-                        onClick = { showAnnouncementList = true },
-                    )
-                    Spacer(Modifier.width(7.dp))
+                    if (announcements.isNotEmpty()) {
+                        NotificationBell(
+                            unreadCount = unreadAnnouncements,
+                            english = english,
+                            onClick = { showAnnouncementList = true },
+                        )
+                        Spacer(Modifier.width(7.dp))
+                    }
                     StatusChip(look.label, english, onDark = true, stateColor = accent)
                 }
                 Spacer(Modifier.height(18.dp))
