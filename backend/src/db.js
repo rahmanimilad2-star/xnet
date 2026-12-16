@@ -253,6 +253,24 @@ function migrate(d) {
       ON announcements(enabled, starts_at, ends_at, created_at);
   `);
   d.prepare('UPDATE schema_version SET version = 9 WHERE version < 9').run();
+  // v10: managed free-access pool and immutable per-user assignments.
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS free_access_configs (
+      config_id INTEGER PRIMARY KEY REFERENCES configs(id) ON DELETE CASCADE,
+      capacity INTEGER NOT NULL DEFAULT 100 CHECK (capacity > 0),
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS free_access_assignments (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      config_id INTEGER NOT NULL REFERENCES configs(id) ON DELETE RESTRICT,
+      assigned_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_free_access_assignments_config
+      ON free_access_assignments(config_id);
+  `);
+  d.prepare('UPDATE schema_version SET version = 10 WHERE version < 10').run();
 }
 
 let db;
