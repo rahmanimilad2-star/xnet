@@ -151,6 +151,10 @@ test('free registration creates a normal XNET panel user and atomically assigns 
   const adminPool = await call('GET', '/api/admin/free-access', { cookie: adminCookie });
   assert.equal(adminPool.body.configs[0].assigned, 1);
   await call('PUT', '/api/admin/settings', { cookie: adminCookie, body: { free_registration_enabled: false } });
+  getDb().prepare('DELETE FROM users WHERE id=?').run(user.id);
+  getDb().prepare('DELETE FROM audit_logs WHERE actor=?').run('user:free_user');
+  getDb().prepare('DELETE FROM free_access_configs WHERE config_id=?').run(configId);
+  getDb().prepare('DELETE FROM configs WHERE id=?').run(configId);
 });
 
 let ali, sara, vip, cfgAli, cfgSara, cfgAll, cfgGroup;
