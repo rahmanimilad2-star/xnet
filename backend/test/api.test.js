@@ -144,17 +144,30 @@ test('free registration creates a normal XNET panel user and atomically assigns 
   assert.equal(configs.body.configs.length, 1);
   assert.equal(configs.body.configs[0].id, configId);
 
+  const spare = await call('POST', '/api/admin/configs', { cookie: adminCookie, body: {
+    name: 'Free pool spare', link: VLESS_REALITY, scope: 'users', enabled: true,
+  } });
+  assert.equal(spare.status, 201, JSON.stringify(spare.body));
+  const spareId = spare.body.config.id;
+  await call('POST', '/api/admin/free-access/configs', { cookie: adminCookie, body: { config_id: spareId, capacity: 1 } });
+  await call('PUT', '/api/admin/configs/' + configId, { cookie: adminCookie, body: { enabled: false } });
+  const replaced = await call('GET', '/api/v1/configs', { token: r.body.token });
+  assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
+  assert.equal(replaced.body.configs.length, 1);
+  assert.equal(replaced.body.configs[0].id, spareId);
+  assert.equal(getDb().prepare('SELECT config_id FROM free_access_assignments WHERE user_id=?').get(user.id).config_id, spareId);
+
   const duplicate = await call('POST', '/api/v1/auth/register', { body: { username: 'free_user', password: 'FreePass123' } });
   assert.equal(duplicate.status, 409);
   const exhausted = await call('POST', '/api/v1/auth/register', { body: { username: 'free_user2', password: 'FreePass123' } });
   assert.equal(exhausted.status, 503);
   const adminPool = await call('GET', '/api/admin/free-access', { cookie: adminCookie });
-  assert.equal(adminPool.body.configs[0].assigned, 1);
+  assert.equal(adminPool.body.configs.find(x => x.config_id === spareId).assigned, 1);
   await call('PUT', '/api/admin/settings', { cookie: adminCookie, body: { free_registration_enabled: false } });
   getDb().prepare('DELETE FROM users WHERE id=?').run(user.id);
   getDb().prepare('DELETE FROM audit_logs WHERE actor=?').run('user:free_user');
-  getDb().prepare('DELETE FROM free_access_configs WHERE config_id=?').run(configId);
-  getDb().prepare('DELETE FROM configs WHERE id=?').run(configId);
+  getDb().prepare('DELETE FROM free_access_configs WHERE config_id IN (?,?)').run(configId, spareId);
+  getDb().prepare('DELETE FROM configs WHERE id IN (?,?)').run(configId, spareId);
 });
 
 let ali, sara, vip, cfgAli, cfgSara, cfgAll, cfgGroup;
