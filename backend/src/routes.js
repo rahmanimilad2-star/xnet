@@ -206,7 +206,7 @@ r.post('/api/v1/auth/register', (ctx) => {
         WHERE f.enabled=1 AND c.enabled=1
           AND (SELECT COUNT(*) FROM free_access_assignments a JOIN users u ON u.id=a.user_id WHERE a.config_id=f.config_id AND u.status='active' AND (u.expires_at IS NULL OR u.expires_at> ?)) < f.capacity
         ORDER BY RANDOM() LIMIT 1
-      `).get();
+      `).get(now);
       if (!pool) throw new HttpError(503, 'FREE_ACCESS_UNAVAILABLE', 'ظرفیت دسترسی رایگان تکمیل شده است؛ لطفاً بعداً تلاش کنید');
       const quota = Math.round(settings.get('free_access_quota_gb') * GB);
       const days = settings.get('free_access_days');
@@ -417,7 +417,8 @@ r.get('/api/admin/free-access', requireAdmin, () => {
   const db = getDb();
   const rows = db.prepare(`
     SELECT f.config_id,f.capacity,f.enabled,f.created_at,f.updated_at,c.name,c.country,c.protocol,c.enabled AS config_enabled,
-      (SELECT COUNT(*) FROM free_access_assignments a JOIN users u ON u.id=a.user_id WHERE a.config_id=f.config_id AND u.status='active' AND (u.expires_at IS NULL OR u.expires_at> ?)) AS assigned
+      (SELECT COUNT(*) FROM free_access_assignments a WHERE a.config_id=f.config_id) AS assigned,
+      (SELECT COUNT(*) FROM free_access_assignments a JOIN users u ON u.id=a.user_id WHERE a.config_id=f.config_id AND u.status='active' AND (u.expires_at IS NULL OR u.expires_at> ?)) AS active_assigned
     FROM free_access_configs f JOIN configs c ON c.id=f.config_id ORDER BY f.created_at DESC
   `).all(Date.now());
   return { enabled: settings.get('free_registration_enabled'), quota_gb: settings.get('free_access_quota_gb'),
