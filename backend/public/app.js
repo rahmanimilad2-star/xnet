@@ -908,7 +908,7 @@
       const b = e.target.closest('[data-free-act]'); if (!b) return;
       const id = +b.dataset.id, act = b.dataset.freeAct;
       if (act === 'save') {
-        const capacity = +$('.free-capacity[data-id="${id}"]').value;
+        const capacity = +$('.free-capacity[data-id="' + id + '"]').value;
         await api('PUT',`/api/admin/free-access/configs/${id}`,{capacity});
       } else if (act === 'toggle') {
         await api('PUT',`/api/admin/free-access/configs/${id}`,{enabled:b.dataset.enabled !== '1'});
