@@ -17,12 +17,16 @@ const DEFAULTS = Object.freeze({
   default_subscription_days: 0,
   sync_enabled: true,
   support_telegram: '@Xnetservice2',
+  free_registration_enabled: false,
+  free_access_quota_gb: 5,
+  free_access_days: 7,
 });
 
 const BOOLEAN_KEYS = new Set([
   'enforce_on_xui',
   'xui_allow_insecure_tls',
   'sync_enabled',
+  'free_registration_enabled',
 ]);
 
 const NUMBER_RULES = {
@@ -34,6 +38,8 @@ const NUMBER_RULES = {
   subscription_refresh_minutes: [1, 43200],
   default_quota_gb: [0, 1000000],
   default_subscription_days: [0, 36500],
+  free_access_quota_gb: [0, 1000000],
+  free_access_days: [1, 36500],
 };
 
 function ensureTable(db = getDb()) {
