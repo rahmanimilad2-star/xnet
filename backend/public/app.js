@@ -881,7 +881,7 @@
         ${free.configs.map((x) => `<tr>
           <td><strong>${esc(x.name)}</strong><small class="sub-line">${esc(x.country || x.config_id)}</small></td>
           <td><bdi>${esc(x.protocol)}</bdi></td>
-          <td class="num">${fa(x.assigned)}</td>
+          <td class="num">${fa(x.assigned)}<span class="sub-line">${fa(x.active_assigned)} فعال</span></td>
           <td><input class="free-capacity" data-id="${x.config_id}" type="number" min="1" max="1000000" value="${x.capacity}"></td>
           <td>${x.enabled && x.config_enabled ? badge('فعال','ok') : badge('غیرفعال')}</td>
           <td class="actions"><div class="btn-group">
