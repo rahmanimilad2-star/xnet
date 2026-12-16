@@ -427,6 +427,8 @@ r.post('/api/admin/free-access/configs', requireAdmin, (ctx) => {
   const configId = v.int(ctx.body.config_id, 'کانفیگ', { min: 1 });
   const capacity = v.int(ctx.body.capacity, 'ظرفیت', { min: 1, max: 1000000 });
   const configRow = getConfigOr404(configId);
+  if (configRow.source !== 'manual' || configRow.subscription_id != null) throw new HttpError(400, 'FREE_ACCESS_CONFIG_SOURCE', 'برای مخزن رایگان فقط کانفیگ دستی قابل تخصیص است؛ کانفیگ Subscription را مستقیماً انتخاب نکنید');
+  if (configRow.scope !== 'users') throw new HttpError(400, 'FREE_ACCESS_CONFIG_SCOPE', 'دامنه کانفیگ باید «کاربران خاص» باشد');
   const now = Date.now();
   getDb().prepare(`INSERT INTO free_access_configs(config_id,capacity,enabled,created_at,updated_at)
     VALUES (?,?,1,?,?) ON CONFLICT(config_id) DO UPDATE SET capacity=excluded.capacity,enabled=1,updated_at=excluded.updated_at`)
