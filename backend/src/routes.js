@@ -161,6 +161,54 @@ r.get('/api/v1/subscriptions/:token', (ctx) => {
 r.get('/healthz', () => ({ ok: true, time: Date.now() }));
 
 // ---------------------------------------------------------------- app API
+r.post('/api/v1/auth/register', (ctx) => {
+  if (!settings.get('free_registration_enabled')) throw new HttpError(403, 'REGISTRATION_DISABLED', 'ثبت‌نام رایگان در حال حاضر فعال نیست');
+  const username = v.str(ctx.body.username, 'نام کاربری', { min: 3, max: 32, re: USERNAME_RE });
+  const password = v.str(ctx.body.password, 'رمز عبور', { min: 8, max: 128 });
+  const keys = loginGuard(ctx, 'register', username);
+  if (getDb().prepare('SELECT 1 FROM users WHERE username=?').get(username)) {
+    limiter.fail(keys);
+    throw new HttpError(409, 'DUPLICATE', 'این نام کاربری قبلاً ثبت شده است');
+  }
+  const now = Date.now();
+  let userId;
+  try {
+    userId = tx((db) => {
+      const pool = db.prepare(`
+        SELECT f.config_id FROM free_access_configs f
+        JOIN configs c ON c.id=f.config_id
+        WHERE f.enabled=1 AND c.enabled=1
+          AND (SELECT COUNT(*) FROM free_access_assignments a WHERE a.config_id=f.config_id) < f.capacity
+        ORDER BY RANDOM() LIMIT 1
+      `).get();
+      if (!pool) throw new HttpError(503, 'FREE_ACCESS_UNAVAILABLE', 'ظرفیت دسترسی رایگان تکمیل شده است؛ لطفاً بعداً تلاش کنید');
+      const quota = Math.round(settings.get('free_access_quota_gb') * GB);
+      const days = settings.get('free_access_days');
+      const expires = days > 0 ? now + days * 86400000 : null;
+      const created = db.prepare(`
+        INSERT INTO users(username,password_hash,status,quota_bytes,expires_at,note,created_at,updated_at)
+        VALUES (?,?,'active',?,?,'ثبت‌نام خودکار · Free Access',?,?)
+      `).run(username, sec.hashPassword(password), quota, expires, now, now);
+      const id = Number(created.lastInsertRowid);
+      db.prepare('INSERT INTO config_users(config_id,user_id) VALUES (?,?)').run(pool.config_id, id);
+      db.prepare('INSERT INTO free_access_assignments(user_id,config_id,assigned_at) VALUES (?,?,?)').run(id, pool.config_id, now);
+      return id;
+    });
+  } catch (e) {
+    if (e.code === 'SQLITE_CONSTRAINT_UNIQUE') throw new HttpError(409, 'DUPLICATE', 'این نام کاربری قبلاً ثبت شده است');
+    throw e;
+  }
+  limiter.reset(keys);
+  const user = getUserOr404(userId);
+  const issued = sessions.claim(user.id,
+    (sid, tv) => sec.signToken({ sub: user.id, role: 'user', tv, sid }, settings.get('user_token_ttl_hours')),
+    { ip: ctx.ip, userAgent: ctx.req.headers['user-agent'] });
+  if (!issued) throw new HttpError(409, 'ALREADY_ACTIVE', 'ورود خودکار انجام نشد؛ لطفاً با حساب ساخته‌شده وارد شوید');
+  getDb().prepare('UPDATE users SET last_login_at=?, last_seen_at=? WHERE id=?').run(now, now, user.id);
+  audit(`user:${user.username}`, 'user.register', `user:${user.id}`, { free_access: true }, ctx.ip);
+  return { token: issued.token, expires_at: issued.exp, account: accountView(user) };
+});
+
 r.post('/api/v1/auth/login', (ctx) => {
   const username = v.str(ctx.body.username, 'نام کاربری', { min: 1, max: 64 });
   const password = v.str(ctx.body.password, 'رمز عبور', { min: 1, max: 128 });
@@ -337,6 +385,50 @@ r.delete('/api/admin/announcements/:id', requireAdmin, (ctx) => {
   audit(`admin:${ctx.admin.username}`, 'announcement.delete', `announcement:${current.id}`, { title: current.title }, ctx.ip);
   return { ok: true };
 });
+// ---- free access pool: only existing, validated XNET config records can be allocated.
+r.get('/api/admin/free-access', requireAdmin, () => {
+  const db = getDb();
+  const rows = db.prepare(`
+    SELECT f.config_id,f.capacity,f.enabled,f.created_at,f.updated_at,c.name,c.country,c.protocol,c.enabled AS config_enabled,
+      (SELECT COUNT(*) FROM free_access_assignments a WHERE a.config_id=f.config_id) AS assigned
+    FROM free_access_configs f JOIN configs c ON c.id=f.config_id ORDER BY f.created_at DESC
+  `).all();
+  return { enabled: settings.get('free_registration_enabled'), quota_gb: settings.get('free_access_quota_gb'),
+    days: settings.get('free_access_days'), configs: rows };
+});
+r.post('/api/admin/free-access/configs', requireAdmin, (ctx) => {
+  const configId = v.int(ctx.body.config_id, 'کانفیگ', { min: 1 });
+  const capacity = v.int(ctx.body.capacity, 'ظرفیت', { min: 1, max: 1000000 });
+  const configRow = getConfigOr404(configId);
+  const now = Date.now();
+  getDb().prepare(`INSERT INTO free_access_configs(config_id,capacity,enabled,created_at,updated_at)
+    VALUES (?,?,1,?,?) ON CONFLICT(config_id) DO UPDATE SET capacity=excluded.capacity,enabled=1,updated_at=excluded.updated_at`)
+    .run(configId, capacity, now, now);
+  audit(`admin:${ctx.admin.username}`, 'free_access.config_add', `config:${configId}`, { capacity }, ctx.ip);
+  return { ok: true, config_id: configId, name: configRow.name };
+});
+r.put('/api/admin/free-access/configs/:id', requireAdmin, (ctx) => {
+  const id = v.int(ctx.params.id, 'کانفیگ', { min: 1 });
+  const current = getDb().prepare('SELECT * FROM free_access_configs WHERE config_id=?').get(id);
+  if (!current) throw new HttpError(404, 'NOT_FOUND', 'این کانفیگ در مخزن رایگان نیست');
+  const capacity = ctx.body.capacity === undefined ? current.capacity : v.int(ctx.body.capacity, 'ظرفیت', { min: 1, max: 1000000 });
+  const enabled = ctx.body.enabled === undefined ? !!current.enabled : v.bool(ctx.body.enabled, 'وضعیت');
+  const assigned = Number(getDb().prepare('SELECT COUNT(*) n FROM free_access_assignments WHERE config_id=?').get(id).n);
+  if (capacity < assigned) throw new HttpError(409, 'CAPACITY_IN_USE', 'ظرفیت نمی‌تواند از تعداد کاربران تخصیص‌یافته کمتر باشد');
+  getDb().prepare('UPDATE free_access_configs SET capacity=?,enabled=?,updated_at=? WHERE config_id=?').run(capacity, enabled ? 1 : 0, Date.now(), id);
+  audit(`admin:${ctx.admin.username}`, 'free_access.config_update', `config:${id}`, { capacity, enabled }, ctx.ip);
+  return { ok: true };
+});
+r.delete('/api/admin/free-access/configs/:id', requireAdmin, (ctx) => {
+  const id = v.int(ctx.params.id, 'کانفیگ', { min: 1 });
+  const assigned = Number(getDb().prepare('SELECT COUNT(*) n FROM free_access_assignments WHERE config_id=?').get(id).n);
+  if (assigned) throw new HttpError(409, 'CONFIG_ASSIGNED', 'این کانفیگ به کاربران تخصیص داده شده است؛ ابتدا آن را غیرفعال کنید');
+  const result = getDb().prepare('DELETE FROM free_access_configs WHERE config_id=?').run(id);
+  if (!result.changes) throw new HttpError(404, 'NOT_FOUND', 'کانفیگ پیدا نشد');
+  audit(`admin:${ctx.admin.username}`, 'free_access.config_remove', `config:${id}`, null, ctx.ip);
+  return { ok: true };
+});
+
 r.get('/api/admin/settings', requireAdmin, () => ({
   settings: settings.getAll(),
 }));
@@ -356,6 +448,9 @@ r.put('/api/admin/settings', requireAdmin, (ctx) => {
     'default_subscription_days',
     'sync_enabled',
     'support_telegram',
+    'free_registration_enabled',
+    'free_access_quota_gb',
+    'free_access_days',
   ];
 
   const values = {};
