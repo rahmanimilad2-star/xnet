@@ -855,7 +855,7 @@
     const available = configs.filter((x) => !poolIds.has(x.id));
     $('#page').innerHTML = `
       ${pageHead('دسترسی رایگان', 'مدیریت ثبت‌نام آزاد و تخصیص خودکار کانفیگ به کاربران جدید')}
-      <div class="card" style="padding:18px;margin-bottom:18px">
+      <div class="card free-access-card">
         <form id="free-settings" class="grid2">
           <div class="form-section">تنظیمات ثبت‌نام</div>
           <label class="switch full"><input type="checkbox" name="enabled" ${free.enabled ? 'checked' : ''}> فعال‌سازی ثبت‌نام رایگان در اپ</label>
@@ -865,7 +865,7 @@
         </form>
       </div>
       <div class="section-head"><div><h2>مخزن کانفیگ‌های رایگان</h2><p>هر حساب جدید فقط یک کانفیگ از این فهرست دریافت می‌کند؛ تخصیص برای همان حساب ثابت می‌ماند.</p></div></div>
-      <div class="card" style="padding:18px;margin-bottom:18px">
+      <div class="card free-access-card">
         <form id="free-add" class="grid2">
           <label class="full">انتخاب کانفیگ
             <select name="config_id" required>
@@ -882,7 +882,7 @@
           <td><strong>${esc(x.name)}</strong><small class="sub-line">${esc(x.country || x.config_id)}</small></td>
           <td><bdi>${esc(x.protocol)}</bdi></td>
           <td class="num">${fa(x.assigned)}</td>
-          <td><input class="free-capacity" data-id="${x.config_id}" type="number" min="1" max="1000000" value="${x.capacity}" style="width:90px"></td>
+          <td><input class="free-capacity" data-id="${x.config_id}" type="number" min="1" max="1000000" value="${x.capacity}"></td>
           <td>${x.enabled && x.config_enabled ? badge('فعال','ok') : badge('غیرفعال')}</td>
           <td class="actions"><div class="btn-group">
             <button class="btn sm ghost" data-free-act="save" data-id="${x.config_id}">ذخیره</button>
@@ -891,7 +891,7 @@
           </div></td>
         </tr>`).join('') || '<tr><td colspan="6" class="empty">هنوز کانفیگی به مخزن رایگان اضافه نشده است</td></tr>'}
       </tbody></table></div>
-      <p class="hint" style="margin-top:12px">ثبت‌نام به‌صورت پیش‌فرض خاموش است. ابتدا کانفیگ‌های مناسب را اضافه و محدودیت‌ها را تنظیم کن، سپس ثبت‌نام را فعال کن.</p>`;
+      <p class="hint">ثبت‌نام به‌صورت پیش‌فرض خاموش است. ابتدا کانفیگ‌های مناسب را اضافه و محدودیت‌ها را تنظیم کن، سپس ثبت‌نام را فعال کن.</p>`;
     $('#free-settings').addEventListener('submit', guard(async (e) => {
       e.preventDefault(); const form = e.currentTarget;
       const quota = Number(form.quota.value), days = Number(form.days.value);
@@ -908,7 +908,7 @@
       const b = e.target.closest('[data-free-act]'); if (!b) return;
       const id = +b.dataset.id, act = b.dataset.freeAct;
       if (act === 'save') {
-        const capacity = +$('`.free-capacity[data-id="${id}"]`').value;
+        const capacity = +$('.free-capacity[data-id="${id}"]').value;
         await api('PUT',`/api/admin/free-access/configs/${id}`,{capacity});
       } else if (act === 'toggle') {
         await api('PUT',`/api/admin/free-access/configs/${id}`,{enabled:b.dataset.enabled !== '1'});
