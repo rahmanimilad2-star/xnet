@@ -88,9 +88,9 @@ function refreshFreeAssignment(userId) {
       SELECT f.config_id FROM free_access_configs f
       JOIN configs c ON c.id=f.config_id
       WHERE f.enabled=1 AND c.enabled=1 AND f.config_id<>?
-        AND (SELECT COUNT(*) FROM free_access_assignments a WHERE a.config_id=f.config_id) < f.capacity
+        AND (SELECT COUNT(*) FROM free_access_assignments a JOIN users u ON u.id=a.user_id WHERE a.config_id=f.config_id AND u.status='active' AND (u.expires_at IS NULL OR u.expires_at> ?)) < f.capacity
       ORDER BY RANDOM() LIMIT 1
-    `).get(current.config_id);
+    `).get(current.config_id, Date.now());
     if (!replacement) return;
     d.prepare('DELETE FROM config_users WHERE user_id=? AND config_id=?').run(userId, current.config_id);
     d.prepare('INSERT OR IGNORE INTO config_users(config_id,user_id) VALUES (?,?)').run(replacement.config_id, userId);
@@ -204,7 +204,7 @@ r.post('/api/v1/auth/register', (ctx) => {
         SELECT f.config_id FROM free_access_configs f
         JOIN configs c ON c.id=f.config_id
         WHERE f.enabled=1 AND c.enabled=1
-          AND (SELECT COUNT(*) FROM free_access_assignments a WHERE a.config_id=f.config_id) < f.capacity
+          AND (SELECT COUNT(*) FROM free_access_assignments a JOIN users u ON u.id=a.user_id WHERE a.config_id=f.config_id AND u.status='active' AND (u.expires_at IS NULL OR u.expires_at> ?)) < f.capacity
         ORDER BY RANDOM() LIMIT 1
       `).get();
       if (!pool) throw new HttpError(503, 'FREE_ACCESS_UNAVAILABLE', 'ظرفیت دسترسی رایگان تکمیل شده است؛ لطفاً بعداً تلاش کنید');
@@ -417,9 +417,9 @@ r.get('/api/admin/free-access', requireAdmin, () => {
   const db = getDb();
   const rows = db.prepare(`
     SELECT f.config_id,f.capacity,f.enabled,f.created_at,f.updated_at,c.name,c.country,c.protocol,c.enabled AS config_enabled,
-      (SELECT COUNT(*) FROM free_access_assignments a WHERE a.config_id=f.config_id) AS assigned
+      (SELECT COUNT(*) FROM free_access_assignments a JOIN users u ON u.id=a.user_id WHERE a.config_id=f.config_id AND u.status='active' AND (u.expires_at IS NULL OR u.expires_at> ?)) AS assigned
     FROM free_access_configs f JOIN configs c ON c.id=f.config_id ORDER BY f.created_at DESC
-  `).all();
+  `).all(Date.now());
   return { enabled: settings.get('free_registration_enabled'), quota_gb: settings.get('free_access_quota_gb'),
     days: settings.get('free_access_days'), configs: rows };
 });
@@ -442,7 +442,7 @@ r.put('/api/admin/free-access/configs/:id', requireAdmin, (ctx) => {
   if (!current) throw new HttpError(404, 'NOT_FOUND', 'این کانفیگ در مخزن رایگان نیست');
   const capacity = ctx.body.capacity === undefined ? current.capacity : v.int(ctx.body.capacity, 'ظرفیت', { min: 1, max: 1000000 });
   const enabled = ctx.body.enabled === undefined ? !!current.enabled : v.bool(ctx.body.enabled, 'وضعیت');
-  const assigned = Number(getDb().prepare('SELECT COUNT(*) n FROM free_access_assignments WHERE config_id=?').get(id).n);
+  const assigned = Number(getDb().prepare("SELECT COUNT(*) n FROM free_access_assignments a JOIN users u ON u.id=a.user_id WHERE a.config_id=? AND u.status='active' AND (u.expires_at IS NULL OR u.expires_at>?)").get(id, Date.now()).n);
   if (capacity < assigned) throw new HttpError(409, 'CAPACITY_IN_USE', 'ظرفیت نمی‌تواند از تعداد کاربران تخصیص‌یافته کمتر باشد');
   getDb().prepare('UPDATE free_access_configs SET capacity=?,enabled=?,updated_at=? WHERE config_id=?').run(capacity, enabled ? 1 : 0, Date.now(), id);
   audit(`admin:${ctx.admin.username}`, 'free_access.config_update', `config:${id}`, { capacity, enabled }, ctx.ip);
