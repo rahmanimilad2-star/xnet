@@ -852,7 +852,7 @@
       api('GET', '/api/admin/free-access'),
     ]);
     const poolIds = new Set(free.configs.map((x) => x.config_id));
-    const available = configs.filter((x) => !poolIds.has(x.id));
+    const available = configs.filter((x) => !poolIds.has(x.id) && x.source === 'manual' && !x.subscription_id && x.scope === 'users');
     $('#page').innerHTML = `
       ${pageHead('دسترسی رایگان', 'مدیریت ثبت‌نام آزاد و تخصیص خودکار کانفیگ به کاربران جدید')}
       <div class="card free-access-card">
