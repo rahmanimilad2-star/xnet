@@ -57,6 +57,11 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL, private 
         return j.getString("token") to Account.from(j.getJSONObject("account"))
     }
 
+    suspend fun register(username: String, password: String): Pair<String, Account> {
+        val j = call("POST", "/api/v1/auth/register", JSONObject().put("username", username).put("password", password), auth = false)
+        return j.getString("token") to Account.from(j.getJSONObject("account"))
+    }
+
     /** Frees this device's server session. true = server reached (it always answers 200), false = offline. */
     suspend fun logout(token: String): Boolean = try {
         call("POST", "/api/v1/auth/logout", JSONObject(), bearer = token); true
