@@ -114,6 +114,45 @@ test('admin login: wrong password, CSRF guard, success', async () => {
   assert.equal(r.status, 401);
 });
 
+test('free registration creates a normal XNET panel user and atomically assigns one pooled config', async () => {
+  let r = await call('POST', '/api/admin/configs', { cookie: adminCookie, body: {
+    name: 'Free pool NL', link: VLESS_ALI, scope: 'users', enabled: true,
+  } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const configId = r.body.config.id;
+  r = await call('POST', '/api/admin/free-access/configs', { cookie: adminCookie, body: { config_id: configId, capacity: 1 } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  r = await call('PUT', '/api/admin/settings', { cookie: adminCookie, body: {
+    free_registration_enabled: true, free_access_quota_gb: 2, free_access_days: 3,
+  } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+
+  r = await call('POST', '/api/v1/auth/register', { body: { username: 'free_user', password: 'FreePass123' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.account.username, 'free_user');
+  const user = getDb().prepare('SELECT * FROM users WHERE username=?').get('free_user');
+  assert.ok(user, 'self-registered account must be stored in the main users table');
+  assert.equal(user.quota_bytes, 2 * GB);
+  assert.ok(user.expires_at > Date.now());
+  assert.match(user.note, /Free Access/);
+  const assigned = getDb().prepare('SELECT config_id FROM free_access_assignments WHERE user_id=?').get(user.id);
+  assert.equal(assigned.config_id, configId);
+  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM config_users WHERE user_id=? AND config_id=?').get(user.id, configId).n, 1);
+
+  const configs = await call('GET', '/api/v1/configs', { token: r.body.token });
+  assert.equal(configs.status, 200, JSON.stringify(configs.body));
+  assert.equal(configs.body.configs.length, 1);
+  assert.equal(configs.body.configs[0].id, configId);
+
+  const duplicate = await call('POST', '/api/v1/auth/register', { body: { username: 'free_user', password: 'FreePass123' } });
+  assert.equal(duplicate.status, 409);
+  const exhausted = await call('POST', '/api/v1/auth/register', { body: { username: 'free_user2', password: 'FreePass123' } });
+  assert.equal(exhausted.status, 503);
+  const adminPool = await call('GET', '/api/admin/free-access', { cookie: adminCookie });
+  assert.equal(adminPool.body.configs[0].assigned, 1);
+  await call('PUT', '/api/admin/settings', { cookie: adminCookie, body: { free_registration_enabled: false } });
+});
+
 let ali, sara, vip, cfgAli, cfgSara, cfgAll, cfgGroup;
 test('provider admin APIs are protected, migrated and reject insecure endpoints', async () => {
   let r = await call('GET', '/api/admin/guard/status', { cookie: adminCookie });
@@ -129,7 +168,7 @@ test('provider admin APIs are protected, migrated and reject insecure endpoints'
   assert.equal(r.status, 400);
   assert.equal((await call('GET', '/api/admin/guard/status')).status, 401);
   const version = getDb().prepare('SELECT version FROM schema_version').get().version;
-  assert.equal(version, 9);
+  assert.equal(version, 10);
 });
 
 let noticeInfoId, noticeUrgentId;
