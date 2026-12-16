@@ -138,6 +138,7 @@ fun AppRoot(
                 english = english,
                 offlineAvailable = vm.canContinueOffline,
                 onLogin = vm::login,
+                onRegister = vm::register,
                 onImportConfig = vm::importConfig,
                 canReturnToGuest = vm.canReturnToGuest,
                 onReturnToGuest = vm::returnToGuest,
@@ -156,6 +157,7 @@ fun LoginScreen(
     english: Boolean,
     offlineAvailable: Boolean = false,
     onLogin: (String, String) -> Unit,
+    onRegister: (String, String) -> Unit = { _, _ -> },
     onContinueOffline: () -> Unit = {},
     onImportConfig: suspend (String) -> String? = { "Import is unavailable" },
     canReturnToGuest: Boolean = false,
@@ -165,6 +167,7 @@ fun LoginScreen(
     var user by rememberSaveable { mutableStateOf(com.milad.vpn.data.Repository.session.username.orEmpty()) }
     var pass by remember { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
+    var registerMode by rememberSaveable { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -225,9 +228,9 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
             ) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(if (english) "Enter the network" else "ورود به شبکه", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (registerMode) { if (english) "Create your account" else "ساخت حساب رایگان" } else { if (english) "Enter the network" else "ورود به شبکه" }, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
-                        if (english) "Use the account your provider gave you." else "با حسابی که مدیر برایتان ساخته وارد شوید.",
+                        if (registerMode) { if (english) "Create an account to get free XNET access." else "حساب بساز تا دسترسی رایگان XNET به‌صورت خودکار فعال شود." } else { if (english) "Sign in with your XNET account." else "با حساب کاربری XNET خود وارد شوید." },
                         color = muted(), fontSize = 13.sp,
                     )
                     OutlinedTextField(
@@ -262,10 +265,18 @@ fun LoginScreen(
                         }
                     }
                     GradientButton(
-                        text = if (english) "Sign in" else "ورود",
+                        text = if (registerMode) { if (english) "Create account" else "ایجاد حساب" } else { if (english) "Sign in" else "ورود" },
                         loading = loading,
-                        onClick = { vibrate(context); onLogin(user, pass) },
+                        onClick = { vibrate(context); if (registerMode) onRegister(user, pass) else onLogin(user, pass) },
                     )
+                    TextButton(
+                        onClick = { registerMode = !registerMode },
+                        enabled = !loading,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (registerMode) { if (english) "Already have an account? Sign in" else "حساب داری؟ وارد شو" }
+                            else { if (english) "New to XNET? Create a free account" else "حساب نداری؟ ثبت‌نام رایگان" })
+                    }
                     OutlinedButton(
                         onClick = { vibrate(context); showImport = true },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
