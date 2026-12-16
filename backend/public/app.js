@@ -31,7 +31,7 @@
   const STATUS = { ACTIVE: ['فعال', 'ok'], BLOCKED: ['مسدود', 'bad'], EXPIRED: ['منقضی', 'warn'], QUOTA_EXCEEDED: ['اتمام حجم', 'warn'] };
   const SOURCE = { manual: 'دستی', subscription: 'Subscription', xui: 'قدیمی' };
   const SCOPE = { all: 'همه کاربران', groups: 'گروه‌ها', users: 'کاربران خاص' };
-  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', providers: 'پنل‌های خارجی', configs: 'لینک‌ها و کانفیگ‌ها', announcements: 'اطلاعیه‌ها', groups: 'گروه‌ها', audit: 'رویدادها', settings: 'تنظیمات' };
+  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', providers: 'پنل‌های خارجی', configs: 'لینک‌ها و کانفیگ‌ها', announcements: 'اطلاعیه‌ها', 'free-access': 'دسترسی رایگان', groups: 'گروه‌ها', audit: 'رویدادها', settings: 'تنظیمات' };
 
   // Small stroke icon set (inline SVG; no external assets, CSP-safe).
   const P = {
@@ -842,6 +842,81 @@
       const field = key === 'guard' ? 'guard_subscription_id' : 'pasarguard_user_id';
       await api('PUT', `/api/admin/${key}/mappings/${userId}`, { [field]: select.value });
       toast('نگاشت کاربر ذخیره شد'); reload();
+    }));
+  };
+
+  // -------------------------------------------------------- free access
+  pages['free-access'] = async () => {
+    const [{ configs }, free] = await Promise.all([
+      api('GET', '/api/admin/configs'),
+      api('GET', '/api/admin/free-access'),
+    ]);
+    const poolIds = new Set(free.configs.map((x) => x.config_id));
+    const available = configs.filter((x) => !poolIds.has(x.id));
+    $('#page').innerHTML = `
+      ${pageHead('دسترسی رایگان', 'مدیریت ثبت‌نام آزاد و تخصیص خودکار کانفیگ به کاربران جدید')}
+      <div class="card" style="padding:18px;margin-bottom:18px">
+        <form id="free-settings" class="grid2">
+          <div class="form-section">تنظیمات ثبت‌نام</div>
+          <label class="switch full"><input type="checkbox" name="enabled" ${free.enabled ? 'checked' : ''}> فعال‌سازی ثبت‌نام رایگان در اپ</label>
+          <label>حجم اولیه هر حساب (GB)<input name="quota" type="number" min="0" max="1000000" step="0.1" value="${free.quota_gb}"><span class="hint">۰ = بدون محدودیت حجم</span></label>
+          <label>مدت اعتبار (روز)<input name="days" type="number" min="1" max="36500" step="1" value="${free.days}"></label>
+          <div class="form-actions full"><button class="btn primary" type="submit">ذخیره تنظیمات</button></div>
+        </form>
+      </div>
+      <div class="section-head"><div><h2>مخزن کانفیگ‌های رایگان</h2><p>هر حساب جدید فقط یک کانفیگ از این فهرست دریافت می‌کند؛ تخصیص برای همان حساب ثابت می‌ماند.</p></div></div>
+      <div class="card" style="padding:18px;margin-bottom:18px">
+        <form id="free-add" class="grid2">
+          <label class="full">انتخاب کانفیگ
+            <select name="config_id" required>
+              <option value="">انتخاب کنید…</option>
+              ${available.map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(x.protocol)} · ${esc(x.endpoint)}</option>`).join('')}
+            </select>
+          </label>
+          <label>حداکثر تعداد تخصیص<input name="capacity" type="number" min="1" max="1000000" value="100" required></label>
+          <div class="form-actions"><button class="btn primary" type="submit" ${available.length ? '' : 'disabled'}>${ic('plus')}افزودن به مخزن</button></div>
+        </form>
+      </div>
+      <div class="table-wrap"><table class="compact"><thead><tr><th>کانفیگ</th><th>پروتکل</th><th>تخصیص</th><th>ظرفیت</th><th>وضعیت</th><th class="actions">عملیات</th></tr></thead><tbody>
+        ${free.configs.map((x) => `<tr>
+          <td><strong>${esc(x.name)}</strong><small class="sub-line">${esc(x.country || x.config_id)}</small></td>
+          <td><bdi>${esc(x.protocol)}</bdi></td>
+          <td class="num">${fa(x.assigned)}</td>
+          <td><input class="free-capacity" data-id="${x.config_id}" type="number" min="1" max="1000000" value="${x.capacity}" style="width:90px"></td>
+          <td>${x.enabled && x.config_enabled ? badge('فعال','ok') : badge('غیرفعال')}</td>
+          <td class="actions"><div class="btn-group">
+            <button class="btn sm ghost" data-free-act="save" data-id="${x.config_id}">ذخیره</button>
+            <button class="btn sm ghost" data-free-act="toggle" data-id="${x.config_id}" data-enabled="${x.enabled ? '1':'0'}">${x.enabled ? 'خاموش‌کردن' : 'فعال‌کردن'}</button>
+            <button class="btn sm danger" data-free-act="del" data-id="${x.config_id}" ${x.assigned ? 'disabled title="به کاربران تخصیص داده شده"' : ''}>حذف</button>
+          </div></td>
+        </tr>`).join('') || '<tr><td colspan="6" class="empty">هنوز کانفیگی به مخزن رایگان اضافه نشده است</td></tr>'}
+      </tbody></table></div>
+      <p class="hint" style="margin-top:12px">ثبت‌نام به‌صورت پیش‌فرض خاموش است. ابتدا کانفیگ‌های مناسب را اضافه و محدودیت‌ها را تنظیم کن، سپس ثبت‌نام را فعال کن.</p>`;
+    $('#free-settings').addEventListener('submit', guard(async (e) => {
+      e.preventDefault(); const form = e.currentTarget;
+      const quota = Number(form.quota.value), days = Number(form.days.value);
+      if (!Number.isFinite(quota) || quota < 0 || !Number.isInteger(days) || days < 1) throw new Error('حجم یا مدت اعتبار نامعتبر است');
+      await api('PUT','/api/admin/settings',{free_registration_enabled:form.enabled.checked,free_access_quota_gb:quota,free_access_days:days});
+      toast('تنظیمات دسترسی رایگان ذخیره شد'); reload();
+    }));
+    $('#free-add').addEventListener('submit', guard(async (e) => {
+      e.preventDefault(); const form = e.currentTarget;
+      await api('POST','/api/admin/free-access/configs',{config_id:+form.config_id.value,capacity:+form.capacity.value});
+      toast('کانفیگ به مخزن رایگان اضافه شد'); reload();
+    }));
+    $('#page').addEventListener('click', guard(async (e) => {
+      const b = e.target.closest('[data-free-act]'); if (!b) return;
+      const id = +b.dataset.id, act = b.dataset.freeAct;
+      if (act === 'save') {
+        const capacity = +$('`.free-capacity[data-id="${id}"]`').value;
+        await api('PUT',`/api/admin/free-access/configs/${id}`,{capacity});
+      } else if (act === 'toggle') {
+        await api('PUT',`/api/admin/free-access/configs/${id}`,{enabled:b.dataset.enabled !== '1'});
+      } else if (act === 'del') {
+        if (!confirmBox('این کانفیگ از مخزن رایگان حذف شود؟')) return;
+        await api('DELETE',`/api/admin/free-access/configs/${id}`);
+      }
+      toast('تغییرات ذخیره شد'); reload();
     }));
   };
 
