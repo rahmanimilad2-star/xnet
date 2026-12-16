@@ -73,6 +73,31 @@ function getUserOr404(id) {
   if (!u) throw new HttpError(404, 'NOT_FOUND', 'کاربر پیدا نشد');
   return u;
 }
+function refreshFreeAssignment(userId) {
+  const db = getDb();
+  const current = db.prepare(`
+    SELECT a.config_id,c.enabled AS config_enabled,f.enabled AS pool_enabled
+    FROM free_access_assignments a
+    JOIN configs c ON c.id=a.config_id
+    JOIN free_access_configs f ON f.config_id=a.config_id
+    WHERE a.user_id=?
+  `).get(userId);
+  if (!current || (current.config_enabled && current.pool_enabled)) return;
+  tx((d) => {
+    const replacement = d.prepare(`
+      SELECT f.config_id FROM free_access_configs f
+      JOIN configs c ON c.id=f.config_id
+      WHERE f.enabled=1 AND c.enabled=1 AND f.config_id<>?
+        AND (SELECT COUNT(*) FROM free_access_assignments a WHERE a.config_id=f.config_id) < f.capacity
+      ORDER BY RANDOM() LIMIT 1
+    `).get(current.config_id);
+    if (!replacement) return;
+    d.prepare('DELETE FROM config_users WHERE user_id=? AND config_id=?').run(userId, current.config_id);
+    d.prepare('INSERT OR IGNORE INTO config_users(config_id,user_id) VALUES (?,?)').run(replacement.config_id, userId);
+    d.prepare('UPDATE free_access_assignments SET config_id=?,assigned_at=? WHERE user_id=?')
+      .run(replacement.config_id, Date.now(), userId);
+  });
+}
 function getConfigOr404(id) {
   const c = getDb().prepare('SELECT * FROM configs WHERE id=?').get(id);
   if (!c) throw new HttpError(404, 'NOT_FOUND', 'کانفیگ پیدا نشد');
@@ -198,7 +223,7 @@ r.post('/api/v1/auth/register', (ctx) => {
     if (e.code === 'SQLITE_CONSTRAINT_UNIQUE') throw new HttpError(409, 'DUPLICATE', 'این نام کاربری قبلاً ثبت شده است');
     throw e;
   }
-  limiter.reset(keys);
+  limiter.fail(keys); // cap successful registrations per IP/username within the configured window
   const user = getUserOr404(userId);
   const issued = sessions.claim(user.id,
     (sid, tv) => sec.signToken({ sub: user.id, role: 'user', tv, sid }, settings.get('user_token_ttl_hours')),
@@ -273,6 +298,7 @@ r.get('/api/v1/usage', requireUser, (ctx) => {
 });
 
 r.get('/api/v1/configs', requireUser, (ctx) => {
+  refreshFreeAssignment(ctx.user.id);
   const account = accountView(ctx.user);
   if (account.status !== 'ACTIVE') throw new HttpError(403, account.status, account.status_message, { account });
   const list = allowedConfigs(ctx.user).map((c) => {
