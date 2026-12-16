@@ -129,6 +129,7 @@ function adminUserView(u) {
     device_session_active: sessions.status(u.id, u.token_version).active,
     device_session_expires_at: sessions.status(u.id, u.token_version).expires_at,
     config_ids: configIds, allowed_config_count: allowedConfigs(u).length,
+    free_access: getDb().prepare('SELECT config_id,assigned_at FROM free_access_assignments WHERE user_id=?').get(u.id) || null,
     online: (acc.rate_up_bps + acc.rate_down_bps) > 0,
     xui_clients: [], provision_error: null, // compatibility fields only; no external XUI calls
     subscriptions: getDb().prepare("SELECT id,name,url,enabled,last_error,last_count FROM subscriptions WHERE scope='users' AND user_ids LIKE ?").all(`%${u.id}%`),
