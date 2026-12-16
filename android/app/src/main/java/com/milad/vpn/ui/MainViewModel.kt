@@ -304,6 +304,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+
+    fun register(username: String, password: String) {
+        if (username.isBlank() || password.isBlank()) { _ui.value = _ui.value.copy(loginError = "نام کاربری و رمز عبور را وارد کنید"); return }
+        _ui.value = _ui.value.copy(loading = true, loginError = null, loginErrorCode = null)
+        viewModelScope.launch {
+            try {
+                flushPendingRelease() // free this phone's previous session first, if a sign-out was offline
+                val (token, acc) = Repository.api.register(username.trim(), password)
+                Repository.session.offlineMode = false
+                Repository.session.token = token
+                Repository.session.username = acc.username
+                Repository.session.password = password
+                Repository.session.saveOfflineCredential(acc.username, password)
+                Repository.session.saveAccount(acc)
+                Repository.publishAccount(acc)
+                _ui.value = UiState(loggedIn = true, account = acc)
+                startSync()
+            } catch (e: ApiException) {
+                val serverUnavailable = e.code == "NETWORK" || e.httpStatus in 500..599
+                if (serverUnavailable && Repository.session.verifyOfflineCredential(username, password)) {
+                    if (Repository.session.canContinueOffline()) {
+                        Repository.session.offlineMode = true
+                        val cached = Repository.session.loadConfigs()
+                        val account = Repository.session.loadAccount()
+                        if (account != null) Repository.publishAccount(account)
+                        _ui.value = _ui.value.copy(
+                            loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
+                            account = account, configs = cached?.configs.orEmpty(),
+                            subscriptionUsage = cached?.subscriptionUsage.orEmpty(),
+                            supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
+                            info = "حساب ساخته شد و ورود انجام شد.",
+                        )
+                    } else {
+                        _ui.value = _ui.value.copy(loading = false, loginError = "اطلاعات ذخیره‌شده حساب یا کانفیگ معتبر نیست؛ ورود آفلاین ممکن نیست.")
+                    }
+                } else {
+                    _ui.value = _ui.value.copy(
+                        loading = false,
+                        loginError = if (serverUnavailable) "سرور در دسترس نیست و اطلاعات ورود آفلاین معتبری روی این گوشی ذخیره نشده است." else e.message,
+                        loginErrorCode = e.code,
+                    )
+                }
+            }
+        }
+    }
+
     /** Refresh account + configs now, then every sync_after_seconds (server-defined). */
     private fun startSync() {
         syncJob?.cancel()
