@@ -211,11 +211,41 @@ async function refreshSubscription(sub, fetcher = fetchText) {
 }
 
 async function refreshAll(log = console.log) {
-  const subs = getDb().prepare('SELECT * FROM subscriptions WHERE enabled=1').all();
-  for (const s of subs) {
+  const rows = getDb().prepare('SELECT * FROM subscriptions WHERE enabled=1').all();
+  const assigned = new Map();
+
+  // Single-user subscriptions also carry private Subscription-Userinfo headers.
+  // Refresh them through the user-aware path so configs and usage metadata are
+  // fetched from the same upstream response. Shared subscriptions remain generic.
+  for (const s of rows) {
+    let ids = [];
+    try { ids = JSON.parse(s.user_ids || '[]'); } catch { /* malformed assignment: generic refresh below */ }
+    const userId = Array.isArray(ids) && ids.length === 1 ? Number(ids[0]) : 0;
+    if (s.scope === 'users' && Number.isSafeInteger(userId) && userId > 0) {
+      if (!assigned.has(userId)) assigned.set(userId, []);
+      assigned.get(userId).push(s);
+      continue;
+    }
+
     const r = await refreshSubscription(s);
     if (!r.ok) log(`[subscription] ${s.name}: ${r.error}`);
     else if (r.added || r.removed) audit('system', 'subscription.refresh', `subscription:${s.id}`, { added: r.added, removed: r.removed });
+  }
+
+  // Runs server-side without requiring an app login. If upstream omits or sends
+  // invalid Userinfo, preserve the previous usage values but still refresh configs.
+  const userSubs = require('./user-subscription-refresh');
+  for (const [userId, userSubscriptions] of assigned) {
+    try {
+      await userSubs.refreshUser(userId);
+    } catch (e) {
+      log(`[subscription-userinfo] user ${userId}: ${e.message}`);
+      for (const s of userSubscriptions) {
+        const r = await refreshSubscription(s);
+        if (!r.ok) log(`[subscription] ${s.name}: ${r.error}`);
+        else if (r.added || r.removed) audit('system', 'subscription.refresh', `subscription:${s.id}`, { added: r.added, removed: r.removed });
+      }
+    }
   }
 }
 

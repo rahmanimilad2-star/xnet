@@ -14,9 +14,13 @@ openDb(':memory:');
 const { hashPassword } = require('../src/security');
 const { createServer } = require('../src/app');
 const { parseUserinfo } = require('../src/user-subscription-refresh');
+const { refreshAll } = require('../src/subscriptions');
 
 const GB = 1024 ** 3; const DAY = 86400000;
 const L1 = 'vless://a3482e88-686a-4a58-8126-99c9df64b7bf@nl.example.com:443?type=ws&security=tls&sni=nl.example.com&path=%2Fws#NL-ui';
+const L2 = 'vless://b3482e88-686a-4a58-8126-99c9df64b7bf@de.example.com:443?type=ws&security=tls&sni=de.example.com&path=%2Fws#DE-ui';
+let subBody = L1;
+let userSaSubId;
 let header = null; // Subscription-Userinfo sent by the fake upstream
 let base, app, up, cookie;
 
@@ -53,7 +57,7 @@ test.before(async () => {
   up = http.createServer((req, res) => {
     const h = { 'Content-Type': 'text/plain' };
     if (header) h['Subscription-Userinfo'] = header;
-    res.writeHead(200, h); res.end(L1);
+    res.writeHead(200, h); res.end(subBody);
   });
   await new Promise((r) => up.listen(0, '127.0.0.1', r));
   const r = await fetch(base + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'AdminPass123!' }) });
@@ -71,7 +75,7 @@ test('parseUserinfo is strict', () => {
 
 test('no stored userinfo: field is null, old fields unchanged (usage_known=false)', async () => {
   await makeUser('user_sa', 10, 30); const uid = getDb().prepare("SELECT id FROM users WHERE username='user_sa'").get().id;
-  await addSub('user_sa', [uid]);
+  userSaSubId = await addSub('user_sa', [uid]);
   const t = await login('user_sa');
   const a = (await call('GET', '/api/v1/account', { auth: t })).body.account;
   assert.equal(a.usage_known, false);
@@ -99,6 +103,28 @@ test('refresh stores userinfo; account exposes backend-computed values; status/q
   // also delivered in /configs account
   const c = await call('GET', '/api/v1/configs', { auth: token });
   assert.equal(c.status, 200); assert.equal(c.body.account.subscription_userinfo.used_bytes, 4 * GB);
+});
+
+test('scheduled sync refreshes a single-user subscription and its usage without an app request', async () => {
+  const uid = getDb().prepare("SELECT id FROM users WHERE username='user_sa'").get().id;
+  getDb().prepare('DELETE FROM user_sessions WHERE user_id=?').run(uid);
+  const expireSec = Math.floor((Date.now() + 18 * DAY) / 1000);
+  header = userinfo({ up: 2 * GB, down: 5 * GB, total: 25 * GB, expire: expireSec });
+  subBody = L2;
+
+  // This is the same refreshAll() entry point used by the 30-minute server scheduler.
+  // No app token/session is present: the backend performs the refresh independently.
+  await refreshAll(() => {});
+
+  const usage = getDb().prepare('SELECT * FROM subscription_userinfo WHERE subscription_id=? AND user_id=?').get(userSaSubId, uid);
+  assert.ok(usage, 'scheduled refresh stored upstream usage');
+  assert.equal(usage.upload_bytes, 2 * GB);
+  assert.equal(usage.download_bytes, 5 * GB);
+  assert.equal(usage.total_bytes, 25 * GB);
+  assert.equal(usage.expire_at, expireSec * 1000);
+
+  const config = getDb().prepare('SELECT link FROM configs WHERE subscription_id=?').get(userSaSubId);
+  assert.equal(config.link, L2, 'scheduled refresh also updated the config list');
 });
 
 test('upstream says exhausted and expired: user is NOT made QUOTA_EXCEEDED/EXPIRED, configs still allowed', async () => {
