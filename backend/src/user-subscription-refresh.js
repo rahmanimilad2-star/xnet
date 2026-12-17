@@ -45,7 +45,7 @@ function usageFor(userId) {
 }
 
 const inFlight = new Set();
-async function refreshUser(userId, reauthorize) {
+async function refreshUser(userId, reauthorize = () => {}) {
   if (inFlight.has(userId)) throw new HttpError(409, 'REFRESH_IN_PROGRESS', 'بروزرسانی اشتراک در حال انجام است.');
   const selected = owned(userId);
   if (!selected.length) throw new HttpError(404, 'NO_USER_SUBSCRIPTION', 'اشتراک اختصاصی فعالی برای این حساب وجود ندارد.');
