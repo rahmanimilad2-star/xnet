@@ -290,7 +290,14 @@ fun MainScaffold(
                     unreadAnnouncementCount = ui.unreadAnnouncementCount,
                     onOpenAnnouncements = { showAnnouncements = true },
                 ) { vm.toggle(onStartVpn) }
-                1 -> ServersScreen(ui, english, vm::selectConfig, connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null, pingMs = vpn.pingMs, onRefresh = vm::refreshAccountNow, onHideConfig = vm::hideConfig)
+                1 -> ServersScreen(
+                    ui, english, vm::selectConfig,
+                    connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null,
+                    busyConfigId = if (vpn.phase != Phase.DISCONNECTED) vpn.configId else null,
+                    pingMs = vpn.pingMs,
+                    onRefresh = vm::refreshAccountNow,
+                    onHideConfig = vm::hideConfig,
+                )
                 else -> AccountScreen(
                     acc = ui.account, english = english, darkMode = darkMode,
                     supportTelegram = ui.supportTelegram,
@@ -1143,7 +1150,7 @@ private fun localNum(n: Number, english: Boolean): String = if (english) n.toStr
 @Composable
 fun ServersScreen(
     ui: UiState, english: Boolean, onSelect: (Long) -> Unit,
-    connectedId: Long? = null, pingMs: Long? = null,
+    connectedId: Long? = null, busyConfigId: Long? = connectedId, pingMs: Long? = null,
     onRefresh: () -> Unit = {}, onHideConfig: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -1167,7 +1174,7 @@ fun ServersScreen(
                 id = c.id,
                 title = c.name,
                 english = english,
-                deletable = connectedId != c.id,
+                deletable = busyConfigId != c.id,
                 onDelete = { onHideConfig(c.id) },
             ) {
                 ServerRow(
