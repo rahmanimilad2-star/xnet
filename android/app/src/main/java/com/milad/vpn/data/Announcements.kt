@@ -24,7 +24,7 @@ data class Announcement(
 /** A cached snapshot; unread count is derived from the same list to avoid badge drift. */
 data class AnnouncementBundle(
     val announcements: List<Announcement>,
-    private val serverUnreadCount: Int? = null,
+    val serverUnreadCount: Int? = null,
 ) {
     val unreadCount: Int
         get() = serverUnreadCount?.coerceAtLeast(0) ?: announcements.count { !it.isRead }
