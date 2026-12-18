@@ -79,11 +79,8 @@ class SessionStore(context: Context) {
 
     fun visibleBundle(bundle: ConfigBundle): ConfigBundle = bundle.filteredForDevice(hiddenConfigIds)
 
-    fun loadVisibleConfigs(): List<VpnConfig> = visibleBundle(loadConfigs() ?: ConfigBundle(
-        configs = emptyList(),
-        version = "",
-        syncAfterSeconds = 300,
-    )).configs
+    fun loadVisibleConfigs(): List<VpnConfig> =
+        loadConfigs()?.let { visibleBundle(it).configs }.orEmpty()
 
     /** Cache announcement content and per-user read flags in encrypted preferences. */
     fun saveAnnouncements(bundle: AnnouncementBundle) {
