@@ -1536,8 +1536,8 @@ private fun SwipeRevealServerRow(
             title = { Text(if (english) "Hide this location?" else "این لوکیشن حذف شود؟") },
             text = {
                 Text(
-                    if (english) "“$title” will be hidden on this device only. The subscription and server configuration will not be changed."
-                    else "«$title» فقط از فهرست این دستگاه پنهان می‌شود؛ اشتراک و کانفیگ روی سرور حذف نمی‌شوند.",
+                    if (english) "“$title” will be hidden on this device for the current app session. It will return after an app restart or subscription refresh. Nothing is deleted from the server."
+                    else "«$title» فقط تا پایان اجرای فعلی اپ از فهرست این دستگاه پنهان می‌شود؛ با بازکردن دوباره اپ یا بروزرسانی اشتراک برمی‌گردد و چیزی از سرور حذف نمی‌شود.",
                 )
             },
             confirmButton = {
