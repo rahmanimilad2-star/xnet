@@ -31,8 +31,8 @@ data class AnnouncementBundle(
 
     companion object {
         fun from(j: JSONObject): AnnouncementBundle {
-            val arr = j.optJSONArray("announcements")
-            val list = if (arr == null) emptyList() else (0 until arr.length()).map { Announcement.from(arr.getJSONObject(it)) }
+            val arr = j.optJSONArray("announcements") ?: return AnnouncementBundle(emptyList(), 0)
+            val list = (0 until arr.length()).map { Announcement.from(arr.getJSONObject(it)) }
             val unread = if (j.has("unread_count")) j.optInt("unread_count").coerceAtLeast(0) else null
             return AnnouncementBundle(list, unread)
         }
