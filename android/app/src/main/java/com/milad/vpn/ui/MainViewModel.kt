@@ -75,6 +75,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Refresh account + configs now, then every sync_after_seconds (server-defined). */
     private fun startSync() {
+        startAnnouncementSync()
         syncJob?.cancel()
         syncJob = viewModelScope.launch {
             while (isActive) {
@@ -116,7 +117,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 Repository.api.markAnnouncementRead(id)
-                val updated = AnnouncementBundle(current.map { if (it.id == id) it.copy(isRead = true) else it })
+                val latest = _ui.value.announcements
+                val updated = AnnouncementBundle(latest.map { if (it.id == id) it.copy(isRead = true) else it })
                 Repository.session.saveAnnouncements(updated)
                 _ui.value = _ui.value.copy(
                     announcements = updated.announcements,
@@ -183,8 +185,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 blockMessage = null,
                 blockCode = null,
                 info = null,
-                // the service may have switched a removed manual location back to Auto
-                selectedConfigId = Repository.session.selectedConfigId,
             )
             if (oldVersion != null && oldVersion != bundle.version && vpn.value.phase != Phase.DISCONNECTED) {
                 // Only a signal: the service compares with the RUNNING config and reconnects only if it changed/was removed.
