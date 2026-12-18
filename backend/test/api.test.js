@@ -231,8 +231,8 @@ test('announcements: authenticated delivery, per-user unread state and admin con
     addNotice.run(`Bulk notice ${i}`, 'Test message', now, now);
   }
   r = await call('GET', '/api/v1/announcements', { token: aliToken });
-  assert.equal(r.body.announcements.length, 101);
-  assert.equal(r.body.unread_count, 101, 'unread badge includes announcements outside the fetched page');
+  assert.equal(r.body.announcements.length, 102);
+  assert.equal(r.body.unread_count, 101, 'the already-read notice is excluded from the unread badge');
 
   r = await call('PUT', `/api/admin/announcements/${id}`, {
     cookie: adminCookie, body: { enabled: false },
