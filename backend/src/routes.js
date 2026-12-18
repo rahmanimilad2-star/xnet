@@ -223,6 +223,36 @@ r.get('/api/v1/configs', requireUser, (ctx) => {
   return { account, configs: list, version: require('node:crypto').createHash('sha1').update(version).digest('hex'), sync_after_seconds: CONFIG_SYNC_SECONDS, subscription_usage: userSubs.usageFor(ctx.user.id), support_telegram: settings.get('support_telegram') };
 });
 
+// Announcement delivery is account-scoped; read receipts never affect another user.
+r.get('/api/v1/announcements', requireUser, (ctx) => {
+  const announcements = getDb().prepare(`
+    SELECT a.id, a.title, a.body, a.created_at,
+           CASE WHEN ar.user_id IS NULL THEN 0 ELSE 1 END AS is_read
+    FROM announcements a
+    LEFT JOIN announcement_reads ar
+      ON ar.announcement_id = a.id AND ar.user_id = ?
+    WHERE a.enabled = 1
+    ORDER BY a.created_at DESC, a.id DESC
+    LIMIT 100
+  `).all(ctx.user.id).map((a) => ({ ...a, is_read: !!a.is_read }));
+  return { announcements, unread_count: announcements.filter((a) => !a.is_read).length };
+});
+
+r.post('/api/v1/announcements/:id/read', requireUser, (ctx) => {
+  const id = v.int(ctx.params.id, 'شناسه اطلاعیه', { min: 1 });
+  const exists = getDb().prepare('SELECT id FROM announcements WHERE id=? AND enabled=1').get(id);
+  if (!exists) throw new HttpError(404, 'NOT_FOUND', 'اطلاعیه پیدا نشد');
+  getDb().prepare('INSERT OR IGNORE INTO announcement_reads(announcement_id,user_id,read_at) VALUES (?,?,?)')
+    .run(id, ctx.user.id, Date.now());
+  const unread = getDb().prepare(`
+    SELECT COUNT(*) AS n FROM announcements a
+    WHERE a.enabled=1 AND NOT EXISTS (
+      SELECT 1 FROM announcement_reads ar WHERE ar.announcement_id=a.id AND ar.user_id=?
+    )
+  `).get(ctx.user.id).n;
+  return { ok: true, unread_count: unread };
+});
+
 r.post('/api/v1/events', requireUser, (ctx) => {
   const type = v.oneOf(ctx.body.type, 'نوع رویداد', ['connected', 'disconnected', 'failed']);
   const configId = v.int(ctx.body.config_id, 'کانفیگ', { min: 1, optional: true });
@@ -293,6 +323,51 @@ r.put('/api/admin/settings', requireAdmin, (ctx) => {
   } catch (e) {
     throw new HttpError(400, 'VALIDATION', e.message);
   }
+});
+
+// Global announcements managed by administrators. Content is plain text (never HTML).
+function adminAnnouncementView(a) {
+  return {
+    id: a.id, title: a.title, body: a.body, enabled: !!a.enabled,
+    created_at: a.created_at, updated_at: a.updated_at,
+    read_count: getDb().prepare('SELECT COUNT(*) AS n FROM announcement_reads WHERE announcement_id=?').get(a.id).n,
+  };
+}
+r.get('/api/admin/announcements', requireAdmin, () => ({
+  announcements: getDb().prepare('SELECT * FROM announcements ORDER BY created_at DESC, id DESC')
+    .all().map(adminAnnouncementView),
+}));
+r.post('/api/admin/announcements', requireAdmin, (ctx) => {
+  const title = v.str(ctx.body.title, 'عنوان اطلاعیه', { min: 1, max: 120 });
+  const body = v.str(ctx.body.body, 'متن اطلاعیه', { min: 1, max: 4000 });
+  const enabled = v.bool(ctx.body.enabled, 'وضعیت', { optional: true });
+  const now = Date.now();
+  const result = getDb().prepare('INSERT INTO announcements(title,body,enabled,created_at,updated_at) VALUES (?,?,?,?,?)')
+    .run(title, body, enabled === false ? 0 : 1, now, now);
+  const id = Number(result.lastInsertRowid);
+  audit(`admin:${ctx.admin.username}`, 'announcement.create', `announcement:${id}`, { title }, ctx.ip);
+  ctx.status = 201;
+  return { announcement: adminAnnouncementView(getDb().prepare('SELECT * FROM announcements WHERE id=?').get(id)) };
+});
+r.put('/api/admin/announcements/:id', requireAdmin, (ctx) => {
+  const id = v.int(ctx.params.id, 'شناسه اطلاعیه', { min: 1 });
+  const current = getDb().prepare('SELECT * FROM announcements WHERE id=?').get(id);
+  if (!current) throw new HttpError(404, 'NOT_FOUND', 'اطلاعیه پیدا نشد');
+  const title = ctx.body.title === undefined ? current.title : v.str(ctx.body.title, 'عنوان اطلاعیه', { min: 1, max: 120 });
+  const body = ctx.body.body === undefined ? current.body : v.str(ctx.body.body, 'متن اطلاعیه', { min: 1, max: 4000 });
+  const enabled = ctx.body.enabled === undefined ? !!current.enabled : v.bool(ctx.body.enabled, 'وضعیت');
+  getDb().prepare('UPDATE announcements SET title=?,body=?,enabled=?,updated_at=? WHERE id=?')
+    .run(title, body, enabled ? 1 : 0, Date.now(), id);
+  audit(`admin:${ctx.admin.username}`, 'announcement.update', `announcement:${id}`, { enabled }, ctx.ip);
+  return { announcement: adminAnnouncementView(getDb().prepare('SELECT * FROM announcements WHERE id=?').get(id)) };
+});
+r.delete('/api/admin/announcements/:id', requireAdmin, (ctx) => {
+  const id = v.int(ctx.params.id, 'شناسه اطلاعیه', { min: 1 });
+  const current = getDb().prepare('SELECT * FROM announcements WHERE id=?').get(id);
+  if (!current) throw new HttpError(404, 'NOT_FOUND', 'اطلاعیه پیدا نشد');
+  getDb().prepare('DELETE FROM announcements WHERE id=?').run(id);
+  audit(`admin:${ctx.admin.username}`, 'announcement.delete', `announcement:${id}`, { title: current.title }, ctx.ip);
+  return { ok: true };
 });
 
 r.post('/api/admin/password', requireAdmin, (ctx) => {
