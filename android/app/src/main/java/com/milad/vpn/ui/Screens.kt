@@ -1334,7 +1334,7 @@ private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> 
         )
         if (unreadCount > 0) {
             Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp)
+                Modifier.align(AbsoluteAlignment.TopRight).absoluteOffset(x = 3.dp, y = (-3).dp)
                     .clip(CircleShape)
                     .background(Bad)
                     .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
@@ -1507,7 +1507,7 @@ private fun SwipeRevealServerRow(
                 )
             }
             Box(
-                Modifier.fillMaxWidth().offset(x = shift).then(
+                Modifier.fillMaxWidth().absoluteOffset(x = shift).then(
                     if (deletable) Modifier.pointerInput(id) {
                         detectHorizontalDragGestures(
                             onDragStart = { dragDistance = 0f },
