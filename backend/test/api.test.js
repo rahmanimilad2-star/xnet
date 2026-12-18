@@ -224,6 +224,16 @@ test('announcements: authenticated delivery, per-user unread state and admin con
   r = await call('GET', '/api/v1/announcements', { token: saraToken });
   assert.equal(r.body.announcements[0].is_read, false);
 
+  // The badge count covers the full active feed even though the client list is capped at 100.
+  const addNotice = getDb().prepare('INSERT INTO announcements(title,body,enabled,created_at,updated_at) VALUES (?,?,1,?,?)');
+  for (let i = 0; i < 101; i++) {
+    const now = Date.now() + i;
+    addNotice.run(`Bulk notice ${i}`, 'Test message', now, now);
+  }
+  r = await call('GET', '/api/v1/announcements', { token: aliToken });
+  assert.equal(r.body.announcements.length, 100);
+  assert.equal(r.body.unread_count, 101, 'unread badge includes announcements outside the fetched page');
+
   r = await call('PUT', `/api/admin/announcements/${id}`, {
     cookie: adminCookie, body: { enabled: false },
   });
