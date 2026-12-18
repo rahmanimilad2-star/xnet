@@ -140,7 +140,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val hidden = Repository.session.hiddenConfigIds + id
         Repository.session.hiddenConfigIds = hidden
         Repository.session.loadConfigs()?.let { cached ->
-            Repository.session.saveConfigs(cached.copy(configs = cached.configs.filterNot { it.id in hidden }))
+            Repository.session.saveConfigs(Repository.session.visibleBundle(cached))
         }
         val selected = if (_ui.value.selectedConfigId == id) -1L else _ui.value.selectedConfigId
         if (selected != _ui.value.selectedConfigId) Repository.session.selectedConfigId = selected
@@ -148,6 +148,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             configs = _ui.value.configs.filterNot { it.id == id },
             selectedConfigId = selected,
         )
+        if (status.phase != Phase.DISCONNECTED) AppVpnService.reload(getApplication())
     }
 
     fun refreshNow() { viewModelScope.launch { refresh() } }
@@ -170,8 +171,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val (acc, bundle) = Repository.api.configs()
             val oldVersion = Repository.session.loadConfigs()?.version
-            val hiddenIds = Repository.session.hiddenConfigIds
-            val visibleBundle = bundle.copy(configs = bundle.configs.filterNot { it.id in hiddenIds })
+            val visibleBundle = Repository.session.visibleBundle(bundle)
             val selectedId = if (Repository.session.selectedConfigId in hiddenIds) -1L else Repository.session.selectedConfigId
             if (selectedId != Repository.session.selectedConfigId) Repository.session.selectedConfigId = selectedId
             Repository.session.saveConfigs(visibleBundle)
