@@ -294,6 +294,7 @@ fun MainScaffold(
                     ui, english, vm::selectConfig,
                     connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null,
                     busyConfigId = if (vpn.phase != Phase.DISCONNECTED) vpn.configId else null,
+                    canHideLocations = vpn.phase == Phase.DISCONNECTED || vpn.configId != null,
                     pingMs = vpn.pingMs,
                     onRefresh = vm::refreshAccountNow,
                     onHideConfig = vm::hideConfig,
@@ -1150,7 +1151,8 @@ private fun localNum(n: Number, english: Boolean): String = if (english) n.toStr
 @Composable
 fun ServersScreen(
     ui: UiState, english: Boolean, onSelect: (Long) -> Unit,
-    connectedId: Long? = null, busyConfigId: Long? = connectedId, pingMs: Long? = null,
+    connectedId: Long? = null, busyConfigId: Long? = connectedId,
+    canHideLocations: Boolean = true, pingMs: Long? = null,
     onRefresh: () -> Unit = {}, onHideConfig: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -1174,7 +1176,7 @@ fun ServersScreen(
                 id = c.id,
                 title = c.name,
                 english = english,
-                deletable = busyConfigId != c.id,
+                deletable = canHideLocations && busyConfigId != c.id,
                 onDelete = { onHideConfig(c.id) },
             ) {
                 ServerRow(
