@@ -17,7 +17,7 @@ class AnnouncementModelTest {
             ]}"""
         ))
         assertEquals(3, bundle.announcements.size)
-        assertEquals(99, bundle.unreadCount, "server count includes unread announcements outside the first page")
+        assertEquals("server count includes unread announcements outside the first page", 99, bundle.unreadCount)
         assertFalse(bundle.announcements[0].isRead)
         assertTrue(bundle.announcements[1].isRead)
     }
@@ -38,7 +38,7 @@ class AnnouncementModelTest {
         assertEquals(0, bundle.unreadCount)
     }
 
-    @Test fun locallyHiddenConfigsStayOutOfTheListAndChangeTheEffectiveVersion() {
+    @Test fun temporaryHiddenConfigsStayOutOfTheListAndChangeTheEffectiveVersion() {
         val configs = listOf(
             com.milad.vpn.data.VpnConfig(1, "One", "NL", "vless", 1, "{}"),
             com.milad.vpn.data.VpnConfig(2, "Two", "DE", "vless", 2, "{}"),
