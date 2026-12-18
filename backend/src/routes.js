@@ -235,7 +235,15 @@ r.get('/api/v1/announcements', requireUser, (ctx) => {
     ORDER BY a.created_at DESC, a.id DESC
     LIMIT 100
   `).all(ctx.user.id).map((a) => ({ ...a, is_read: !!a.is_read }));
-  return { announcements, unread_count: announcements.filter((a) => !a.is_read).length };
+  const unreadCount = getDb().prepare(`
+    SELECT COUNT(*) AS n
+    FROM announcements a
+    WHERE a.enabled=1 AND NOT EXISTS (
+      SELECT 1 FROM announcement_reads ar
+      WHERE ar.announcement_id=a.id AND ar.user_id=?
+    )
+  `).get(ctx.user.id).n;
+  return { announcements, unread_count: unreadCount };
 });
 
 r.post('/api/v1/announcements/:id/read', requireUser, (ctx) => {
