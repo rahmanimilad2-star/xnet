@@ -167,6 +167,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // A successful explicit subscription refresh restores temporarily hidden locations.
                 Repository.session.clearHiddenConfigIds()
                 refresh()
+                if (vpn.value.phase != Phase.DISCONNECTED) {
+                    AppVpnService.reload(getApplication())
+                }
             } catch (e: ApiException) {
                 if (e.code == "UNAUTHORIZED") logout(releaseOnServer = false)
                 else _ui.value = _ui.value.copy(info = e.message)
