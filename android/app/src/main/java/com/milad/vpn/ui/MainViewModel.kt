@@ -147,9 +147,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val hidden = Repository.session.hiddenConfigIds + id
         Repository.session.hiddenConfigIds = hidden
-        Repository.session.loadConfigs()?.let { cached ->
-            Repository.session.saveConfigs(Repository.session.visibleBundle(cached))
-        }
         val selected = if (_ui.value.selectedConfigId == id) -1L else _ui.value.selectedConfigId
         if (selected != _ui.value.selectedConfigId) Repository.session.selectedConfigId = selected
         _ui.value = _ui.value.copy(
@@ -167,6 +164,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         manualRefreshJob = viewModelScope.launch {
             try {
                 Repository.api.refreshSubscription()
+                // A successful explicit subscription refresh restores temporarily hidden locations.
+                Repository.session.clearHiddenConfigIds()
                 refresh()
             } catch (e: ApiException) {
                 if (e.code == "UNAUTHORIZED") logout(releaseOnServer = false)
@@ -182,7 +181,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val visibleBundle = Repository.session.visibleBundle(bundle)
             val selectedId = if (Repository.session.selectedConfigId in Repository.session.hiddenConfigIds) -1L else Repository.session.selectedConfigId
             if (selectedId != Repository.session.selectedConfigId) Repository.session.selectedConfigId = selectedId
-            Repository.session.saveConfigs(visibleBundle)
+            // Keep the complete server snapshot encrypted; local hides are only a transient view filter.
+            Repository.session.saveConfigs(bundle)
             Repository.publishAccount(acc)
             _ui.value = _ui.value.copy(
                 account = acc,
