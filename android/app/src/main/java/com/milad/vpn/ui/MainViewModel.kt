@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class UiState(
     val loggedIn: Boolean = Repository.isLoggedIn,
@@ -48,6 +50,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var syncJob: Job? = null
     private var manualRefreshJob: Job? = null
     private var announcementJob: Job? = null
+    private val announcementMutex = Mutex()
 
     init {
         if (Repository.isLoggedIn) startSync() else viewModelScope.launch { flushPendingRelease() }
@@ -96,7 +99,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun refreshAnnouncements() {
+    private suspend fun refreshAnnouncements() = announcementMutex.withLock {
         try {
             val bundle = Repository.api.announcements()
             Repository.session.saveAnnouncements(bundle)
@@ -111,21 +114,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun markAnnouncementRead(id: Long) {
-        val current = _ui.value.announcements
-        val item = current.firstOrNull { it.id == id } ?: return
-        if (item.isRead) return
         viewModelScope.launch {
-            try {
-                Repository.api.markAnnouncementRead(id)
-                val latest = _ui.value.announcements
-                val updated = AnnouncementBundle(latest.map { if (it.id == id) it.copy(isRead = true) else it })
-                Repository.session.saveAnnouncements(updated)
-                _ui.value = _ui.value.copy(
-                    announcements = updated.announcements,
-                    unreadAnnouncementCount = updated.unreadCount,
-                )
-            } catch (e: ApiException) {
-                if (e.code != "NETWORK") _ui.value = _ui.value.copy(info = e.message)
+            announcementMutex.withLock {
+                val current = _ui.value.announcements
+                val item = current.firstOrNull { it.id == id } ?: return@withLock
+                if (item.isRead) return@withLock
+                try {
+                    val unreadCount = Repository.api.markAnnouncementRead(id)
+                    val latest = _ui.value.announcements
+                    val updated = AnnouncementBundle(
+                        latest.map { if (it.id == id) it.copy(isRead = true) else it },
+                        unreadCount,
+                    )
+                    Repository.session.saveAnnouncements(updated)
+                    _ui.value = _ui.value.copy(
+                        announcements = updated.announcements,
+                        unreadAnnouncementCount = updated.unreadCount,
+                    )
+                } catch (e: ApiException) {
+                    if (e.code != "NETWORK") _ui.value = _ui.value.copy(info = e.message)
+                }
             }
         }
     }
