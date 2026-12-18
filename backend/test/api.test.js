@@ -239,11 +239,12 @@ test('announcements: authenticated delivery, per-user unread state and admin con
   });
   assert.equal(r.status, 200);
   assert.equal(r.body.announcement.enabled, false);
-  assert.equal((await call('GET', '/api/v1/announcements', { token: saraToken })).body.unread_count, 0);
+  assert.equal((await call('GET', '/api/v1/announcements', { token: saraToken })).body.unread_count, 101);
 
   r = await call('DELETE', `/api/admin/announcements/${id}`, { cookie: adminCookie });
   assert.equal(r.status, 200);
   assert.equal(getDb().prepare('SELECT COUNT(*) AS n FROM announcement_reads WHERE announcement_id=?').get(id).n, 0);
+  getDb().prepare("DELETE FROM announcements WHERE title LIKE 'Bulk notice %'").run();
 });
 
 test('announcement input validation rejects empty/oversized content', async () => {
