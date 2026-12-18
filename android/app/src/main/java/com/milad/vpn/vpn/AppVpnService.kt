@@ -250,10 +250,11 @@ class AppVpnService : VpnService() {
         // 1) refresh from the backend (bounded; transient failure -> encrypted cache)
         val refreshed = refresh(generation)
         if (refreshed is Refresh.Stopped || !isCurrent(generation)) return null
-        val bundle = Repository.session.loadConfigs()
+        val cachedBundle = Repository.session.loadConfigs()
+        val bundle = cachedBundle?.let { Repository.session.visibleBundle(it) }
         val version = bundle?.version
 
-        // 2) validate
+        // 2) validate the currently visible locations, excluding only temporary in-memory hides.
         val all = bundle?.configs.orEmpty()
         val valid = ServerSelector.validConfigs(all)
         if (valid.isEmpty()) {
@@ -447,7 +448,7 @@ class AppVpnService : VpnService() {
             // 2) UI saved a new bundle or changed the selection
             if (pendingReevaluate) {
                 pendingReevaluate = false
-                when (val e = evaluate(generation, running, knownVersion, Repository.session.loadConfigs())) {
+                when (val e = evaluate(generation, running, knownVersion, Repository.session.loadConfigs()?.let { Repository.session.visibleBundle(it) })) {
                     is Eval.Keep -> { running = e.running; knownVersion = e.version }
                     is Eval.Act -> return e.next
                     Eval.Ended -> return null
@@ -621,9 +622,9 @@ class AppVpnService : VpnService() {
         }
         if (res == null) return cacheOrStop(null)
         res.getOrNull()?.let { (account, bundle) ->
-            // Local hidden locations must stay excluded from both the encrypted cache and Auto failover.
+            // Save the complete server list so temporary hides can be restored after an app update.
             val visibleBundle = Repository.session.visibleBundle(bundle)
-            val saved = owner.ifCurrent(generation) { Repository.session.saveConfigs(visibleBundle) } != null
+            val saved = owner.ifCurrent(generation) { Repository.session.saveConfigs(bundle) } != null
             if (!saved) return Refresh.Stopped
             Repository.publishAccount(account)
             return Refresh.Fresh(visibleBundle)
