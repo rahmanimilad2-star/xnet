@@ -89,13 +89,19 @@ class SessionStore(context: Context) {
                     .put("is_read", a.isRead))
             }
         }
-        prefs.edit().putString("announcements", arr.toString()).apply()
+        prefs.edit().putString("announcements", JSONObject()
+            .put("list", arr)
+            .put("unread_count", bundle.unreadCount)
+            .toString()).apply()
     }
 
     fun loadAnnouncements(): AnnouncementBundle? = prefs.getString("announcements", null)?.let { raw ->
         runCatching {
-            val arr = JSONArray(raw)
-            AnnouncementBundle((0 until arr.length()).map { i -> Announcement.from(arr.getJSONObject(i)) })
+            val j = JSONObject(raw)
+            val arr = j.optJSONArray("list") ?: JSONArray()
+            val list = (0 until arr.length()).map { i -> Announcement.from(arr.getJSONObject(i)) }
+            val unread = j.optInt("unread_count", list.count { !it.isRead })
+            AnnouncementBundle(list, unread)
         }.getOrNull()
     }
 
