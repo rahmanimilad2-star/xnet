@@ -622,8 +622,7 @@ class AppVpnService : VpnService() {
         if (res == null) return cacheOrStop(null)
         res.getOrNull()?.let { (account, bundle) ->
             // Local hidden locations must stay excluded from both the encrypted cache and Auto failover.
-            val hiddenIds = Repository.session.hiddenConfigIds
-            val visibleBundle = bundle.copy(configs = bundle.configs.filterNot { it.id in hiddenIds })
+            val visibleBundle = Repository.session.visibleBundle(bundle)
             val saved = owner.ifCurrent(generation) { Repository.session.saveConfigs(visibleBundle) } != null
             if (!saved) return Refresh.Stopped
             Repository.publishAccount(account)
