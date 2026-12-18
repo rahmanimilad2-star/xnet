@@ -27,4 +27,23 @@ class AnnouncementModelTest {
         assertTrue(bundle.announcements.isEmpty())
         assertEquals(0, bundle.unreadCount)
     }
+
+    @Test fun locallyHiddenConfigsStayOutOfTheListAndChangeTheEffectiveVersion() {
+        val configs = listOf(
+            com.milad.vpn.data.VpnConfig(1, "One", "NL", "vless", 1, "{}"),
+            com.milad.vpn.data.VpnConfig(2, "Two", "DE", "vless", 2, "{}"),
+        )
+        val source = com.milad.vpn.data.ConfigBundle(configs, "backend-version", 300)
+        val filtered = source.filteredForDevice(setOf(2L))
+
+        assertEquals(listOf(1L), filtered.configs.map { it.id })
+        assertEquals("backend-version", filtered.sourceVersion)
+        assertEquals("backend-version:local-hidden:2", filtered.version)
+        assertEquals(
+            filtered.version,
+            source.filteredForDevice(setOf(2L)).version,
+            "the local filter fingerprint must be stable across refreshes",
+        )
+        assertEquals("backend-version", source.filteredForDevice(emptySet()).version)
+    }
 }
