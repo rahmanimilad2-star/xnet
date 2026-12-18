@@ -22,15 +22,19 @@ data class Announcement(
 }
 
 /** A cached snapshot; unread count is derived from the same list to avoid badge drift. */
-data class AnnouncementBundle(val announcements: List<Announcement>) {
+data class AnnouncementBundle(
+    val announcements: List<Announcement>,
+    private val serverUnreadCount: Int? = null,
+) {
     val unreadCount: Int
-        get() = announcements.count { !it.isRead }
+        get() = serverUnreadCount?.coerceAtLeast(0) ?: announcements.count { !it.isRead }
 
     companion object {
         fun from(j: JSONObject): AnnouncementBundle {
             val arr = j.optJSONArray("announcements")
             val list = if (arr == null) emptyList() else (0 until arr.length()).map { Announcement.from(arr.getJSONObject(it)) }
-            return AnnouncementBundle(list)
+            val unread = if (j.has("unread_count")) j.optInt("unread_count").coerceAtLeast(0) else null
+            return AnnouncementBundle(list, unread)
         }
     }
 }
