@@ -22,6 +22,14 @@ class SessionStore(context: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
+    // A swipe-hide is a temporary UI choice, never a persisted deletion.
+    @Volatile private var hiddenConfigIdsInMemory: Set<Long> = emptySet()
+
+    init {
+        // Remove the old persisted hide-list once so older builds cannot keep locations hidden forever.
+        prefs.edit().remove("hidden_config_ids").apply()
+    }
+
     var token: String?
         get() = prefs.getString("token", null)
         set(v) = prefs.edit().putString("token", v).apply()
@@ -58,24 +66,24 @@ class SessionStore(context: Context) {
         }.getOrNull()
     }
 
-    /** Hidden config IDs apply only to this device; server-side configs are never deleted. */
+    /** Temporarily hide IDs in memory only. App restart/update or manual subscription refresh restores them. */
     var hiddenConfigIds: Set<Long>
-        get() = prefs.getString("hidden_config_ids", null)?.let { raw ->
-            runCatching {
-                val arr = JSONArray(raw)
-                (0 until arr.length()).mapNotNull { i -> arr.optLong(i).takeIf { it > 0L } }.toSet()
-            }.getOrDefault(emptySet())
-        } ?: emptySet()
+        get() = hiddenConfigIdsInMemory
         set(value) {
-            val arr = JSONArray()
-            value.filter { it > 0L }.sorted().forEach { arr.put(it) }
-            prefs.edit().putString("hidden_config_ids", arr.toString()).apply()
+            hiddenConfigIdsInMemory = value.filter { it > 0L }.toSet()
         }
+
+    fun clearHiddenConfigIds() {
+        hiddenConfigIdsInMemory = emptySet()
+    }
 
     fun visibleBundle(bundle: ConfigBundle): ConfigBundle = bundle.filteredForDevice(hiddenConfigIds)
 
-    fun loadVisibleConfigs(): List<VpnConfig> =
-        loadConfigs()?.configs?.filterNot { it.id in hiddenConfigIds }.orEmpty()
+    fun loadVisibleConfigs(): List<VpnConfig> = visibleBundle(loadConfigs() ?: ConfigBundle(
+        configs = emptyList(),
+        version = "",
+        syncAfterSeconds = 300,
+    )).configs
 
     /** Cache announcement content and per-user read flags in encrypted preferences. */
     fun saveAnnouncements(bundle: AnnouncementBundle) {
