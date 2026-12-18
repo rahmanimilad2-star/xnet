@@ -53,6 +53,45 @@ class SessionStore(context: Context) {
         }.getOrNull()
     }
 
+    /** Hidden config IDs apply only to this device; server-side configs are never deleted. */
+    var hiddenConfigIds: Set<Long>
+        get() = prefs.getString("hidden_config_ids", null)?.let { raw ->
+            runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).mapNotNull { i -> arr.optLong(i).takeIf { it > 0L } }.toSet()
+            }.getOrDefault(emptySet())
+        } ?: emptySet()
+        set(value) {
+            val arr = JSONArray()
+            value.filter { it > 0L }.sorted().forEach { arr.put(it) }
+            prefs.edit().putString("hidden_config_ids", arr.toString()).apply()
+        }
+
+    fun loadVisibleConfigs(): List<VpnConfig> =
+        loadConfigs()?.configs?.filterNot { it.id in hiddenConfigIds }.orEmpty()
+
+    /** Cache announcement content and per-user read flags in encrypted preferences. */
+    fun saveAnnouncements(bundle: AnnouncementBundle) {
+        val arr = JSONArray().apply {
+            bundle.announcements.forEach { a ->
+                put(JSONObject()
+                    .put("id", a.id)
+                    .put("title", a.title)
+                    .put("body", a.body)
+                    .put("created_at", a.createdAt)
+                    .put("is_read", a.isRead))
+            }
+        }
+        prefs.edit().putString("announcements", arr.toString()).apply()
+    }
+
+    fun loadAnnouncements(): AnnouncementBundle? = prefs.getString("announcements", null)?.let { raw ->
+        runCatching {
+            val arr = JSONArray(raw)
+            AnnouncementBundle((0 until arr.length()).map { i -> Announcement.from(arr.getJSONObject(i)) })
+        }.getOrNull()
+    }
+
     /** Token of a sign-out that couldn't reach the server yet (offline); retried later. */
     var pendingRelease: String?
         get() = prefs.getString("pending_release", null)
