@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.milad.vpn.data.Account
+import com.milad.vpn.data.Announcement
+import com.milad.vpn.data.AnnouncementBundle
 import com.milad.vpn.data.ApiException
 import com.milad.vpn.data.Repository
 import com.milad.vpn.data.VpnConfig
@@ -24,9 +26,11 @@ data class UiState(
     val loginError: String? = null,
     val loginErrorCode: String? = null, // xnet-single-device-v1
     val account: Account? = null,
-    val configs: List<VpnConfig> = Repository.session.loadConfigs()?.configs.orEmpty(),
+    val configs: List<VpnConfig> = Repository.session.loadVisibleConfigs(),
     val subscriptionUsage: List<com.milad.vpn.data.SubscriptionItemUsage> = emptyList(),
     val supportTelegram: String = "@Xnetservice2",
+    val announcements: List<Announcement> = Repository.session.loadAnnouncements()?.announcements.orEmpty(),
+    val unreadAnnouncementCount: Int = Repository.session.loadAnnouncements()?.unreadCount ?: 0,
     val selectedConfigId: Long = Repository.session.selectedConfigId,
     /** message for the subscription/config problem (quota, expiry, no config…) */
     val blockMessage: String? = null,
@@ -43,6 +47,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val vpn = VpnState.status
     private var syncJob: Job? = null
     private var manualRefreshJob: Job? = null
+    private var announcementJob: Job? = null
 
     init {
         if (Repository.isLoggedIn) startSync() else viewModelScope.launch { flushPendingRelease() }
@@ -79,6 +84,70 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Keep the bell badge and cached notice list fresh independently of VPN/config syncing. */
+    private fun startAnnouncementSync() {
+        announcementJob?.cancel()
+        announcementJob = viewModelScope.launch {
+            while (isActive) {
+                refreshAnnouncements()
+                delay(5 * 60 * 1000L)
+            }
+        }
+    }
+
+    private suspend fun refreshAnnouncements() {
+        try {
+            val bundle = Repository.api.announcements()
+            Repository.session.saveAnnouncements(bundle)
+            _ui.value = _ui.value.copy(
+                announcements = bundle.announcements,
+                unreadAnnouncementCount = bundle.unreadCount,
+            )
+        } catch (_: ApiException) {
+            // Keep the last encrypted snapshot visible during backend/network interruptions.
+            // The normal account sync remains responsible for expired-session handling.
+        }
+    }
+
+    fun markAnnouncementRead(id: Long) {
+        val current = _ui.value.announcements
+        val item = current.firstOrNull { it.id == id } ?: return
+        if (item.isRead) return
+        viewModelScope.launch {
+            try {
+                Repository.api.markAnnouncementRead(id)
+                val updated = AnnouncementBundle(current.map { if (it.id == id) it.copy(isRead = true) else it })
+                Repository.session.saveAnnouncements(updated)
+                _ui.value = _ui.value.copy(
+                    announcements = updated.announcements,
+                    unreadAnnouncementCount = updated.unreadCount,
+                )
+            } catch (e: ApiException) {
+                if (e.code != "NETWORK") _ui.value = _ui.value.copy(info = e.message)
+            }
+        }
+    }
+
+    /** Hide a location on this device only. This never calls an admin/server deletion endpoint. */
+    fun hideConfig(id: Long) {
+        val status = vpn.value
+        if (status.phase != Phase.DISCONNECTED && status.configId == id) {
+            _ui.value = _ui.value.copy(info = "برای حذف این لوکیشن، ابتدا اتصال آن را قطع کنید.")
+            return
+        }
+        val hidden = Repository.session.hiddenConfigIds + id
+        Repository.session.hiddenConfigIds = hidden
+        Repository.session.loadConfigs()?.let { cached ->
+            Repository.session.saveConfigs(cached.copy(configs = cached.configs.filterNot { it.id in hidden }))
+        }
+        val selected = if (_ui.value.selectedConfigId == id) -1L else _ui.value.selectedConfigId
+        if (selected != _ui.value.selectedConfigId) Repository.session.selectedConfigId = selected
+        _ui.value = _ui.value.copy(
+            configs = _ui.value.configs.filterNot { it.id == id },
+            selectedConfigId = selected,
+        )
+    }
+
     fun refreshNow() { viewModelScope.launch { refresh() } }
 
     /** Only the Account button triggers upstream subscription HTTP; periodic reads remain unchanged. */
@@ -99,13 +168,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val (acc, bundle) = Repository.api.configs()
             val oldVersion = Repository.session.loadConfigs()?.version
-            Repository.session.saveConfigs(bundle)
+            val hiddenIds = Repository.session.hiddenConfigIds
+            val visibleBundle = bundle.copy(configs = bundle.configs.filterNot { it.id in hiddenIds })
+            val selectedId = if (Repository.session.selectedConfigId in hiddenIds) -1L else Repository.session.selectedConfigId
+            if (selectedId != Repository.session.selectedConfigId) Repository.session.selectedConfigId = selectedId
+            Repository.session.saveConfigs(visibleBundle)
             Repository.publishAccount(acc)
             _ui.value = _ui.value.copy(
                 account = acc,
-                configs = bundle.configs,
+                configs = visibleBundle.configs,
                 subscriptionUsage = bundle.subscriptionUsage,
                 supportTelegram = bundle.supportTelegram,
+                selectedConfigId = selectedId,
                 blockMessage = null,
                 blockCode = null,
                 info = null,
@@ -136,6 +210,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectConfig(id: Long) {
+        if (id > 0L && id in Repository.session.hiddenConfigIds) return
         Repository.session.selectedConfigId = id
         _ui.value = _ui.value.copy(selectedConfigId = id)
         if (vpn.value.phase != Phase.DISCONNECTED) AppVpnService.reload(getApplication())
@@ -160,6 +235,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         AppVpnService.stop(getApplication())
         manualRefreshJob?.cancel()
         syncJob?.cancel()
+        announcementJob?.cancel()
         Repository.logout()
         _ui.value = UiState(loggedIn = false, configs = emptyList())
         if (token != null) {
