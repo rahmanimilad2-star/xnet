@@ -180,7 +180,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val (acc, bundle) = Repository.api.configs()
             val oldVersion = Repository.session.loadConfigs()?.version
             val visibleBundle = Repository.session.visibleBundle(bundle)
-            val selectedId = if (Repository.session.selectedConfigId in hiddenIds) -1L else Repository.session.selectedConfigId
+            val selectedId = if (Repository.session.selectedConfigId in Repository.session.hiddenConfigIds) -1L else Repository.session.selectedConfigId
             if (selectedId != Repository.session.selectedConfigId) Repository.session.selectedConfigId = selectedId
             Repository.session.saveConfigs(visibleBundle)
             Repository.publishAccount(acc)
