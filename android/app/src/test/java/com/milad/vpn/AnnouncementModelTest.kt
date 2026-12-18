@@ -17,9 +17,19 @@ class AnnouncementModelTest {
             ]}"""
         ))
         assertEquals(3, bundle.announcements.size)
-        assertEquals(2, bundle.unreadCount)
+        assertEquals(99, bundle.unreadCount, "server count includes unread announcements outside the first page")
         assertFalse(bundle.announcements[0].isRead)
         assertTrue(bundle.announcements[1].isRead)
+    }
+
+    @Test fun missingServerUnreadCountFallsBackToLoadedReadFlags() {
+        val bundle = AnnouncementBundle.from(JSONObject(
+            """{"announcements":[
+              {"id":1,"title":"New","body":"Unread","created_at":1000,"is_read":false},
+              {"id":2,"title":"Old","body":"Read","created_at":900,"is_read":true}
+            ]}"""
+        ))
+        assertEquals(1, bundle.unreadCount)
     }
 
     @Test fun missingAnnouncementListIsAnEmptySnapshot() {
