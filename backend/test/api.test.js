@@ -187,6 +187,66 @@ test('app: login, account and allowed configs only', async () => {
   assert.ok(getDb().prepare('SELECT last_connect_at FROM users WHERE id=?').get(ali.id).last_connect_at);
 });
 
+test('announcements: authenticated delivery, per-user unread state and admin controls', async () => {
+  let r = await call('GET', '/api/v1/announcements');
+  assert.equal(r.status, 401);
+
+  r = await call('GET', '/api/admin/announcements');
+  assert.equal(r.status, 401);
+
+  r = await call('POST', '/api/admin/announcements', {
+    cookie: adminCookie,
+    body: { title: 'Service update', body: 'A new service notice.', enabled: true },
+  });
+  assert.equal(r.status, 201);
+  const id = r.body.announcement.id;
+  assert.equal(r.body.announcement.title, 'Service update');
+
+  r = await call('GET', '/api/v1/announcements', { token: aliToken });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.unread_count, 1);
+  assert.equal(r.body.announcements[0].is_read, false);
+  assert.equal(r.body.announcements[0].body, 'A new service notice.');
+
+  r = await call('GET', '/api/v1/announcements', { token: saraToken });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.unread_count, 1, 'read receipts are isolated per user');
+
+  r = await call('POST', `/api/v1/announcements/${id}/read`, { token: aliToken });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.unread_count, 0);
+  r = await call('POST', `/api/v1/announcements/${id}/read`, { token: aliToken });
+  assert.equal(r.status, 200, 'mark-read is idempotent');
+  assert.equal(r.body.unread_count, 0);
+
+  r = await call('GET', '/api/v1/announcements', { token: aliToken });
+  assert.equal(r.body.announcements[0].is_read, true);
+  r = await call('GET', '/api/v1/announcements', { token: saraToken });
+  assert.equal(r.body.announcements[0].is_read, false);
+
+  r = await call('PUT', `/api/admin/announcements/${id}`, {
+    cookie: adminCookie, body: { enabled: false },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.announcement.enabled, false);
+  assert.equal((await call('GET', '/api/v1/announcements', { token: saraToken })).body.unread_count, 0);
+
+  r = await call('DELETE', `/api/admin/announcements/${id}`, { cookie: adminCookie });
+  assert.equal(r.status, 200);
+  assert.equal(getDb().prepare('SELECT COUNT(*) AS n FROM announcement_reads WHERE announcement_id=?').get(id).n, 0);
+});
+
+test('announcement input validation rejects empty/oversized content', async () => {
+  let r = await call('POST', '/api/admin/announcements', {
+    cookie: adminCookie, body: { title: '', body: 'Message' },
+  });
+  assert.equal(r.status, 400);
+  r = await call('POST', '/api/admin/announcements', {
+    cookie: adminCookie, body: { title: 'Title', body: 'x'.repeat(4001) },
+  });
+  assert.equal(r.status, 400);
+});
+
 test('real usage from 3X-UI, quota enforcement, renew and re-enable', async () => {
   xui.state.traffic.ali = { up: 100 * 1024 ** 2, down: 400 * 1024 ** 2 }; // 500 MB
   let s = await syncAll(() => {});
