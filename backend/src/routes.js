@@ -233,7 +233,6 @@ r.get('/api/v1/announcements', requireUser, (ctx) => {
       ON ar.announcement_id = a.id AND ar.user_id = ?
     WHERE a.enabled = 1
     ORDER BY a.created_at DESC, a.id DESC
-    LIMIT 100
   `).all(ctx.user.id).map((a) => ({ ...a, is_read: !!a.is_read }));
   const unreadCount = getDb().prepare(`
     SELECT COUNT(*) AS n
