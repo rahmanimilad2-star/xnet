@@ -42,14 +42,19 @@ class SessionStore(context: Context) {
 
     fun saveConfigs(b: ConfigBundle) {
         val arr = JSONArray().apply { b.configs.forEach { put(it.toJson()) } }
-        prefs.edit().putString("configs", JSONObject().put("version", b.version).put("sync", b.syncAfterSeconds).put("list", arr).toString()).apply()
+        prefs.edit().putString("configs", JSONObject().put("version", b.version).put("source_version", b.sourceVersion).put("sync", b.syncAfterSeconds).put("list", arr).toString()).apply()
     }
 
     fun loadConfigs(): ConfigBundle? = prefs.getString("configs", null)?.let {
         runCatching {
             val j = JSONObject(it)
             val arr = j.getJSONArray("list")
-            ConfigBundle((0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) }, j.optString("version"), j.optInt("sync", 300))
+            ConfigBundle(
+                configs = (0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) },
+                version = j.optString("version"),
+                syncAfterSeconds = j.optInt("sync", 300),
+                sourceVersion = j.optString("source_version", j.optString("version")),
+            )
         }.getOrNull()
     }
 
@@ -66,6 +71,8 @@ class SessionStore(context: Context) {
             value.filter { it > 0L }.sorted().forEach { arr.put(it) }
             prefs.edit().putString("hidden_config_ids", arr.toString()).apply()
         }
+
+    fun visibleBundle(bundle: ConfigBundle): ConfigBundle = bundle.filteredForDevice(hiddenConfigIds)
 
     fun loadVisibleConfigs(): List<VpnConfig> =
         loadConfigs()?.configs?.filterNot { it.id in hiddenConfigIds }.orEmpty()
