@@ -141,8 +141,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Hide a location on this device only. This never calls an admin/server deletion endpoint. */
     fun hideConfig(id: Long) {
         val status = vpn.value
-        if (status.phase != Phase.DISCONNECTED && status.configId == id) {
-            _ui.value = _ui.value.copy(info = "برای حذف این لوکیشن، ابتدا اتصال آن را قطع کنید.")
+        if (status.phase != Phase.DISCONNECTED && (status.configId == null || status.configId == id)) {
+            _ui.value = _ui.value.copy(info = "در زمان اتصال یا تا مشخص‌شدن لوکیشن فعال، حذف موقت غیرفعال است.")
             return
         }
         val hidden = Repository.session.hiddenConfigIds + id
