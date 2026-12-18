@@ -201,6 +201,27 @@ function migrate(d) {
     updated_at INTEGER NOT NULL
   )`);
   d.prepare('UPDATE schema_version SET version = 7 WHERE version < 7').run();
+
+  // v8: global announcements with per-user read receipts.
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS announcements (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      title      TEXT NOT NULL,
+      body       TEXT NOT NULL,
+      enabled    INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements(enabled, created_at DESC);
+    CREATE TABLE IF NOT EXISTS announcement_reads (
+      announcement_id INTEGER NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+      user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      read_at         INTEGER NOT NULL,
+      PRIMARY KEY (announcement_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_announcement_reads_user ON announcement_reads(user_id, announcement_id);
+  `);
+  d.prepare('UPDATE schema_version SET version = 8 WHERE version < 8').run();
 }
 
 let db;

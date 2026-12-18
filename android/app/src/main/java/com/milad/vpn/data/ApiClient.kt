@@ -107,8 +107,17 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL, private 
             syncAfterSeconds = j.optInt("sync_after_seconds", 300),
             subscriptionUsage = subscriptionUsage,
             supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
+            sourceVersion = j.optString("version"),
         )
     }
+
+    /** Fetch announcements for the authenticated account. */
+    suspend fun announcements(): AnnouncementBundle =
+        AnnouncementBundle.from(call("GET", "/api/v1/announcements"))
+
+    /** Record that the current account has opened one announcement. */
+    suspend fun markAnnouncementRead(id: Long): Int =
+        call("POST", "/api/v1/announcements/$id/read").optInt("unread_count", 0)
 
     suspend fun event(type: String, configId: Long? = null, error: String? = null) {
         val b = JSONObject().put("type", type)

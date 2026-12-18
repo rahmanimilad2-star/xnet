@@ -37,7 +37,7 @@
   const STATUS = { ACTIVE: ['فعال', 'ok'], BLOCKED: ['مسدود', 'bad'], EXPIRED: ['منقضی', 'warn'], QUOTA_EXCEEDED: ['اتمام حجم', 'warn'] };
   const SOURCE = { manual: 'دستی', subscription: 'Subscription', xui: '3X-UI خودکار' };
   const SCOPE = { all: 'همه کاربران', groups: 'گروه‌ها', users: 'کاربران خاص' };
-  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', servers: 'سرورها', configs: 'لینک‌ها و کانفیگ‌ها', groups: 'گروه‌ها', audit: 'رویدادها', settings: 'تنظیمات' };
+  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', servers: 'سرورها', configs: 'لینک‌ها و کانفیگ‌ها', groups: 'گروه‌ها', announcements: 'اطلاعیه‌ها', audit: 'رویدادها', settings: 'تنظیمات' };
 
   // Small stroke icon set (inline SVG; no external assets, CSP-safe).
   const P = {
@@ -187,6 +187,7 @@
     'subscription.create': 'افزودن Subscription', 'subscription.update': 'ویرایش Subscription', 'subscription.delete': 'حذف Subscription', 'subscription.refresh': 'به‌روزرسانی Subscription',
     'server.create': 'افزودن سرور', 'server.update': 'ویرایش سرور', 'server.delete': 'حذف سرور', 'admin.login': 'ورود مدیر', 'admin.logout': 'خروج مدیر', 'user.release_device': 'آزادسازی دستگاه کاربر',
     'xui.provision': 'ساخت کلاینت 3X-UI', 'xui.disable_client': 'قطع کلاینت 3X-UI', 'xui.enable_client': 'فعال‌سازی کلاینت 3X-UI', 'vpn.connect_failed': 'خطای اتصال کاربر',
+    'announcement.create': 'انتشار اطلاعیه', 'announcement.update': 'ویرایش اطلاعیه', 'announcement.delete': 'حذف اطلاعیه',
   };
   const serverState = (s) => {
     if (!s.enabled) return ['غیرفعال', ''];
@@ -858,6 +859,56 @@
       closeModal(); toast('ذخیره شد. کاربران جدید روی این inboundها ساخته می‌شوند. برای کاربران قبلی از جزئیات کاربر «Re-provision» را بزنید.'); reload();
     }, { noFocus: true });
   }
+
+  // -------------------------------------------------------- announcements
+  pages.announcements = async () => {
+    const { announcements } = await api('GET', '/api/admin/announcements');
+    const form = (a) => openModal(
+      a ? 'ویرایش اطلاعیه' : 'انتشار اطلاعیه',
+      `<form>
+        <label>عنوان اطلاعیه<input name="title" maxlength="120" value="${esc(a?.title || '')}" required></label>
+        <label>متن اطلاعیه<textarea name="body" rows="6" maxlength="4000" required>${esc(a?.body || '')}</textarea></label>
+        <label class="switch"><input type="checkbox" name="enabled" ${a ? (a.enabled ? 'checked' : '') : 'checked'}><span>نمایش برای کاربران</span></label>
+        <p class="error"></p>
+        <div class="form-actions"><button class="btn primary" type="submit">ذخیره</button></div>
+      </form>`,
+      async (f) => {
+        const body = { title: f.title.value.trim(), body: f.body.value.trim(), enabled: f.enabled.checked };
+        await api(a ? 'PUT' : 'POST', a ? `/api/admin/announcements/${a.id}` : '/api/admin/announcements', body);
+        closeModal(); reload();
+      },
+    );
+    $('#page').innerHTML = `
+      ${pageHead('اطلاعیه‌ها', 'پیام‌هایی که برای همه کاربران اپ نمایش داده می‌شوند.', `<button class="btn primary" id="add-announcement">${ic('plus')}اطلاعیه جدید</button>`)}
+      <div class="grid-2" id="announcements-list">
+        ${announcements.map((a) => `<article class="card card-pad">
+          <div class="section-head">
+            <div><h3 class="m0">${esc(a.title)}</h3><div class="hint">${fmtDate(a.created_at)} · ${fa(a.read_count)} بار خوانده شده</div></div>
+            ${badge(a.enabled ? 'منتشرشده' : 'مخفی', a.enabled ? 'ok' : 'warn')}
+          </div>
+          <p>${esc(a.body).replace(/\n/g, '<br>')}</p>
+          <div class="server-actions">
+            <button class="btn sm ghost" data-act="edit" data-id="${a.id}">ویرایش</button>
+            <button class="btn sm ghost" data-act="toggle" data-id="${a.id}">${a.enabled ? 'مخفی‌کردن' : 'انتشار'}</button>
+            <span class="spacer"></span>
+            <button class="btn sm ghost" data-act="del" data-id="${a.id}">حذف</button>
+          </div>
+        </article>`).join('') || '<div class="empty-state"><h3>اطلاعیه‌ای ثبت نشده</h3><p>از «اطلاعیه جدید» برای انتشار پیام در اپ استفاده کنید.</p></div>'}
+      </div>`;
+    $('#add-announcement').addEventListener('click', () => form());
+    $('#announcements-list').addEventListener('click', guard(async (e) => {
+      const b = e.target.closest('button[data-act]'); if (!b) return;
+      const a = announcements.find((x) => x.id === +b.dataset.id); if (!a) return;
+      if (b.dataset.act === 'edit') form(a);
+      if (b.dataset.act === 'toggle') {
+        await api('PUT', `/api/admin/announcements/${a.id}`, { enabled: !a.enabled });
+        reload();
+      }
+      if (b.dataset.act === 'del' && confirmBox(`اطلاعیه «${a.title}» حذف شود؟`)) {
+        await api('DELETE', `/api/admin/announcements/${a.id}`); reload();
+      }
+    }));
+  };
 
   // -------------------------------------------------------------- audit
   pages.audit = async () => {

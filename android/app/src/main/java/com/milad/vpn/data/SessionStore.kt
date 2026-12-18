@@ -22,6 +22,14 @@ class SessionStore(context: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
+    // A swipe-hide is a temporary UI choice, never a persisted deletion.
+    @Volatile private var hiddenConfigIdsInMemory: Set<Long> = emptySet()
+
+    init {
+        // Remove the old persisted hide-list once so older builds cannot keep locations hidden forever.
+        prefs.edit().remove("hidden_config_ids").apply()
+    }
+
     var token: String?
         get() = prefs.getString("token", null)
         set(v) = prefs.edit().putString("token", v).apply()
@@ -42,14 +50,63 @@ class SessionStore(context: Context) {
 
     fun saveConfigs(b: ConfigBundle) {
         val arr = JSONArray().apply { b.configs.forEach { put(it.toJson()) } }
-        prefs.edit().putString("configs", JSONObject().put("version", b.version).put("sync", b.syncAfterSeconds).put("list", arr).toString()).apply()
+        prefs.edit().putString("configs", JSONObject().put("version", b.version).put("source_version", b.sourceVersion).put("sync", b.syncAfterSeconds).put("list", arr).toString()).apply()
     }
 
     fun loadConfigs(): ConfigBundle? = prefs.getString("configs", null)?.let {
         runCatching {
             val j = JSONObject(it)
             val arr = j.getJSONArray("list")
-            ConfigBundle((0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) }, j.optString("version"), j.optInt("sync", 300))
+            ConfigBundle(
+                configs = (0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) },
+                version = j.optString("version"),
+                syncAfterSeconds = j.optInt("sync", 300),
+                sourceVersion = j.optString("source_version", j.optString("version")),
+            )
+        }.getOrNull()
+    }
+
+    /** Temporarily hide IDs in memory only. App restart/update or manual subscription refresh restores them. */
+    var hiddenConfigIds: Set<Long>
+        get() = hiddenConfigIdsInMemory
+        set(value) {
+            hiddenConfigIdsInMemory = value.filter { it > 0L }.toSet()
+        }
+
+    fun clearHiddenConfigIds() {
+        hiddenConfigIdsInMemory = emptySet()
+    }
+
+    fun visibleBundle(bundle: ConfigBundle): ConfigBundle = bundle.filteredForDevice(hiddenConfigIds)
+
+    fun loadVisibleConfigs(): List<VpnConfig> =
+        loadConfigs()?.let { visibleBundle(it).configs }.orEmpty()
+
+    /** Cache announcement content and per-user read flags in encrypted preferences. */
+    fun saveAnnouncements(bundle: AnnouncementBundle) {
+        val arr = JSONArray().apply {
+            bundle.announcements.forEach { a ->
+                put(JSONObject()
+                    .put("id", a.id)
+                    .put("title", a.title)
+                    .put("body", a.body)
+                    .put("created_at", a.createdAt)
+                    .put("is_read", a.isRead))
+            }
+        }
+        prefs.edit().putString("announcements", JSONObject()
+            .put("list", arr)
+            .put("unread_count", bundle.unreadCount)
+            .toString()).apply()
+    }
+
+    fun loadAnnouncements(): AnnouncementBundle? = prefs.getString("announcements", null)?.let { raw ->
+        runCatching {
+            val j = JSONObject(raw)
+            val arr = j.optJSONArray("list") ?: JSONArray()
+            val list = (0 until arr.length()).map { i -> Announcement.from(arr.getJSONObject(i)) }
+            val unread = j.optInt("unread_count", list.count { !it.isRead })
+            AnnouncementBundle(list, unread)
         }.getOrNull()
     }
 

@@ -140,6 +140,18 @@ data class ConfigBundle(
     val syncAfterSeconds: Int,
     val subscriptionUsage: List<SubscriptionItemUsage> = emptyList(),
     val supportTelegram: String = "@Xnetservice2",
-)
+    /** Original server version before this device applies its local hidden-location filter. */
+    val sourceVersion: String = version,
+) {
+    fun filteredForDevice(hiddenIds: Set<Long>): ConfigBundle {
+        val hidden = hiddenIds.filter { it > 0L }.distinct().sorted()
+        val suffix = if (hidden.isEmpty()) "" else ":local-hidden:${hidden.joinToString(",")}"
+        return copy(
+            configs = configs.filterNot { it.id in hidden },
+            version = sourceVersion + suffix,
+            sourceVersion = sourceVersion,
+        )
+    }
+}
 /** Server-side error with a machine readable [code] (e.g. QUOTA_EXCEEDED, NO_CONFIG, UNAUTHORIZED). */
 class ApiException(val httpStatus: Int, val code: String, override val message: String, val account: Account? = null) : Exception(message)

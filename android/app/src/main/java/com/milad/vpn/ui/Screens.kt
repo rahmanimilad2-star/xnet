@@ -13,12 +13,15 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -52,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -62,15 +67,18 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milad.vpn.R
 import com.milad.vpn.data.Account
+import com.milad.vpn.data.Announcement
 import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.vpn.Phase
 import com.milad.vpn.vpn.VpnStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // ------------------------------------------------------------------------------------ tokens
 private const val DEVELOPER_NAME = "M.R"
@@ -240,6 +248,7 @@ fun MainScaffold(
     onDarkModeChange: (Boolean) -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var showAnnouncements by rememberSaveable { mutableStateOf(false) }
     val vpn by vm.vpn.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -274,8 +283,22 @@ fun MainScaffold(
         ) {
             if (tab != 0) HomeBackdrop(Cyan, 0.4f)
             when (tab) {
-                0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 2 }) { vm.toggle(onStartVpn) }
-                1 -> ServersScreen(ui, english, vm::selectConfig, connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null, pingMs = vpn.pingMs, onRefresh = vm::refreshAccountNow)
+                0 -> HomeScreen(
+                    ui, vpn, english,
+                    onOpenServers = { tab = 1 },
+                    onOpenAccount = { tab = 2 },
+                    unreadAnnouncementCount = ui.unreadAnnouncementCount,
+                    onOpenAnnouncements = { showAnnouncements = true },
+                ) { vm.toggle(onStartVpn) }
+                1 -> ServersScreen(
+                    ui, english, vm::selectConfig,
+                    connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null,
+                    busyConfigId = if (vpn.phase != Phase.DISCONNECTED) vpn.configId else null,
+                    canHideLocations = vpn.phase == Phase.DISCONNECTED || vpn.configId != null,
+                    pingMs = vpn.pingMs,
+                    onRefresh = vm::refreshAccountNow,
+                    onHideConfig = vm::hideConfig,
+                )
                 else -> AccountScreen(
                     acc = ui.account, english = english, darkMode = darkMode,
                     supportTelegram = ui.supportTelegram,
@@ -285,6 +308,15 @@ fun MainScaffold(
                 )
             }
         }
+    }
+    if (showAnnouncements) {
+        AnnouncementCenterDialog(
+            announcements = ui.announcements,
+            unreadCount = ui.unreadAnnouncementCount,
+            english = english,
+            onMarkRead = vm::markAnnouncementRead,
+            onDismiss = { showAnnouncements = false },
+        )
     }
 }
 
@@ -370,7 +402,12 @@ private fun phaseLook(vpn: VpnStatus, english: Boolean): PhaseLook = if (vpn.pha
 }
 
 @Composable
-fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () -> Unit, onOpenAccount: () -> Unit = {}, onToggle: () -> Unit) {
+fun HomeScreen(
+    ui: UiState, vpn: VpnStatus, english: Boolean,
+    onOpenServers: () -> Unit, onOpenAccount: () -> Unit = {},
+    unreadAnnouncementCount: Int = 0, onOpenAnnouncements: () -> Unit = {},
+    onToggle: () -> Unit,
+) {
     val look = phaseLook(vpn, english)
     val accent by animateColorAsState(look.color, tween(420), label = "homeAccent")
     val selected = ui.configs.firstOrNull { it.id == ui.selectedConfigId }
@@ -440,6 +477,13 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                                 letterSpacing = 5.sp,
                             )
                         }
+                    }
+                    Box(Modifier.align(Alignment.CenterStart)) {
+                        NotificationBell(
+                            unreadCount = unreadAnnouncementCount,
+                            english = english,
+                            onClick = onOpenAnnouncements,
+                        )
                     }
                     Box(Modifier.align(Alignment.CenterEnd)) {
                         StatusChip(look.label, english, onDark = true, stateColor = accent)
@@ -1105,7 +1149,12 @@ fun Banner(text: String, color: Color) {
 private fun localNum(n: Number, english: Boolean): String = if (english) n.toString() else Format.num(n)
 
 @Composable
-fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, connectedId: Long? = null, pingMs: Long? = null, onRefresh: () -> Unit = {}) {
+fun ServersScreen(
+    ui: UiState, english: Boolean, onSelect: (Long) -> Unit,
+    connectedId: Long? = null, busyConfigId: Long? = connectedId,
+    canHideLocations: Boolean = true, pingMs: Long? = null,
+    onRefresh: () -> Unit = {}, onHideConfig: (Long) -> Unit = {},
+) {
     val context = LocalContext.current
     val connectedConfig = ui.configs.firstOrNull { it.id == connectedId }
     LazyColumn(
@@ -1123,16 +1172,24 @@ fun ServersScreen(ui: UiState, english: Boolean, onSelect: (Long) -> Unit, conne
             ) { onSelect(-1) }
         }
         items(ui.configs, key = { it.id }) { c: VpnConfig ->
-            ServerRow(
-                flag = flagOf(c.country),
+            SwipeRevealServerRow(
+                id = c.id,
                 title = c.name,
-                sub = listOf(c.country, c.protocol.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
-                selected = ui.selectedConfigId == c.id,
-                connectedLabel = if (connectedId == c.id) (if (english) "Connected" else "متصل") else null,
-                pingText = if (connectedId == c.id) pingMs?.let { "${localNum(it, english)} ms" } else null,
-                selectedLabel = if (english) "SELECTED" else "انتخاب‌شده",
-                spaced = english,
-            ) { onSelect(c.id) }
+                english = english,
+                deletable = canHideLocations && busyConfigId != c.id,
+                onDelete = { onHideConfig(c.id) },
+            ) {
+                ServerRow(
+                    flag = flagOf(c.country),
+                    title = c.name,
+                    sub = listOf(c.country, c.protocol.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
+                    selected = ui.selectedConfigId == c.id,
+                    connectedLabel = if (connectedId == c.id) (if (english) "Connected" else "متصل") else null,
+                    pingText = if (connectedId == c.id) pingMs?.let { "${localNum(it, english)} ms" } else null,
+                    selectedLabel = if (english) "SELECTED" else "انتخاب‌شده",
+                    spaced = english,
+                ) { onSelect(c.id) }
+            }
         }
         if (ui.configs.isEmpty()) {
             item { ServersEmptyState(ui, english) }
@@ -1267,6 +1324,252 @@ private fun flagOf(country: String): String {
     return code.map { char ->
         String(Character.toChars(0x1F1E6 + (char.code - 'A'.code)))
     }.joinToString("")
+}
+
+@Composable
+private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(42.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .94f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Filled.Notifications,
+            contentDescription = if (english) "Announcements" else "اطلاعیه‌ها",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
+        if (unreadCount > 0) {
+            Box(
+                Modifier.align(AbsoluteAlignment.TopRight).absoluteOffset(x = 3.dp, y = (-3).dp)
+                    .clip(CircleShape)
+                    .background(Bad)
+                    .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (unreadCount > 99) "99+" else localNum(unreadCount, english),
+                    color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnnouncementCenterDialog(
+    announcements: List<Announcement>,
+    unreadCount: Int,
+    english: Boolean,
+    onMarkRead: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp).heightIn(max = 620.dp),
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (english) "Announcements" else "اطلاعیه‌ها",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            if (english) "$unreadCount unread" else "${localNum(unreadCount, false)} اطلاعیه خوانده‌نشده",
+                            color = muted(), fontSize = 12.sp,
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = if (english) "Close" else "بستن", tint = muted())
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                if (announcements.isEmpty()) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 34.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(Icons.Filled.MarkEmailRead, null, tint = muted(), modifier = Modifier.size(38.dp))
+                        Spacer(Modifier.height(9.dp))
+                        Text(
+                            if (english) "There are no announcements yet." else "فعلاً اطلاعیه‌ای منتشر نشده است.",
+                            color = muted(), fontSize = 13.sp, textAlign = TextAlign.Center,
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        Modifier.weight(1f, fill = false).heightIn(max = 500.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        items(announcements, key = { it.id }) { announcement ->
+                            var expanded by rememberSaveable(announcement.id) { mutableStateOf(false) }
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    if (!expanded && !announcement.isRead) onMarkRead(announcement.id)
+                                    expanded = !expanded
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (announcement.isRead) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = .08f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (announcement.isRead) MaterialTheme.colorScheme.outlineVariant
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = .35f),
+                                ),
+                            ) {
+                                Column(Modifier.padding(13.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier.size(9.dp).clip(CircleShape)
+                                                .background(if (announcement.isRead) muted().copy(alpha = .35f) else Bad),
+                                        )
+                                        Spacer(Modifier.width(9.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                announcement.title,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                if (announcement.isRead) {
+                                                    if (english) "Read" else "خوانده‌شده"
+                                                } else {
+                                                    if (english) "Unread" else "خوانده‌نشده"
+                                                },
+                                                color = if (announcement.isRead) muted() else Bad,
+                                                fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                        Icon(
+                                            if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                            contentDescription = null, tint = muted(),
+                                        )
+                                    }
+                                    AnimatedVisibility(visible = expanded, enter = fadeIn(), exit = fadeOut()) {
+                                        Text(
+                                            announcement.body,
+                                            modifier = Modifier.padding(start = 18.dp, top = 10.dp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 13.sp, lineHeight = 20.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwipeRevealServerRow(
+    id: Long,
+    title: String,
+    english: Boolean,
+    deletable: Boolean,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    var revealed by rememberSaveable(id) { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(true) }
+    var dragDistance by remember(id) { mutableFloatStateOf(0f) }
+    val shift by animateDpAsState(
+        targetValue = if (revealed && deletable) (-74).dp else 0.dp,
+        animationSpec = tween(190),
+        label = "serverDeleteReveal",
+    )
+    val scope = rememberCoroutineScope()
+
+    AnimatedVisibility(
+        visible = visible,
+        exit = fadeOut(tween(180)) + shrinkVertically(animationSpec = tween(180)),
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier.align(AbsoluteAlignment.CenterRight).padding(end = 2.dp)
+                    .size(width = 68.dp, height = 76.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Bad.copy(alpha = .13f))
+                    .border(1.dp, Bad.copy(alpha = .35f), RoundedCornerShape(18.dp))
+                    .clickable(enabled = deletable && revealed) { confirm = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.DeleteForever,
+                    contentDescription = if (english) "Hide location" else "حذف از این دستگاه",
+                    tint = Bad,
+                    modifier = Modifier.size(27.dp),
+                )
+            }
+            Box(
+                Modifier.fillMaxWidth().absoluteOffset(x = shift).then(
+                    if (deletable) Modifier.pointerInput(id) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragDistance = 0f },
+                            onHorizontalDrag = { change, amount ->
+                                change.consume()
+                                dragDistance += amount
+                            },
+                            onDragEnd = {
+                                if (dragDistance < -26f) revealed = true
+                                else if (dragDistance > 26f) revealed = false
+                            },
+                            onDragCancel = { dragDistance = 0f },
+                        )
+                    } else Modifier,
+                ),
+            ) {
+                content()
+            }
+        }
+    }
+
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            icon = { Icon(Icons.Filled.DeleteOutline, null, tint = Bad) },
+            title = { Text(if (english) "Hide this location?" else "این لوکیشن حذف شود؟") },
+            text = {
+                Text(
+                    if (english) "“$title” will be hidden on this device for the current app session. It will return after an app restart or subscription refresh. Nothing is deleted from the server."
+                    else "«$title» فقط تا پایان اجرای فعلی اپ از فهرست این دستگاه پنهان می‌شود؛ با بازکردن دوباره اپ یا بروزرسانی اشتراک برمی‌گردد و چیزی از سرور حذف نمی‌شود.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    scope.launch {
+                        visible = false
+                        delay(200)
+                        onDelete()
+                    }
+                }) {
+                    Text(if (english) "Hide" else "حذف محلی", color = Bad, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false; revealed = false }) {
+                    Text(if (english) "Cancel" else "انصراف")
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(24.dp),
+        )
+    }
 }
 
 @Composable
