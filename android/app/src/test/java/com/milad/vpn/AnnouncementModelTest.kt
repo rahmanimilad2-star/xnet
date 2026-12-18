@@ -50,9 +50,9 @@ class AnnouncementModelTest {
         assertEquals("backend-version", filtered.sourceVersion)
         assertEquals("backend-version:local-hidden:2", filtered.version)
         assertEquals(
+            "the local filter fingerprint must be stable across refreshes",
             filtered.version,
             source.filteredForDevice(setOf(2L)).version,
-            "the local filter fingerprint must be stable across refreshes",
         )
         assertEquals("backend-version", source.filteredForDevice(emptySet()).version)
     }
