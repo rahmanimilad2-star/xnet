@@ -107,6 +107,7 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL, private 
             syncAfterSeconds = j.optInt("sync_after_seconds", 300),
             subscriptionUsage = subscriptionUsage,
             supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
+            sourceVersion = j.optString("version"),
         )
     }
 
