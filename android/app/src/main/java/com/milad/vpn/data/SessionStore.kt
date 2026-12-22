@@ -95,7 +95,7 @@ internal fun accountCachePreferenceKey(namespace: String, username: String): Str
     require(namespace.isNotBlank() && normalized.isNotBlank()) { "Cache namespace and username must not be blank." }
     val digest = MessageDigest.getInstance("SHA-256")
         .digest(normalized.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
+        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     return "${namespace}_account_${digest}"
 }
 
@@ -157,6 +157,7 @@ class SessionStore(context: Context) {
     private fun loadAccountFor(owner: String): Account? =
         prefs.getString(accountCachePreferenceKey("account", owner), null)?.let {
             runCatching { Account.from(JSONObject(it)) }.getOrNull()
+                ?.takeIf { account -> account.username.equals(owner.trim(), ignoreCase = true) }
         }
 
     private fun loadServerBundleFor(owner: String): ConfigBundle? {
@@ -247,11 +248,15 @@ class SessionStore(context: Context) {
     private fun hasOfflineCredential(owner: String): Boolean {
         val normalized = owner.trim()
         if (normalized.isBlank()) return false
+        val scopedSalt = prefs.getString(accountCachePreferenceKey("offline_salt", normalized), null)
         val scopedHash = prefs.getString(accountCachePreferenceKey("offline_hash", normalized), null)
-        if (!scopedHash.isNullOrBlank()) return true
+        if (!scopedSalt.isNullOrBlank() && !scopedHash.isNullOrBlank()) return true
         val legacyOwner = prefs.getString("offline_username", null)?.trim().orEmpty()
         val legacyMatches = legacyOwner.equals(normalized, ignoreCase = true)
-        return (legacyMatches && !prefs.getString("offline_hash", null).isNullOrBlank()) ||
+        val legacyVerifierValid = legacyMatches &&
+            !prefs.getString("offline_salt", null).isNullOrBlank() &&
+            !prefs.getString("offline_hash", null).isNullOrBlank()
+        return legacyVerifierValid ||
             (this.username.equals(normalized, ignoreCase = true) && !prefs.getString("password", null).isNullOrBlank())
     }
 
