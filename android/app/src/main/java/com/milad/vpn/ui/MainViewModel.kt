@@ -509,7 +509,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val announcements = runCatching { Repository.api.announcements() }.getOrDefault(_ui.value.announcements)
             val (acc, bundle) = Repository.api.configs()
             val oldVersion = Repository.session.loadConfigs()?.version
-            Repository.session.saveConfigs(bundle)
+            Repository.session.saveConfigs(bundle, acc.username)
             Repository.session.saveAccount(acc)
             Repository.publishAccount(acc)
             _ui.value = _ui.value.copy(
