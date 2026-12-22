@@ -131,16 +131,13 @@ class SessionStore(context: Context) {
         if (!legacyAccount.username.equals(legacyUsername, ignoreCase = true)) return
 
         val accountKey = accountCachePreferenceKey("account", legacyUsername)
-        val configsKey = accountCachePreferenceKey("configs", legacyUsername)
         val editor = prefs.edit()
         if (!prefs.contains(accountKey)) editor.putString(accountKey, legacyAccountRaw)
-        val legacyConfigs = prefs.getString("configs", null)
-        if (legacyConfigs != null && !prefs.contains(configsKey)) editor.putString(configsKey, legacyConfigs)
-        val selectedKey = accountCachePreferenceKey("selected_config", legacyUsername)
-        if (!prefs.contains(selectedKey) && prefs.contains("selected_config")) {
-            editor.putLong(selectedKey, prefs.getLong("selected_config", -1L))
-        }
 
+        // The old global config bundle and selected ID have no owner field. A login could
+        // update the account snapshot before the next config refresh, leaving another
+        // account's configs in that global key. Keep those legacy values untouched rather
+        // than guessing which account owns them.
         // Preserve the previous build's offline verifier under the same verified account owner.
         val legacyCredentialOwner = prefs.getString("offline_username", null)?.trim().orEmpty()
             .ifBlank { legacyUsername }
@@ -164,6 +161,8 @@ class SessionStore(context: Context) {
         val raw = prefs.getString(accountCachePreferenceKey("configs", owner), null) ?: return null
         return runCatching {
             val j = JSONObject(raw)
+            val storedOwner = j.optString("owner", owner)
+            require(storedOwner.equals(owner.trim(), ignoreCase = true)) { "Cached config owner mismatch." }
             val arr = j.getJSONArray("list")
             val usage = j.optJSONArray("subscription_usage")
             ConfigBundle(
@@ -342,6 +341,7 @@ class SessionStore(context: Context) {
         prefs.edit().putString(
             accountCachePreferenceKey("configs", owner),
             JSONObject()
+                .put("owner", owner.trim())
                 .put("version", b.version)
                 .put("sync", b.syncAfterSeconds)
                 .put("list", arr)
