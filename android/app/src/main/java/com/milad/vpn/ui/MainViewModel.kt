@@ -144,13 +144,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 parsed.forEach { Repository.session.saveManualConfig(it) }
                 parsed
             }
-            // loadConfigs() merges account and local imports, preferring account entries
-            // when the same outbound was imported earlier in Guest mode.
+            // Enter Guest mode before reading the merged list: guest must see local imports only,
+            // never the last signed-in account's cached server configs.
+            val wasLoggedIn = _ui.value.loggedIn && !Repository.session.guestMode
+            if (!wasLoggedIn) Repository.session.guestMode = true
             val all = Repository.session.loadConfigs()?.configs.orEmpty()
             val selected = all.firstOrNull { it.outbound == imported.first().outbound } ?: imported.first()
             Repository.session.selectedConfigId = selected.id
-            val wasLoggedIn = _ui.value.loggedIn && !Repository.session.guestMode
-            if (!wasLoggedIn) Repository.session.guestMode = true
             _ui.value = _ui.value.copy(
                 loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
                 configs = all,
