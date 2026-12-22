@@ -115,7 +115,7 @@ jobs:
           gh release create "$tag" "$apk_path" "$apk_path.sha256" \
             --repo "$GITHUB_REPOSITORY" \
             --title "XNET Stable $version_name" \
-            --notes "XNET Android stable release $version_name (versionCode $version_code).\nCommit: $GITHUB_SHA"
+            --notes "$(printf 'XNET Android stable release %s (versionCode %s).\nCommit: %s' "$version_name" "$version_code" "$GITHUB_SHA")"
 
           expected_assets="$(printf '%s\n' "$(basename "$apk_path")" "$(basename "$apk_path").sha256" | LC_ALL=C sort)"
           actual_assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
