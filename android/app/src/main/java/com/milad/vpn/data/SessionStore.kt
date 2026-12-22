@@ -208,8 +208,9 @@ class SessionStore(context: Context) {
         val requestedUsername = username.trim()
         if (requestedUsername.isBlank()) return false
         val account = loadAccountFor(requestedUsername) ?: return false
-        val bundle = loadServerBundleFor(requestedUsername) ?: return false
-        if (bundle.configs.isEmpty() || account.status != "ACTIVE" ||
+        val bundle = loadServerBundleFor(requestedUsername)
+        val availableConfigs = mergeServerAndManualConfigs(bundle?.configs.orEmpty(), loadManualConfigs())
+        if (availableConfigs.isEmpty() || account.status != "ACTIVE" ||
             !account.username.equals(requestedUsername, ignoreCase = true)) return false
 
         var saltText = prefs.getString(accountCachePreferenceKey("offline_salt", requestedUsername), null)
@@ -272,8 +273,9 @@ class SessionStore(context: Context) {
     fun canContinueOfflineFor(owner: String, nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
         if (!hasOfflineCredential(owner)) return false
         val account = loadAccountFor(owner) ?: return false
-        val bundle = loadServerBundleFor(owner) ?: return false
-        if (bundle.configs.isEmpty() || account.status != "ACTIVE" ||
+        val bundle = loadServerBundleFor(owner)
+        val availableConfigs = mergeServerAndManualConfigs(bundle?.configs.orEmpty(), loadManualConfigs())
+        if (availableConfigs.isEmpty() || account.status != "ACTIVE" ||
             !account.username.equals(owner.trim(), ignoreCase = true)) return false
         if (account.expiresAt != null && account.expiresAt <= nowSeconds) return false
         if (account.usageKnown && !account.unlimited && account.remainingBytes != null && account.remainingBytes <= 0L) return false
