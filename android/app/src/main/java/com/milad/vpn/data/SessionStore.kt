@@ -136,6 +136,10 @@ class SessionStore(context: Context) {
         if (!prefs.contains(accountKey)) editor.putString(accountKey, legacyAccountRaw)
         val legacyConfigs = prefs.getString("configs", null)
         if (legacyConfigs != null && !prefs.contains(configsKey)) editor.putString(configsKey, legacyConfigs)
+        val selectedKey = accountCachePreferenceKey("selected_config", legacyUsername)
+        if (!prefs.contains(selectedKey) && prefs.contains("selected_config")) {
+            editor.putLong(selectedKey, prefs.getLong("selected_config", -1L))
+        }
 
         // Preserve the previous build's offline verifier under the same verified account owner.
         val legacyCredentialOwner = prefs.getString("offline_username", null)?.trim().orEmpty()
@@ -274,10 +278,20 @@ class SessionStore(context: Context) {
         get() = prefs.getString("password", null)
         set(v) = prefs.edit().putString("password", v).apply()
 
-    /** -1 = Auto (lowest real latency + failover); otherwise that location only */
+    /** -1 = Auto (lowest real latency + failover); selection is isolated by account or Guest mode. */
     var selectedConfigId: Long
-        get() = prefs.getLong("selected_config", -1L)
-        set(v) = prefs.edit().putLong("selected_config", v).apply()
+        get() {
+            val key = if (guestMode) "selected_config_guest" else
+                username?.trim()?.takeIf { it.isNotBlank() }?.let { accountCachePreferenceKey("selected_config", it) }
+                    ?: "selected_config_guest"
+            return prefs.getLong(key, -1L)
+        }
+        set(v) {
+            val key = if (guestMode) "selected_config_guest" else
+                username?.trim()?.takeIf { it.isNotBlank() }?.let { accountCachePreferenceKey("selected_config", it) }
+                    ?: "selected_config_guest"
+            prefs.edit().putLong(key, v).apply()
+        }
 
     /** Read markers are local to this installation and never affect server publication. */
     fun isAnnouncementRead(id: Long): Boolean =
