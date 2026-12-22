@@ -136,6 +136,17 @@ class SessionStore(context: Context) {
         if (!prefs.contains(accountKey)) editor.putString(accountKey, legacyAccountRaw)
         val legacyConfigs = prefs.getString("configs", null)
         if (legacyConfigs != null && !prefs.contains(configsKey)) editor.putString(configsKey, legacyConfigs)
+
+        // Preserve the previous build's offline verifier under the same verified account owner.
+        val legacyCredentialOwner = prefs.getString("offline_username", null)?.trim().orEmpty()
+            .ifBlank { legacyUsername }
+        if (legacyCredentialOwner.equals(legacyUsername, ignoreCase = true)) {
+            listOf("offline_salt", "offline_hash").forEach { field ->
+                val scopedKey = accountCachePreferenceKey(field, legacyUsername)
+                val value = prefs.getString(field, null)
+                if (value != null && !prefs.contains(scopedKey)) editor.putString(scopedKey, value)
+            }
+        }
         editor.apply()
     }
 
@@ -176,14 +187,15 @@ class SessionStore(context: Context) {
         finally { spec.clearPassword() }
     }
 
-    /** Store only a salted password verifier; EncryptedSharedPreferences protects salt/hash at rest. */
+    /** Store a salted verifier in a keyspace dedicated to this account. */
     fun saveOfflineCredential(username: String, password: String) {
+        val owner = username.trim()
+        require(owner.isNotBlank()) { "Username must not be blank." }
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val hash = derivePassword(password.toCharArray(), salt)
         prefs.edit()
-            .putString("offline_username", username.trim())
-            .putString("offline_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-            .putString("offline_hash", Base64.encodeToString(hash, Base64.NO_WRAP))
+            .putString(accountCachePreferenceKey("offline_salt", owner), Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putString(accountCachePreferenceKey("offline_hash", owner), Base64.encodeToString(hash, Base64.NO_WRAP))
             .apply()
     }
 
@@ -193,13 +205,26 @@ class SessionStore(context: Context) {
         if (requestedUsername.isBlank()) return false
         val account = loadAccountFor(requestedUsername) ?: return false
         val bundle = loadServerBundleFor(requestedUsername) ?: return false
-        if (bundle.configs.isEmpty() || account.status != "ACTIVE") return false
-        val savedUsername = prefs.getString("offline_username", null) ?: this.username
-        if (!savedUsername.equals(requestedUsername, ignoreCase = true) ||
+        if (bundle.configs.isEmpty() || account.status != "ACTIVE" ||
             !account.username.equals(requestedUsername, ignoreCase = true)) return false
 
-        val saltText = prefs.getString("offline_salt", null)
-        val hashText = prefs.getString("offline_hash", null)
+        var saltText = prefs.getString(accountCachePreferenceKey("offline_salt", requestedUsername), null)
+        var hashText = prefs.getString(accountCachePreferenceKey("offline_hash", requestedUsername), null)
+
+        // One-time compatibility path for the previous global verifier, only for its recorded owner.
+        val legacyOwner = prefs.getString("offline_username", null)?.trim().orEmpty()
+        if ((saltText == null || hashText == null) &&
+            legacyOwner.equals(requestedUsername, ignoreCase = true)) {
+            saltText = prefs.getString("offline_salt", null)
+            hashText = prefs.getString("offline_hash", null)
+            if (saltText != null && hashText != null) {
+                val editor = prefs.edit()
+                    .putString(accountCachePreferenceKey("offline_salt", requestedUsername), saltText)
+                    .putString(accountCachePreferenceKey("offline_hash", requestedUsername), hashText)
+                editor.apply()
+            }
+        }
+
         if (saltText != null && hashText != null) {
             val salt = runCatching { Base64.decode(saltText, Base64.NO_WRAP) }.getOrNull() ?: return false
             val expected = runCatching { Base64.decode(hashText, Base64.NO_WRAP) }.getOrNull() ?: return false
@@ -207,16 +232,23 @@ class SessionStore(context: Context) {
             return MessageDigest.isEqual(expected, actual)
         }
 
-        // Migration path for installations that already stored the password encrypted before this update.
+        // Older installations may still have the encrypted password but no salted verifier.
+        if (!this.username.equals(requestedUsername, ignoreCase = true)) return false
         val legacy = prefs.getString("password", null) ?: return false
         if (legacy != password) return false
         saveOfflineCredential(account.username, password)
         return true
     }
 
-    fun hasOfflineCredential(): Boolean =
-        (!prefs.getString("offline_hash", null).isNullOrBlank() || !prefs.getString("password", null).isNullOrBlank()) &&
-            (!prefs.getString("offline_username", null).isNullOrBlank() || !username.isNullOrBlank())
+    fun hasOfflineCredential(): Boolean {
+        val owner = username?.trim()?.takeIf { it.isNotBlank() } ?: return false
+        val scopedHash = prefs.getString(accountCachePreferenceKey("offline_hash", owner), null)
+        if (!scopedHash.isNullOrBlank()) return true
+        val legacyOwner = prefs.getString("offline_username", null)?.trim().orEmpty()
+        val legacyMatches = legacyOwner.equals(owner, ignoreCase = true)
+        return legacyMatches && !prefs.getString("offline_hash", null).isNullOrBlank() ||
+            this.username.equals(owner, ignoreCase = true) && !prefs.getString("password", null).isNullOrBlank()
+    }
 
     /** Offline continuation is offered only when local credentials and a usable cached account/config set exist. */
     fun canContinueOffline(nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
