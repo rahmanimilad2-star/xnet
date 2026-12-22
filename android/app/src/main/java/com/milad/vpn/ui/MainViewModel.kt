@@ -278,7 +278,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: ApiException) {
                 val serverUnavailable = e.code == "NETWORK" || e.httpStatus in 500..599
                 if (serverUnavailable && Repository.session.verifyOfflineCredential(username, password)) {
-                    if (Repository.session.canContinueOffline()) {
+                    if (Repository.session.canContinueOfflineFor(username)) {
+                        // Bind the offline session to the identity whose verifier and cache were checked.
+                        Repository.session.username = username.trim()
                         Repository.session.offlineMode = true
                         val cached = Repository.session.loadConfigs()
                         val account = Repository.session.loadAccount()
