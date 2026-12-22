@@ -9,6 +9,7 @@ import org.json.JSONObject
 import android.util.Base64
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Locale
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import com.milad.vpn.data.Account
@@ -86,6 +87,19 @@ internal fun mergeServerAndManualConfigs(
 }
 
 /**
+ * Account cache keys are stable across case variants but never reveal usernames in preference names.
+ * Legacy global snapshots are migrated only when their stored owner matches the cached account.
+ */
+internal fun accountCachePreferenceKey(namespace: String, username: String): String {
+    val normalized = username.trim().lowercase(Locale.ROOT)
+    require(namespace.isNotBlank() && normalized.isNotBlank()) { "Cache namespace and username must not be blank." }
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest(normalized.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+    return "${namespace}_account_${digest}"
+}
+
+/**
  * Encrypted on-device storage (AES-256, key in Android Keystore).
  * Stores the session token and (for the in-app Subscription Details view) the user's own login
  * password, both encrypted with AES-256 (Android Keystore); wiped on sign-out. Configs are cached encrypted so a
@@ -99,6 +113,53 @@ class SessionStore(context: Context) {
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
+
+    init {
+        migrateLegacyAccountCache()
+    }
+
+    /**
+     * Older builds stored one global account/config snapshot. Preserve those values and
+     * copy them to an account-scoped key only when the legacy username and account agree.
+     * Never attach an unverified legacy snapshot to a different account.
+     */
+    private fun migrateLegacyAccountCache() {
+        val legacyUsername = prefs.getString("username", null)?.trim().orEmpty()
+        if (legacyUsername.isBlank()) return
+        val legacyAccountRaw = prefs.getString("account", null) ?: return
+        val legacyAccount = runCatching { Account.from(JSONObject(legacyAccountRaw)) }.getOrNull() ?: return
+        if (!legacyAccount.username.equals(legacyUsername, ignoreCase = true)) return
+
+        val accountKey = accountCachePreferenceKey("account", legacyUsername)
+        val configsKey = accountCachePreferenceKey("configs", legacyUsername)
+        val editor = prefs.edit()
+        if (!prefs.contains(accountKey)) editor.putString(accountKey, legacyAccountRaw)
+        val legacyConfigs = prefs.getString("configs", null)
+        if (legacyConfigs != null && !prefs.contains(configsKey)) editor.putString(configsKey, legacyConfigs)
+        editor.apply()
+    }
+
+    private fun loadAccountFor(owner: String): Account? =
+        prefs.getString(accountCachePreferenceKey("account", owner), null)?.let {
+            runCatching { Account.from(JSONObject(it)) }.getOrNull()
+        }
+
+    private fun loadServerBundleFor(owner: String): ConfigBundle? {
+        val raw = prefs.getString(accountCachePreferenceKey("configs", owner), null) ?: return null
+        return runCatching {
+            val j = JSONObject(raw)
+            val arr = j.getJSONArray("list")
+            val usage = j.optJSONArray("subscription_usage")
+            ConfigBundle(
+                configs = (0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) },
+                version = j.optString("version"),
+                syncAfterSeconds = j.optInt("sync", 300),
+                subscriptionUsage = if (usage == null) emptyList() else
+                    (0 until usage.length()).map { i -> SubscriptionItemUsage.from(usage.getJSONObject(i)) },
+                supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
+            )
+        }.getOrNull()
+    }
 
     /** Explicit local-only mode. No server authentication is implied by this flag. */
     var offlineMode: Boolean
@@ -128,12 +189,14 @@ class SessionStore(context: Context) {
 
     /** Verify only when the server is unreachable; never use this to override a server rejection. */
     fun verifyOfflineCredential(username: String, password: String): Boolean {
-        val account = loadAccount() ?: return false
-        val bundle = loadConfigs() ?: return false
+        val requestedUsername = username.trim()
+        if (requestedUsername.isBlank()) return false
+        val account = loadAccountFor(requestedUsername) ?: return false
+        val bundle = loadServerBundleFor(requestedUsername) ?: return false
         if (bundle.configs.isEmpty() || account.status != "ACTIVE") return false
-        val savedUsername = prefs.getString("offline_username", null) ?: username
-        if (!savedUsername.equals(username.trim(), ignoreCase = true) ||
-            !account.username.equals(username.trim(), ignoreCase = true)) return false
+        val savedUsername = prefs.getString("offline_username", null) ?: this.username
+        if (!savedUsername.equals(requestedUsername, ignoreCase = true) ||
+            !account.username.equals(requestedUsername, ignoreCase = true)) return false
 
         val saltText = prefs.getString("offline_salt", null)
         val hashText = prefs.getString("offline_hash", null)
@@ -195,20 +258,27 @@ class SessionStore(context: Context) {
         prefs.edit().putStringSet("announcement_read_ids", bounded).apply()
     }
 
-    /** Last known account snapshot, encrypted with the rest of the local session. */
+    /** Last known account snapshot, encrypted and isolated by normalized account username. */
     fun saveAccount(account: Account) {
-        prefs.edit().putString("account", account.toJson().toString()).apply()
+        val key = accountCachePreferenceKey("account", account.username)
+        prefs.edit().putString(key, account.toJson().toString()).apply()
     }
 
-    fun loadAccount(): Account? = prefs.getString("account", null)?.let {
-        runCatching { Account.from(JSONObject(it)) }.getOrNull()
+    /** Guest mode has no central account snapshot; never expose the last signed-in account. */
+    fun loadAccount(): Account? {
+        if (guestMode) return null
+        val owner = username?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return loadAccountFor(owner)
     }
 
+    /** Cache only authenticated server bundles. Manual imports remain in their separate local store. */
     fun saveConfigs(b: ConfigBundle) {
+        if (guestMode) return
+        val owner = username?.trim()?.takeIf { it.isNotBlank() } ?: return
         val arr = JSONArray().apply { b.configs.forEach { put(it.toJson()) } }
         val usage = JSONArray().apply { b.subscriptionUsage.forEach { put(it.toJson()) } }
         prefs.edit().putString(
-            "configs",
+            accountCachePreferenceKey("configs", owner),
             JSONObject()
                 .put("version", b.version)
                 .put("sync", b.syncAfterSeconds)
@@ -303,21 +373,9 @@ class SessionStore(context: Context) {
     } ?: emptyList()
 
     fun loadConfigs(): ConfigBundle? {
-        val serverBundle = prefs.getString("configs", null)?.let { raw ->
-            runCatching {
-                val j = JSONObject(raw)
-                val arr = j.getJSONArray("list")
-                val usage = j.optJSONArray("subscription_usage")
-                ConfigBundle(
-                    configs = (0 until arr.length()).map { i -> VpnConfig.from(arr.getJSONObject(i)) },
-                    version = j.optString("version"),
-                    syncAfterSeconds = j.optInt("sync", 300),
-                    subscriptionUsage = if (usage == null) emptyList() else
-                        (0 until usage.length()).map { i -> SubscriptionItemUsage.from(usage.getJSONObject(i)) },
-                    supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
-                )
-            }.getOrNull()
-        }
+        // Guest mode is intentionally local-only: it must never inherit another account's server cache.
+        val serverBundle = if (guestMode) null else
+            username?.trim()?.takeIf { it.isNotBlank() }?.let(::loadServerBundleFor)
         val manual = loadManualConfigs()
         return when {
             serverBundle != null -> serverBundle.copy(configs = mergeServerAndManualConfigs(serverBundle.configs, manual))
