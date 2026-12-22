@@ -140,8 +140,8 @@ class SessionStore(context: Context) {
         // than guessing which account owns them.
         // Preserve the previous build's offline verifier under the same verified account owner.
         val legacyCredentialOwner = prefs.getString("offline_username", null)?.trim().orEmpty()
-            .ifBlank { legacyUsername }
-        if (legacyCredentialOwner.equals(legacyUsername, ignoreCase = true)) {
+        if (legacyCredentialOwner.isNotBlank() &&
+            legacyCredentialOwner.equals(legacyUsername, ignoreCase = true)) {
             listOf("offline_salt", "offline_hash").forEach { field ->
                 val scopedKey = accountCachePreferenceKey(field, legacyUsername)
                 val value = prefs.getString(field, null)
