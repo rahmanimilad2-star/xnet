@@ -244,22 +244,33 @@ class SessionStore(context: Context) {
         return true
     }
 
-    fun hasOfflineCredential(): Boolean {
-        val owner = username?.trim()?.takeIf { it.isNotBlank() } ?: return false
-        val scopedHash = prefs.getString(accountCachePreferenceKey("offline_hash", owner), null)
+    private fun hasOfflineCredential(owner: String): Boolean {
+        val normalized = owner.trim()
+        if (normalized.isBlank()) return false
+        val scopedHash = prefs.getString(accountCachePreferenceKey("offline_hash", normalized), null)
         if (!scopedHash.isNullOrBlank()) return true
         val legacyOwner = prefs.getString("offline_username", null)?.trim().orEmpty()
-        val legacyMatches = legacyOwner.equals(owner, ignoreCase = true)
-        return legacyMatches && !prefs.getString("offline_hash", null).isNullOrBlank() ||
-            this.username.equals(owner, ignoreCase = true) && !prefs.getString("password", null).isNullOrBlank()
+        val legacyMatches = legacyOwner.equals(normalized, ignoreCase = true)
+        return (legacyMatches && !prefs.getString("offline_hash", null).isNullOrBlank()) ||
+            (this.username.equals(normalized, ignoreCase = true) && !prefs.getString("password", null).isNullOrBlank())
     }
 
-    /** Offline continuation is offered only when local credentials and a usable cached account/config set exist. */
+    fun hasOfflineCredential(): Boolean =
+        username?.trim()?.takeIf { it.isNotBlank() }?.let(::hasOfflineCredential) ?: false
+
+    /** Offline continuation is offered only when this exact account has credentials and a usable cache. */
     fun canContinueOffline(nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
-        if (!hasOfflineCredential()) return false
-        val account = loadAccount() ?: return false
-        val bundle = loadConfigs() ?: return false
-        if (bundle.configs.isEmpty() || account.status != "ACTIVE") return false
+        val owner = username?.trim()?.takeIf { it.isNotBlank() } ?: return false
+        return canContinueOfflineFor(owner, nowSeconds)
+    }
+
+    /** Validate a requested login identity without consulting whichever account was previously active. */
+    fun canContinueOfflineFor(owner: String, nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
+        if (!hasOfflineCredential(owner)) return false
+        val account = loadAccountFor(owner) ?: return false
+        val bundle = loadServerBundleFor(owner) ?: return false
+        if (bundle.configs.isEmpty() || account.status != "ACTIVE" ||
+            !account.username.equals(owner.trim(), ignoreCase = true)) return false
         if (account.expiresAt != null && account.expiresAt <= nowSeconds) return false
         if (account.usageKnown && !account.unlimited && account.remainingBytes != null && account.remainingBytes <= 0L) return false
         return true
