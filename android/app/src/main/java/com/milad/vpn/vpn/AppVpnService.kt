@@ -621,7 +621,7 @@ class AppVpnService : VpnService() {
         }
         if (res == null) return cacheOrStop(null)
         res.getOrNull()?.let { (account, bundle) ->
-            val saved = owner.ifCurrent(generation) { Repository.session.saveConfigs(bundle) } != null
+            val saved = owner.ifCurrent(generation) { Repository.session.saveConfigs(bundle, account.username) } != null
             if (!saved) return Refresh.Stopped
             Repository.publishAccount(account)
             return Refresh.Fresh(bundle)
