@@ -335,9 +335,9 @@ class SessionStore(context: Context) {
     }
 
     /** Cache only authenticated server bundles. Manual imports remain in their separate local store. */
-    fun saveConfigs(b: ConfigBundle) {
+    fun saveConfigs(b: ConfigBundle, accountUsername: String? = username) {
         if (guestMode) return
-        val owner = username?.trim()?.takeIf { it.isNotBlank() } ?: return
+        val owner = accountUsername?.trim()?.takeIf { it.isNotBlank() } ?: return
         val arr = JSONArray().apply { b.configs.forEach { put(it.toJson()) } }
         val usage = JSONArray().apply { b.subscriptionUsage.forEach { put(it.toJson()) } }
         prefs.edit().putString(
