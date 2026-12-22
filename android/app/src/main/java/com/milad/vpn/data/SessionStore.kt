@@ -119,9 +119,9 @@ class SessionStore(context: Context) {
     }
 
     /**
-     * Older builds stored one global account/config snapshot. Preserve those values and
-     * copy them to an account-scoped key only when the legacy username and account agree.
-     * Never attach an unverified legacy snapshot to a different account.
+     * Older builds stored account/config data globally. Migrate only the account snapshot
+     * and verifier whose owner can be checked. Legacy configs and selection have no owner
+     * marker, so they remain untouched and are never assigned to an account by inference.
      */
     private fun migrateLegacyAccountCache() {
         val legacyUsername = prefs.getString("username", null)?.trim().orEmpty()
