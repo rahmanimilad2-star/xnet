@@ -11,6 +11,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: android
@@ -89,7 +91,61 @@ jobs:
           echo "apk_name=$apk_name" >> "$GITHUB_OUTPUT"
           echo "artifact_name=XNET-Stable-$version_name" >> "$GITHUB_OUTPUT"
 
-      - name: Upload release APK
+      - name: Publish stable APK to GitHub Releases
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/xnet-independent-backend-preserve-admin'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
+          version_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -n1)"
+          apk_path="app/build/outputs/apk/release/XNET-Stable-$version_name.apk"
+          test -s "$apk_path"
+          sha256sum "$apk_path" > "$apk_path.sha256"
+          tag="v$version_name"
+
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "ERROR: refusing to replace existing tag $tag"
+            exit 1
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "ERROR: refusing to replace existing release $tag"
+            exit 1
+          fi
+
+          gh release create "$tag" "$apk_path" "$apk_path.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "XNET Stable $version_name" \
+            --notes "$(printf 'XNET Android stable release %s (versionCode %s).\nCommit: %s' "$version_name" "$version_code" "$GITHUB_SHA")"
+
+          expected_assets="$(printf '%s\n' "$(basename "$apk_path")" "$(basename "$apk_path").sha256" | LC_ALL=C sort)"
+          actual_assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
+          test "$actual_assets" = "$expected_assets"
+
+      - name: Publish signed pull-request APK as a test prerelease
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
+          version_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -n1)"
+          test -n "$version_name"
+          apk_path="app/build/outputs/apk/release/XNET-Stable-$version_name.apk"
+          test -s "$apk_path"
+          sha256sum "$apk_path" > "$apk_path.sha256"
+          tag="test-v$version_name-pr12-$GITHUB_SHA"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "ERROR: Test release already exists: $tag"
+            exit 1
+          fi
+          gh release create "$tag" "$apk_path" "$apk_path.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "XNET $version_name - Test build" \
+            --prerelease \
+            --notes "$(printf 'Signed test APK for PR #12.\nVersion code: %s\nCommit: %s\nThis is a test build, not a production release.' "$version_code" "$GITHUB_SHA")"
+
+      - name: Upload pull-request APK artifact (best effort)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.rename_apk.outputs.artifact_name }}

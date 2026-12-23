@@ -45,6 +45,8 @@ data class Account(
     /** Backend-computed, display-only upstream Subscription-Userinfo; only sent when usage_known is false. */
     val subscriptionUserinfo: SubscriptionUserinfo? = null,
     val subscriptionUsage: SubscriptionUsage? = null,
+    /** Backend account classification; unknown keeps compatibility with older servers. */
+    val accountType: String = "unknown",
 ) {
     val isActive get() = status == "ACTIVE"
 
@@ -67,6 +69,7 @@ data class Account(
             JSONObject().put("total_bytes", it.totalBytes).put("used_bytes", it.usedBytes)
                 .put("remaining_bytes", it.remainingBytes ?: JSONObject.NULL).put("unlimited", it.unlimited)
         } ?: JSONObject.NULL)
+        .put("account_type", accountType)
 
     companion object {
         fun from(j: JSONObject) = Account(
@@ -92,6 +95,7 @@ data class Account(
                     unlimited = u.optBoolean("unlimited"),
                 )
             },
+            accountType = j.optString("account_type", "unknown").takeIf { it == "free" || it == "paid" } ?: "unknown",
         )
     }
 }

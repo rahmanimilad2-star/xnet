@@ -171,6 +171,7 @@ fun LoginScreen(
     var showImport by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     val context = LocalContext.current
+    val compact = LocalXnetCompact.current
 
     if (showImport) {
         ConfigImportDialog(
@@ -192,7 +193,7 @@ fun LoginScreen(
                 .systemBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp),
+                .padding(horizontal = if (compact) 16.dp else 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (canReturnToGuest) {
@@ -204,22 +205,22 @@ fun LoginScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(42.dp))
+            Spacer(Modifier.height(if (compact) 22.dp else 42.dp))
             Box(
                 Modifier
-                    .size(92.dp)
+                    .size(if (compact) 78.dp else 92.dp)
                     .clip(CircleShape)
                     .background(Brush.radialGradient(listOf(BrandDeep.copy(alpha = .75f), MaterialTheme.colorScheme.surface)))
                     .border(1.5.dp, Cyan.copy(alpha = 0.72f), CircleShape),
                 contentAlignment = Alignment.Center,
-            ) { Image(painterResource(R.drawable.xnet_logo), contentDescription = null, modifier = Modifier.size(54.dp)) }
-            Spacer(Modifier.height(14.dp))
-            Text(APP_TITLE.uppercase(), color = MaterialTheme.colorScheme.onSurface, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 7.sp else 2.sp)
+            ) { Image(painterResource(R.drawable.xnet_logo), contentDescription = null, modifier = Modifier.size(if (compact) 46.dp else 54.dp)) }
+            Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
+            Text(APP_TITLE.uppercase(), color = MaterialTheme.colorScheme.onSurface, fontSize = if (compact) 27.sp else 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 7.sp else 2.sp)
             Text(
                 if (english) "PRIVATE NETWORK ACCESS" else "دسترسی به شبکه خصوصی",
                 color = muted(), fontSize = 11.sp, letterSpacing = if (english) 2.sp else 0.sp,
             )
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(if (compact) 18.dp else 26.dp))
 
             Surface(
                 shape = RoundedCornerShape(28.dp),
@@ -227,7 +228,7 @@ fun LoginScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
             ) {
-                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.padding(if (compact) 16.dp else 22.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp)) {
                     Text(if (registerMode) { if (english) "Create your account" else "ساخت حساب رایگان" } else { if (english) "Enter the network" else "ورود به شبکه" }, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
                         if (registerMode) { if (english) "Create an account to get free XNET access." else "حساب بساز تا دسترسی رایگان XNET به‌صورت خودکار فعال شود." } else { if (english) "Sign in with your XNET account." else "با حساب کاربری XNET خود وارد شوید." },
@@ -296,7 +297,7 @@ fun LoginScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(if (compact) 14.dp else 24.dp))
         }
     }
 }
@@ -348,7 +349,7 @@ private fun GradientButton(text: String, loading: Boolean = false, onClick: () -
     Box(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(if (LocalXnetCompact.current) 48.dp else 52.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.primary.copy(alpha = if (loading) 0.6f else 1f))
             .clickable(enabled = !loading, onClick = onClick),
@@ -374,6 +375,7 @@ fun MainScaffold(
     val vpn by vm.vpn.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val compact = LocalXnetCompact.current
 
     // Keep snackbar collectors alive while the underlying state is cleared by background sync.
     // The old key-based effects were cancelled by info=null / error=null updates, often before
@@ -419,7 +421,7 @@ fun MainScaffold(
         },
         // xnet-ui-polish-v1: we handle system bars ourselves (edge-to-edge)
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = { XnetBottomBar(tab, english) { index -> if (tab != index) { vibrate(context); tab = index } } },
+        bottomBar = { XnetBottomBar(tab, english, compact) { index -> if (tab != index) { vibrate(context); tab = index } } },
     ) { pad ->
         Box(
             Modifier.padding(pad).fillMaxSize()
@@ -577,15 +579,15 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
 
 /** High-contrast XNET navigation with clear labels and distinctive section icons. */
 @Composable
-private fun XnetBottomBar(tab: Int, english: Boolean, onSelect: (Int) -> Unit) {
+private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect: (Int) -> Unit) {
     val labels = if (english) listOf("Home", "Servers", "Account") else listOf("خانه", "سرورها", "حساب")
     val icons = listOf(Icons.Filled.Home, Icons.Filled.Dns, Icons.Filled.AccountCircle)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         HorizontalDivider(color = xnetBorder().copy(alpha = .8f))
         Box(Modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-            .padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().height(76.dp)
+            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 6.dp else 8.dp), contentAlignment = Alignment.Center) {
+            Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().height(if (compact) 66.dp else 76.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .98f))
                 .border(1.dp, xnetBorder(), RoundedCornerShape(22.dp))
@@ -596,9 +598,9 @@ private fun XnetBottomBar(tab: Int, english: Boolean, onSelect: (Int) -> Unit) {
                     Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp))
                         .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(i) }),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(icons[i], contentDescription = label, tint = tint, modifier = Modifier.size(25.dp))
+                        Icon(icons[i], contentDescription = label, tint = tint, modifier = Modifier.size(if (compact) 22.dp else 25.dp))
                         Spacer(Modifier.height(3.dp))
-                        Text(label, color = tint, fontSize = 12.sp,
+                        Text(label, color = tint, fontSize = if (compact && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 11.sp else 12.sp,
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold, maxLines = 1, lineHeight = 15.sp)
                         Spacer(Modifier.height(3.dp))
                         Box(Modifier.width(if (selected) 20.dp else 5.dp).height(3.dp)
@@ -661,44 +663,56 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         HomeBackdrop(accent, if (vpn.phase == Phase.CONNECTED) .95f else .34f)
-        Column(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+            val compact = LocalXnetCompact.current || maxHeight < 720.dp || fontScale >= 1.15f
+            val orbSize = when {
+                maxHeight < 600.dp -> 168.dp
+                maxHeight < 680.dp -> 188.dp
+                maxWidth < 340.dp -> 190.dp
+                fontScale >= 1.30f -> 190.dp
+                maxHeight < 740.dp || LocalXnetCompact.current -> 215.dp
+                else -> 250.dp
+            }
+            val horizontalPadding = if (maxWidth < 360.dp) 14.dp else 20.dp
+            Column(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .verticalScroll(rememberScrollState()).padding(horizontal = horizontalPadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
             Column(Modifier.widthIn(max = 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(if (compact) 8.dp else 18.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 83.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 68.dp else 83.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // Match the supplied reference at 80% scale: glowing logo, divider, then stacked wordmark.
                     Box(
                         Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .size(if (compact) 52.dp else 64.dp)
+                            .clip(RoundedCornerShape(if (compact) 18.dp else 22.dp))
                             .background(
                                 Brush.radialGradient(
                                     listOf(accent.copy(alpha = .24f), MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .96f)),
                                 ),
                             )
-                            .border(1.2.dp, accent.copy(alpha = .72f), RoundedCornerShape(22.dp)),
+                            .border(1.2.dp, accent.copy(alpha = .72f), RoundedCornerShape(if (compact) 18.dp else 22.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
                             painter = painterResource(R.drawable.xnet_logo),
                             contentDescription = "XNET",
-                            modifier = Modifier.size(50.dp),
+                            modifier = Modifier.size(if (compact) 42.dp else 50.dp),
                         )
                     }
-                    Spacer(Modifier.width(13.dp))
+                    Spacer(Modifier.width(if (compact) 9.dp else 13.dp))
                     Box(
                         Modifier
                             .width(1.dp)
-                            .height(46.dp)
+                            .height(if (compact) 38.dp else 46.dp)
                             .background(accent.copy(alpha = .72f)),
                     )
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(if (compact) 10.dp else 16.dp))
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.Center,
@@ -707,7 +721,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         Text(
                             if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
                             color = muted(),
-                            fontSize = 14.5.sp,
+                            fontSize = if (compact) 12.sp else 14.5.sp,
                             fontWeight = FontWeight.Medium,
                             letterSpacing = if (english) 1.5.sp else 0.sp,
                             lineHeight = 19.sp,
@@ -715,7 +729,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         Text(
                             "XNET",
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 30.sp,
+                            fontSize = if (compact) 26.sp else 30.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 4.sp,
                             lineHeight = 35.sp,
@@ -731,22 +745,22 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                     }
                     StatusChip(look.label, english, onDark = true, stateColor = accent)
                 }
-                Spacer(Modifier.height(18.dp))
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .94f)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp)).padding(top = 20.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(if (compact) 9.dp else 18.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .94f)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp)).padding(top = if (compact) 12.dp else 20.dp, bottom = if (compact) 10.dp else 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (english) "CONNECTION STATUS" else "وضعیت اتصال", color = muted(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Spacer(Modifier.height(5.dp))
                     Text(if (english) look.label.uppercase() else look.label, color = accent, fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = if (english) 2.3.sp else 0.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(hint, color = muted(), fontSize = 12.sp, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(10.dp))
-                    ConnectionOrb(vpn.phase, look, onToggle, 250.dp)
+                    Spacer(Modifier.height(if (compact) 5.dp else 10.dp))
+                    ConnectionOrb(vpn.phase, look, onToggle, orbSize)
                     if (vpn.phase == Phase.CONNECTED) {
                         var tick by remember { mutableIntStateOf(0) }
                         LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
                         key(tick) { Text(Format.duration(vpn.connectedSince), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
                 AnimatedVisibility(
                     visible = announcements.isNotEmpty(),
                     enter = fadeIn(tween(220)) + expandVertically(tween(220)),
@@ -758,18 +772,19 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         onClick = { showAnnouncementList = true },
                     )
                 }
-                if (announcements.isNotEmpty()) Spacer(Modifier.height(12.dp))
+                if (announcements.isNotEmpty()) Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
                 HomeServerSelector(flagOf(shown?.country ?: ""), name, details.ifBlank { if (english) "Automatic selection" else "انتخاب خودکار" }, accent, vpn.pingMs?.let { "${Format.num(it)} ms" }, vpn.phase == Phase.CONNECTED, onOpenServers)
                 if (ui.account != null) {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(if (compact) 9.dp else 16.dp))
                     SubscriptionStrip(ui.account, ui.subscriptionUsage, english, onOpenAccount)
                 } else {
                     com.milad.vpn.data.Repository.session.username?.let { username ->
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(if (compact) 9.dp else 16.dp))
                         AccountIdentityFallback(username, english, onOpenAccount, com.milad.vpn.data.Repository.session.guestMode)
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(if (compact) 12.dp else 22.dp))
+            }
             }
         }
         if (showAnnouncementList) {
@@ -1288,7 +1303,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                             )
                         )
                     )
-                    .padding(18.dp)
+                    .padding(if (LocalXnetCompact.current) 14.dp else 18.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1296,7 +1311,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                 ) {
                     Box(
                         Modifier
-                            .size(50.dp)
+                            .size(if (LocalXnetCompact.current) 44.dp else 50.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
                             .border(
@@ -1341,8 +1356,8 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
 
             // Clean information cards
             Column(
-                Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                Modifier.padding(if (LocalXnetCompact.current) 12.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (LocalXnetCompact.current) 8.dp else 10.dp)
             ) {
 
                 // Password
@@ -1358,7 +1373,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = if (LocalXnetCompact.current) 9.dp else 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -1449,7 +1464,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                            .padding(horizontal = 12.dp, vertical = if (LocalXnetCompact.current) 9.dp else 13.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -1758,11 +1773,12 @@ fun ServersScreen(
     val serverConfigs = ui.configs.distinctBy { it.id to it.outbound }
     val connectedConfig = serverConfigs.firstOrNull { it.id == connectedId }
     val serverListState = rememberLazyListState()
+    val compact = LocalXnetCompact.current
     LazyColumn(
         state = serverListState,
         modifier = Modifier.fillMaxSize().background(serversSurface),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 8.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp),
     ) {
         item(key = "refresh_account", contentType = "action") { RefreshAccountCard(english, loading = ui.isRefreshing, cardSurface = serversCardSurface) { vibrate(context); onRefresh() } }
         item(key = "import_config", contentType = "action") {
@@ -1818,7 +1834,7 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardS
         onClick = onClick,
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 60.dp else 68.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ServerActionIcon(Icons.Filled.Refresh, loading = loading, rotation = if (loading) rotation else 0f)
@@ -1855,7 +1871,7 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardS
 private fun AddLinkCard(english: Boolean, cardSurface: Color, onClick: () -> Unit) {
     ServerActionSurface(cardSurface = cardSurface, onClick = onClick) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 60.dp else 68.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ServerActionIcon(Icons.Filled.AddLink)
@@ -1880,7 +1896,7 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
     val statusTint = if (selected || active) Ok else muted()
     ServerActionSurface(cardSurface = cardSurface, onClick = { vibrate(context); onClick() }) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 60.dp else 68.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ServerActionIcon(Icons.Filled.Autorenew, selected = selected || active)
@@ -1930,7 +1946,7 @@ private fun ServerActionIcon(
     selected: Boolean = false,
 ) {
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+        Modifier.size(if (LocalXnetCompact.current) 36.dp else 40.dp).clip(RoundedCornerShape(if (LocalXnetCompact.current) 12.dp else 13.dp))
             .background(Cyan.copy(alpha = if (selected) .18f else .10f))
             .border(1.dp, Cyan.copy(alpha = .24f), RoundedCornerShape(13.dp)),
         contentAlignment = Alignment.Center,
@@ -1947,11 +1963,11 @@ private fun ServersEmptyState(ui: UiState, english: Boolean) {
     val shape = RoundedCornerShape(22.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(if (isError) p.errSurface else p.cardSurface)
-            .border(1.dp, if (isError) p.errBorder else p.cardBorder, shape).padding(22.dp),
+            .border(1.dp, if (isError) p.errBorder else p.cardBorder, shape).padding(if (LocalXnetCompact.current) 18.dp else 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(64.dp).clip(CircleShape).background(if (isError) p.errChip else p.iconTile)
+            Modifier.size(if (LocalXnetCompact.current) 56.dp else 64.dp).clip(CircleShape).background(if (isError) p.errChip else p.iconTile)
                 .border(1.dp, if (isError) p.errBorder else p.cardBorder, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -2030,7 +2046,7 @@ fun ServerRow(
 
     val cardShape = RoundedCornerShape(18.dp)
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 88.dp)
+        Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 76.dp else 88.dp)
             .clip(cardShape)
             .background(cardSurface)
             .border(1.dp, cardBorder.copy(alpha = .9f), cardShape)
@@ -2085,7 +2101,7 @@ fun ServerRow(
                             onClick()
                         }
                     }
-                    .padding(horizontal = 15.dp, vertical = 12.dp),
+                    .padding(horizontal = if (LocalXnetCompact.current) 12.dp else 15.dp, vertical = if (LocalXnetCompact.current) 9.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Server identity is already represented by the flag in its name.
@@ -2102,7 +2118,7 @@ fun ServerRow(
                                 Text(
                                     title,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 20.sp,
+                                    fontSize = if (LocalXnetCompact.current && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 18.sp else 20.sp,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Left,
                                     maxLines = 1,
@@ -2140,7 +2156,7 @@ fun ServerRow(
                 }
             }
             Column(
-                        Modifier.width(76.dp),
+                        Modifier.width(if (LocalXnetCompact.current) 64.dp else 76.dp),
                         horizontalAlignment = Alignment.Start,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -2217,6 +2233,7 @@ fun AccountScreen(
     var confirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val accountListState = rememberLazyListState()
+    val compact = LocalXnetCompact.current
 
     LazyColumn(
         state = accountListState,
@@ -2231,8 +2248,8 @@ fun AccountScreen(
                     ),
                 ),
             ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 16.dp, vertical = if (compact) 12.dp else 18.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
         item(key = "account_header", contentType = "header") {
             AccountScreenHeader(english)
@@ -2338,7 +2355,7 @@ fun AccountScreen(
 private fun AccountScreenHeader(english: Boolean) {
     Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(if (english) "IDENTITY" else "هویت کاربر", color = MaterialTheme.colorScheme.onSurface, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 3.2.sp else 0.sp)
+            Text(if (english) "IDENTITY" else "هویت کاربر", color = MaterialTheme.colorScheme.onSurface, fontSize = if (LocalXnetCompact.current && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 20.sp else 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 3.2.sp else 0.sp)
             Text(if (english) "Your secure XNET profile" else "پروفایل امن XNET شما", color = muted(), fontSize = 12.sp)
         }
         Box(Modifier.size(38.dp).clip(CircleShape).background(Cyan.copy(alpha = .10f)).border(1.dp, Cyan.copy(alpha = .4f), CircleShape), contentAlignment = Alignment.Center) {
@@ -2368,7 +2385,7 @@ private fun AccountSettingsCard(content: @Composable ColumnScope.() -> Unit) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 0.dp,
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), content = content)
+        Column(Modifier.padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 6.dp else 8.dp), content = content)
     }
 }
 
@@ -2383,7 +2400,7 @@ private fun AccountActionRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 66.dp)
+            .heightIn(min = if (LocalXnetCompact.current) 60.dp else 66.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
@@ -2423,7 +2440,7 @@ private fun SupportCard(english: Boolean, supportTelegram: String) {
         shadowElevation = 0.dp,
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.padding(horizontal = if (LocalXnetCompact.current) 12.dp else 16.dp, vertical = if (LocalXnetCompact.current) 10.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -2463,7 +2480,7 @@ private fun statusText(status: String, english: Boolean): String = when (status)
 
 @Composable
 private fun SettingRow(icon: ImageVector, title: String, subtitle: String? = null, trailing: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 52.dp else 56.dp).padding(vertical = if (LocalXnetCompact.current) 4.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         }

@@ -8,6 +8,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -40,6 +41,12 @@ internal val XnetSurfaceSecondary = Color(0xFF151F2D)
 internal val XnetPrimaryText = Color(0xFFEAF1FA)
 internal val XnetMutedText = Color(0xFF9AAAC0)
 internal val XnetCardShape = RoundedCornerShape(20.dp)
+
+/** Shared responsive breakpoint for every app screen. Typography remains accessible. */
+internal val LocalXnetCompact = staticCompositionLocalOf { false }
+
+internal fun isCompactLayout(widthDp: Int, heightDp: Int, fontScale: Float): Boolean =
+    widthDp < 380 || heightDp < 760 || fontScale >= 1.15f
 
 // ------------------------------------------------------------------------------------ schemes
 private val XnetDark = darkColorScheme(

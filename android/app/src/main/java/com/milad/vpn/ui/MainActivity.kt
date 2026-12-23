@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +42,17 @@ class MainActivity : ComponentActivity() {
                 this@MainActivity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose { }
             }
-            CompositionLocalProvider(LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl) {
+            val configuration = LocalConfiguration.current
+            val fontScale = LocalDensity.current.fontScale
+            val compactLayout = isCompactLayout(
+                widthDp = configuration.screenWidthDp,
+                heightDp = configuration.screenHeightDp,
+                fontScale = fontScale,
+            )
+            CompositionLocalProvider(
+                LocalXnetCompact provides compactLayout,
+                LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl,
+            ) {
                 AppRoot(
                     vm = vm,
                     onStartVpn = ::startVpn,
