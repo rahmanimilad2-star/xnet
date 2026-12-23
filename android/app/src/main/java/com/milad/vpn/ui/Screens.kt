@@ -661,44 +661,56 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         HomeBackdrop(accent, if (vpn.phase == Phase.CONNECTED) .95f else .34f)
-        Column(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+            val compact = maxHeight < 720.dp || fontScale >= 1.15f
+            val veryCompact = maxHeight < 640.dp
+            val orbSize = when {
+                maxHeight < 600.dp -> 168.dp
+                maxHeight < 680.dp -> 188.dp
+                fontScale >= 1.30f -> 190.dp
+                maxHeight < 740.dp -> 215.dp
+                else -> 250.dp
+            }
+            val horizontalPadding = if (maxWidth < 360.dp) 14.dp else 20.dp
+            Column(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .verticalScroll(rememberScrollState()).padding(horizontal = horizontalPadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
             Column(Modifier.widthIn(max = 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(if (compact) 8.dp else 18.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 83.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 68.dp else 83.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // Match the supplied reference at 80% scale: glowing logo, divider, then stacked wordmark.
                     Box(
                         Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .size(if (compact) 52.dp else 64.dp)
+                            .clip(RoundedCornerShape(if (compact) 18.dp else 22.dp))
                             .background(
                                 Brush.radialGradient(
                                     listOf(accent.copy(alpha = .24f), MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .96f)),
                                 ),
                             )
-                            .border(1.2.dp, accent.copy(alpha = .72f), RoundedCornerShape(22.dp)),
+                            .border(1.2.dp, accent.copy(alpha = .72f), RoundedCornerShape(if (compact) 18.dp else 22.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
                             painter = painterResource(R.drawable.xnet_logo),
                             contentDescription = "XNET",
-                            modifier = Modifier.size(50.dp),
+                            modifier = Modifier.size(if (compact) 42.dp else 50.dp),
                         )
                     }
-                    Spacer(Modifier.width(13.dp))
+                    Spacer(Modifier.width(if (compact) 9.dp else 13.dp))
                     Box(
                         Modifier
                             .width(1.dp)
-                            .height(46.dp)
+                            .height(if (compact) 38.dp else 46.dp)
                             .background(accent.copy(alpha = .72f)),
                     )
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(if (compact) 10.dp else 16.dp))
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.Center,
@@ -707,7 +719,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         Text(
                             if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
                             color = muted(),
-                            fontSize = 14.5.sp,
+                            fontSize = if (compact) 12.sp else 14.5.sp,
                             fontWeight = FontWeight.Medium,
                             letterSpacing = if (english) 1.5.sp else 0.sp,
                             lineHeight = 19.sp,
@@ -715,7 +727,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         Text(
                             "XNET",
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 30.sp,
+                            fontSize = if (compact) 26.sp else 30.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 4.sp,
                             lineHeight = 35.sp,
@@ -731,22 +743,22 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                     }
                     StatusChip(look.label, english, onDark = true, stateColor = accent)
                 }
-                Spacer(Modifier.height(18.dp))
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .94f)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp)).padding(top = 20.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(if (compact) 9.dp else 18.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .94f)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp)).padding(top = if (compact) 12.dp else 20.dp, bottom = if (compact) 10.dp else 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (english) "CONNECTION STATUS" else "وضعیت اتصال", color = muted(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Spacer(Modifier.height(5.dp))
                     Text(if (english) look.label.uppercase() else look.label, color = accent, fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = if (english) 2.3.sp else 0.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(hint, color = muted(), fontSize = 12.sp, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(10.dp))
-                    ConnectionOrb(vpn.phase, look, onToggle, 250.dp)
+                    Spacer(Modifier.height(if (compact) 5.dp else 10.dp))
+                    ConnectionOrb(vpn.phase, look, onToggle, orbSize)
                     if (vpn.phase == Phase.CONNECTED) {
                         var tick by remember { mutableIntStateOf(0) }
                         LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
                         key(tick) { Text(Format.duration(vpn.connectedSince), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
                 AnimatedVisibility(
                     visible = announcements.isNotEmpty(),
                     enter = fadeIn(tween(220)) + expandVertically(tween(220)),
@@ -758,18 +770,19 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         onClick = { showAnnouncementList = true },
                     )
                 }
-                if (announcements.isNotEmpty()) Spacer(Modifier.height(12.dp))
+                if (announcements.isNotEmpty()) Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
                 HomeServerSelector(flagOf(shown?.country ?: ""), name, details.ifBlank { if (english) "Automatic selection" else "انتخاب خودکار" }, accent, vpn.pingMs?.let { "${Format.num(it)} ms" }, vpn.phase == Phase.CONNECTED, onOpenServers)
                 if (ui.account != null) {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(if (compact) 9.dp else 16.dp))
                     SubscriptionStrip(ui.account, ui.subscriptionUsage, english, onOpenAccount)
                 } else {
                     com.milad.vpn.data.Repository.session.username?.let { username ->
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(if (compact) 9.dp else 16.dp))
                         AccountIdentityFallback(username, english, onOpenAccount, com.milad.vpn.data.Repository.session.guestMode)
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(if (compact) 12.dp else 22.dp))
+            }
             }
         }
         if (showAnnouncementList) {
