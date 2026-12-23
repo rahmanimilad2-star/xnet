@@ -1,0 +1,51 @@
+name: Cleanup old Actions runs
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete completed workflow runs older than 2 days, keeping the newest 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cutoff="$(date -u -d '2 days ago' +%s)"
+          runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
+            --jq '.workflow_runs[] | [.id, .created_at, .status] | @tsv' \
+            | sort -t "$(printf '\t')" -k2,2r)"
+
+          index=0
+          deleted=0
+          while IFS="$(printf '\t')" read -r run_id created_at status; do
+            [ -n "${run_id:-}" ] || continue
+            index=$((index + 1))
+
+            # Always preserve the two newest workflow runs, regardless of age.
+            if [ "$index" -le 2 ]; then
+              echo "Keeping newest run: $run_id ($created_at)"
+              continue
+            fi
+
+            # Never interrupt an in-progress or queued workflow.
+            [ "$status" = "completed" ] || continue
+
+            created_epoch="$(date -u -d "$created_at" +%s)"
+            if [ "$created_epoch" -lt "$cutoff" ]; then
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$run_id"
+              echo "Deleted old workflow run: $run_id ($created_at)"
+              deleted=$((deleted + 1))
+            fi
+          done <<< "$runs"
+
+          echo "Cleanup complete. Deleted $deleted old workflow runs; retained the newest 2."
