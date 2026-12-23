@@ -193,7 +193,7 @@ fun LoginScreen(
                 .systemBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp),
+                .padding(horizontal = if (compact) 16.dp else 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (canReturnToGuest) {
@@ -215,7 +215,7 @@ fun LoginScreen(
                 contentAlignment = Alignment.Center,
             ) { Image(painterResource(R.drawable.xnet_logo), contentDescription = null, modifier = Modifier.size(if (compact) 46.dp else 54.dp)) }
             Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
-            Text(APP_TITLE.uppercase(), color = MaterialTheme.colorScheme.onSurface, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 7.sp else 2.sp)
+            Text(APP_TITLE.uppercase(), color = MaterialTheme.colorScheme.onSurface, fontSize = if (compact) 27.sp else 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 7.sp else 2.sp)
             Text(
                 if (english) "PRIVATE NETWORK ACCESS" else "دسترسی به شبکه خصوصی",
                 color = muted(), fontSize = 11.sp, letterSpacing = if (english) 2.sp else 0.sp,
@@ -349,7 +349,7 @@ private fun GradientButton(text: String, loading: Boolean = false, onClick: () -
     Box(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(if (LocalXnetCompact.current) 48.dp else 52.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.primary.copy(alpha = if (loading) 0.6f else 1f))
             .clickable(enabled = !loading, onClick = onClick),
@@ -1963,11 +1963,11 @@ private fun ServersEmptyState(ui: UiState, english: Boolean) {
     val shape = RoundedCornerShape(22.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(if (isError) p.errSurface else p.cardSurface)
-            .border(1.dp, if (isError) p.errBorder else p.cardBorder, shape).padding(22.dp),
+            .border(1.dp, if (isError) p.errBorder else p.cardBorder, shape).padding(if (LocalXnetCompact.current) 18.dp else 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(64.dp).clip(CircleShape).background(if (isError) p.errChip else p.iconTile)
+            Modifier.size(if (LocalXnetCompact.current) 56.dp else 64.dp).clip(CircleShape).background(if (isError) p.errChip else p.iconTile)
                 .border(1.dp, if (isError) p.errBorder else p.cardBorder, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -2355,7 +2355,7 @@ fun AccountScreen(
 private fun AccountScreenHeader(english: Boolean) {
     Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(if (english) "IDENTITY" else "هویت کاربر", color = MaterialTheme.colorScheme.onSurface, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 3.2.sp else 0.sp)
+            Text(if (english) "IDENTITY" else "هویت کاربر", color = MaterialTheme.colorScheme.onSurface, fontSize = if (LocalXnetCompact.current && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 20.sp else 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 3.2.sp else 0.sp)
             Text(if (english) "Your secure XNET profile" else "پروفایل امن XNET شما", color = muted(), fontSize = 12.sp)
         }
         Box(Modifier.size(38.dp).clip(CircleShape).background(Cyan.copy(alpha = .10f)).border(1.dp, Cyan.copy(alpha = .4f), CircleShape), contentAlignment = Alignment.Center) {
@@ -2440,7 +2440,7 @@ private fun SupportCard(english: Boolean, supportTelegram: String) {
         shadowElevation = 0.dp,
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.padding(horizontal = if (LocalXnetCompact.current) 12.dp else 16.dp, vertical = if (LocalXnetCompact.current) 10.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
