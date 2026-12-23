@@ -664,7 +664,6 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
             val compact = maxHeight < 720.dp || fontScale >= 1.15f
-            val veryCompact = maxHeight < 640.dp
             val orbSize = when {
                 maxHeight < 600.dp -> 168.dp
                 maxHeight < 680.dp -> 188.dp
