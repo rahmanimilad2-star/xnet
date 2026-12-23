@@ -1834,7 +1834,7 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardS
         onClick = onClick,
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 60.dp else 68.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ServerActionIcon(Icons.Filled.Refresh, loading = loading, rotation = if (loading) rotation else 0f)
@@ -1871,7 +1871,7 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardS
 private fun AddLinkCard(english: Boolean, cardSurface: Color, onClick: () -> Unit) {
     ServerActionSurface(cardSurface = cardSurface, onClick = onClick) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 60.dp else 68.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ServerActionIcon(Icons.Filled.AddLink)
@@ -1896,7 +1896,7 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
     val statusTint = if (selected || active) Ok else muted()
     ServerActionSurface(cardSurface = cardSurface, onClick = { vibrate(context); onClick() }) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 60.dp else 68.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ServerActionIcon(Icons.Filled.Autorenew, selected = selected || active)
@@ -1946,7 +1946,7 @@ private fun ServerActionIcon(
     selected: Boolean = false,
 ) {
     Box(
-        Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.size(if (LocalXnetCompact.current) 36.dp else 40.dp).clip(RoundedCornerShape(if (LocalXnetCompact.current) 12.dp else 13.dp))
             .background(Cyan.copy(alpha = if (selected) .18f else .10f))
             .border(1.dp, Cyan.copy(alpha = .24f), RoundedCornerShape(13.dp)),
         contentAlignment = Alignment.Center,
