@@ -22,7 +22,7 @@ jobs:
 
           cutoff="$(date -u -d '2 days ago' +%s)"
           runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
-            --jq '.workflow_runs[] | [.id, .created_at, .status] | @tsv' \
+            --jq '.workflow_runs[] | select(.path != ".github/workflows/cleanup-old-runs.yml") | [.id, .created_at, .status] | @tsv' \
             | sort -t "$(printf '\t')" -k2,2r)"
 
           index=0
