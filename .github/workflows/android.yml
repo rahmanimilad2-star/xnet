@@ -124,10 +124,11 @@ jobs:
       - name: Publish signed pull-request APK as a test prerelease
         if: github.event_name == 'pull_request'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: \${{ github.token }}
         run: |
-          version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\\1/p' app/build.gradle.kts | head -n1)"
-          version_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\\1/p' app/build.gradle.kts | head -n1)"
+          version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
+          version_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -n1)"
+          test -n "$version_name"
           apk_path="app/build/outputs/apk/release/XNET-Stable-$version_name.apk"
           test -s "$apk_path"
           sha256sum "$apk_path" > "$apk_path.sha256"
@@ -136,11 +137,11 @@ jobs:
             echo "ERROR: Test release already exists: $tag"
             exit 1
           fi
-          gh release create "$tag" "$apk_path" "$apk_path.sha256" \\
-            --repo "$GITHUB_REPOSITORY" \\
-            --title "XNET $version_name · Test build" \\
-            --prerelease \\
-            --notes "$(printf 'Signed test APK for PR #12.\\nVersion code: %s\\nCommit: %s\\nThis is a test build, not a production release.' "$version_code" "$GITHUB_SHA")"
+          gh release create "$tag" "$apk_path" "$apk_path.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "XNET $version_name - Test build" \
+            --prerelease \
+            --notes "$(printf 'Signed test APK for PR #12.\nVersion code: %s\nCommit: %s\nThis is a test build, not a production release.' "$version_code" "$GITHUB_SHA")"
 
       - name: Upload pull-request APK artifact (best effort)
         if: github.event_name == 'pull_request'
