@@ -121,6 +121,27 @@ jobs:
           actual_assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
           test "$actual_assets" = "$expected_assets"
 
+      - name: Publish signed pull-request APK as a test prerelease
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\\1/p' app/build.gradle.kts | head -n1)"
+          version_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\\1/p' app/build.gradle.kts | head -n1)"
+          apk_path="app/build/outputs/apk/release/XNET-Stable-$version_name.apk"
+          test -s "$apk_path"
+          sha256sum "$apk_path" > "$apk_path.sha256"
+          tag="test-v$version_name-pr12-$GITHUB_SHA"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "ERROR: Test release already exists: $tag"
+            exit 1
+          fi
+          gh release create "$tag" "$apk_path" "$apk_path.sha256" \\
+            --repo "$GITHUB_REPOSITORY" \\
+            --title "XNET $version_name · Test build" \\
+            --prerelease \\
+            --notes "$(printf 'Signed test APK for PR #12.\\nVersion code: %s\\nCommit: %s\\nThis is a test build, not a production release.' "$version_code" "$GITHUB_SHA")"
+
       - name: Upload pull-request APK artifact (best effort)
         if: github.event_name == 'pull_request'
         continue-on-error: true
