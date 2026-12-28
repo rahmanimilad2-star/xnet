@@ -15,6 +15,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -71,6 +72,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -265,13 +268,11 @@ fun LoginScreen(
                 }
             }
             Spacer(Modifier.height(if (compact) 22.dp else 42.dp))
-            Box(
-                Modifier
-                    .size(if (compact) 78.dp else 92.dp)
-                    .clip(CircleShape)
-                    .background(XnetLogoBackground),
-                contentAlignment = Alignment.Center,
-            ) { Image(painterResource(R.drawable.xnet_logo), contentDescription = "XNET", modifier = Modifier.fillMaxSize()) }
+            XnetLogo(
+                size = if (compact) 78.dp else 92.dp,
+                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                contentDescription = "XNET",
+            )
             Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
             Text("XNET", color = MaterialTheme.colorScheme.onSurface, fontSize = if (compact) 23.sp else 25.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp, lineHeight = 27.sp)
             Text(
@@ -480,6 +481,40 @@ private fun GradientButton(text: String, loading: Boolean = false, english: Bool
 
 // ------------------------------------------------------------------------------------ shell
 
+/**
+ * The approved blue-hexagon X is the single XNET identity mark: login, headers,
+ * drawer, account, purchase and the VPN power control all use this artwork.
+ * Decorative by default; interactive parents provide the accessible label.
+ */
+@Composable
+internal fun XnetLogo(
+    size: Dp,
+    modifier: Modifier = Modifier,
+    alpha: Float = 1f,
+    saturation: Float = 1f,
+    rotationDegrees: Float = 0f,
+    borderColor: Color? = null,
+    contentDescription: String? = null,
+) {
+    Box(
+        modifier.size(size).clip(CircleShape).background(XnetLogoBackground)
+            .then(if (borderColor != null) Modifier.border(1.dp, borderColor, CircleShape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painterResource(R.drawable.xnet_logo),
+            contentDescription = contentDescription,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                this.alpha = alpha.coerceIn(0f, 1f)
+                rotationZ = rotationDegrees
+            },
+            colorFilter = if (saturation < 0.999f) {
+                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(saturation.coerceIn(0f, 1f)) })
+            } else null,
+        )
+    }
+}
+
 @Composable
 private fun HamburgerButton(english: Boolean, onClick: () -> Unit) {
     Box(
@@ -499,9 +534,9 @@ private fun HamburgerButton(english: Boolean, onClick: () -> Unit) {
 @Composable
 private fun BrandLockup(english: Boolean, compact: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Image(
-            painterResource(R.drawable.xnet_logo), contentDescription = "XNET",
-            modifier = Modifier.size(if (compact) 42.dp else 46.dp).clip(CircleShape),
+        XnetLogo(
+            size = if (compact) 42.dp else 46.dp,
+            borderColor = MaterialTheme.colorScheme.outlineVariant,
         )
         Spacer(Modifier.width(8.dp))
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -526,6 +561,8 @@ private fun XnetTopBar(tab: Int, english: Boolean, onMenu: () -> Unit) {
         HamburgerButton(english, onMenu)
         Spacer(Modifier.width(12.dp))
         Text(navLabels(english)[tab], fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        XnetLogo(size = 42.dp, borderColor = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -1019,14 +1056,7 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
             Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.size(48.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f))
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Person, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
-            }
+            XnetLogo(size = 48.dp, borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (guestMode) (if (english) "XNET account" else "حساب XNET") else (if (english) "Signed-in account" else "حساب واردشده"), fontWeight = FontWeight.Bold)
@@ -1069,14 +1099,12 @@ private fun XnetNavigationRail(tab: Int, english: Boolean, onSelect: (Int) -> Un
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onSurface,
         header = {
-            Box(
-                Modifier.padding(vertical = 12.dp).size(48.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(painterResource(R.drawable.xnet_logo), contentDescription = "XNET", modifier = Modifier.size(30.dp))
-            }
+            XnetLogo(
+                size = 48.dp,
+                modifier = Modifier.padding(vertical = 12.dp),
+                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                contentDescription = "XNET",
+            )
         },
     ) {
         labels.forEachIndexed { i, label ->
@@ -1191,8 +1219,8 @@ private fun phaseLook(vpn: VpnStatus, english: Boolean): PhaseLook = if (vpn.pha
     PhaseLook(if (english) "Error" else "خطا", badText(), BadDeep)
 } else when (vpn.phase) {
     Phase.CONNECTED -> PhaseLook(if (english) "Connected" else "متصل", accentText(), BrandDeep)
-    Phase.CONNECTING -> PhaseLook(if (english) "Connecting…" else "در حال اتصال…", warnText(), WarnDeep)
-    Phase.RECONNECTING -> PhaseLook(if (english) "Reconnecting…" else "در حال اتصال مجدد…", warnText(), WarnDeep)
+    Phase.CONNECTING -> PhaseLook(if (english) "Connecting…" else "در حال اتصال…", accentText(), BrandDeep)
+    Phase.RECONNECTING -> PhaseLook(if (english) "Reconnecting…" else "در حال اتصال مجدد…", accentText(), BrandDeep)
     Phase.DISCONNECTED -> PhaseLook(if (english) "Disconnected" else "قطع", muted(), SteelDeep)
 }
 
@@ -1228,7 +1256,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
     val hint = when (vpn.phase) {
         Phase.CONNECTED -> if (english) "Your traffic is protected" else "ترافیک شما محافظت می‌شود"
         Phase.CONNECTING, Phase.RECONNECTING -> vpn.detail?.takeIf { !english } ?: if (english) "Negotiating secure tunnel" else "در حال برقراری تونل امن"
-        Phase.DISCONNECTED -> if (vpn.isError) (if (english) "Tap the orb to try again" else "برای تلاش دوباره گوی را لمس کنید") else if (english) "Tap the orb to connect" else "برای اتصال، گوی را لمس کنید"
+        Phase.DISCONNECTED -> if (vpn.isError) (if (english) "Tap the XNET logo to try again" else "برای تلاش دوباره لوگوی XNET را لمس کنید") else if (english) "Tap the XNET logo to connect" else "برای اتصال، لوگوی XNET را لمس کنید"
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1236,7 +1264,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
             val containerMaxHeight = this.maxHeight
             val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
             val compact = LocalXnetCompact.current || containerMaxHeight < 720.dp || fontScale >= 1.15f
-            val orbSize = when {
+            val controlSize = when {
                 containerMaxHeight < 600.dp -> 154.dp
                 containerMaxHeight < 680.dp -> 172.dp
                 containerMaxWidth < 340.dp -> 174.dp
@@ -1272,7 +1300,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 Column(Modifier.fillMaxWidth().padding(top = if (compact) 18.dp else 28.dp, bottom = if (compact) 8.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(hint, color = muted(), fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2)
                     Spacer(Modifier.height(if (compact) 5.dp else 10.dp))
-                    ConnectionOrb(vpn.phase, look, english, onToggle, orbSize)
+                    ConnectionLogoControl(vpn.phase, look, english, onToggle, controlSize)
                     if (vpn.phase == Phase.CONNECTED) {
                         var tick by remember { mutableIntStateOf(0) }
                         LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
@@ -1573,81 +1601,192 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
     }
 }
 
+/**
+ * The VPN switch is the approved XNET logo itself, not a generic power orb.
+ * Disconnected is dim/desaturated on charcoal; connecting adds a restrained
+ * pulse, slight logo sway and one rotating blue arc; connected is full colour
+ * with a blue halo. The bottom pill always names the next action, so the
+ * disconnect affordance stays explicit. Animation work stops outside the
+ * connecting phases and is fully static with reduced motion.
+ */
 @Composable
-private fun ConnectionOrb(phase: Phase, look: PhaseLook, english: Boolean, onClick: () -> Unit, buttonSize: Dp = 250.dp) {
+private fun ConnectionLogoControl(phase: Phase, look: PhaseLook, english: Boolean, onClick: () -> Unit, buttonSize: Dp = 224.dp) {
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
-    val c1 by animateColorAsState(look.color, if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 320f), label = "buttonAccent")
-    val c2 by animateColorAsState(look.deep, if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 320f), label = "buttonDeep")
     val busy = phase == Phase.CONNECTING || phase == Phase.RECONNECTING
     val connected = phase == Phase.CONNECTED
-    val transition = rememberInfiniteTransition(label = "connectionRings")
-    val phaseSweepAnimated by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "phaseSweep")
-    val rippleAnimated by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "ripple")
-    // Reduced motion: rings stay as a static arc, no sweep/ripple/press scaling.
-    val phaseSweep = if (reducedMotion || !busy) -90f else phaseSweepAnimated
-    val ripple = if (reducedMotion || !busy) 0f else rippleAnimated
+    val disconnected = phase == Phase.DISCONNECTED
+    val accent by animateColorAsState(
+        look.color,
+        if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 320f),
+        label = "logoControlAccent",
+    )
+    val ringColor = if (disconnected) MaterialTheme.colorScheme.outline else accent
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
+    val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHighest
+
+    // One progress value drives arc + pulse + sway, and only while connecting.
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(busy, reducedMotion) {
+        if (busy && !reducedMotion) {
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(2_200, easing = LinearEasing)),
+            )
+        } else {
+            progress.snapTo(0f)
+        }
+    }
+    val cycle = progress.value
+    val pulse = if (busy && !reducedMotion) {
+        1f + 0.025f * kotlin.math.sin(cycle * 2f * kotlin.math.PI.toFloat())
+    } else 1f
+    val sway = if (busy && !reducedMotion) {
+        2.5f * kotlin.math.sin(cycle * 2f * kotlin.math.PI.toFloat())
+    } else 0f
+    val sweep = if (busy && !reducedMotion) -90f + cycle * 360f else -90f
+
     var pressed by remember { mutableStateOf(false) }
-    val pressScale by animateFloatAsState(if (pressed && !reducedMotion) 0.95f else 1f, if (reducedMotion) tween(0) else spring(dampingRatio = 0.68f, stiffness = 560f), label = "pressScale")
+    val pressScale by animateFloatAsState(
+        if (pressed && !reducedMotion) 0.96f else 1f,
+        if (reducedMotion) tween(0) else spring(dampingRatio = 0.68f, stiffness = 560f),
+        label = "logoPressScale",
+    )
     LaunchedEffect(pressed) { if (pressed) { delay(140); pressed = false } }
+
     val actionLabel = when {
         connected -> if (english) "Disconnect" else "قطع اتصال"
         busy -> if (english) "Connecting" else "در حال اتصال"
-        phase == Phase.DISCONNECTED -> if (english) "Connect" else "اتصال"
+        disconnected -> if (english) "Connect" else "اتصال"
         else -> if (english) "Retry connection" else "تلاش دوباره برای اتصال"
     }
+    val logoAlpha by animateFloatAsState(
+        when {
+            connected -> 1f
+            busy -> 0.86f
+            else -> 0.48f
+        },
+        if (reducedMotion) tween(0) else tween(260),
+        label = "logoAlpha",
+    )
+    val logoSaturation by animateFloatAsState(
+        when {
+            connected -> 1f
+            busy -> 0.78f
+            else -> 0.22f
+        },
+        if (reducedMotion) tween(0) else tween(260),
+        label = "logoSaturation",
+    )
+
     Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val outer = size.minDimension * 0.47f
-            val inner = size.minDimension * 0.31f
-            drawCircle(Brush.radialGradient(listOf(c1.copy(alpha = if (connected) 0.16f else 0.05f), Color.Transparent), center, outer * 1.55f), outer * 1.55f, center)
-            drawCircle(c1.copy(alpha = 0.10f), outer * 1.28f, center, style = Stroke(1.5f))
-            drawCircle(c1.copy(alpha = if (connected) 0.64f else 0.28f), outer * 1.06f, center, style = Stroke(2.5f))
-            drawCircle(c1.copy(alpha = 0.18f), outer * 0.88f, center, style = Stroke(1f))
-            if (busy) {
-                drawArc(c1.copy(alpha = 0.9f), phaseSweep, 85f, false, Offset(center.x - outer, center.y - outer), androidx.compose.ui.geometry.Size(outer * 2f, outer * 2f), style = Stroke(4f, cap = StrokeCap.Round))
-                if (!reducedMotion) {
-                    drawCircle(c1.copy(alpha = (1f - ripple) * 0.35f), inner + (outer - inner) * ripple, center, style = Stroke(2f))
-                }
+            val ring = size.minDimension * 0.455f
+            // Halo: present only as state light around the logo, strongest connected.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(
+                        accent.copy(alpha = when {
+                            connected -> 0.22f
+                            busy -> 0.12f
+                            else -> 0.025f
+                        }),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = ring * 1.22f,
+                ),
+                radius = ring * 1.22f,
+                center = center,
+            )
+            // Single quiet track; no competing decorative orb rings.
+            drawCircle(trackColor.copy(alpha = if (connected) 0.55f else 0.8f), ring, center, style = Stroke(2f))
+            if (connected) {
+                drawCircle(accent.copy(alpha = 0.28f), ring, center, style = Stroke(9f))
+                drawCircle(accent, ring, center, style = Stroke(3f))
+            } else if (busy) {
+                drawArc(
+                    color = accent,
+                    startAngle = sweep,
+                    sweepAngle = 92f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - ring, center.y - ring),
+                    size = androidx.compose.ui.geometry.Size(ring * 2f, ring * 2f),
+                    style = Stroke(4f, cap = StrokeCap.Round),
+                )
+            } else {
+                drawCircle(ringColor.copy(alpha = 0.65f), ring, center, style = Stroke(2f))
             }
         }
+
         Box(
-            Modifier.size(buttonSize * 0.62f).scale(pressScale).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .border(if (connected) 2.5.dp else 1.5.dp, c1.copy(alpha = if (connected) 0.95f else 0.55f), CircleShape)
+            Modifier
+                .size(buttonSize * 0.72f)
+                .scale(pressScale)
+                .clip(CircleShape)
+                .background(if (disconnected) surfaceColor else XnetLogoBackground)
+                .border(
+                    width = if (connected) 2.dp else 1.dp,
+                    color = when {
+                        connected -> accent.copy(alpha = 0.9f)
+                        busy -> accent.copy(alpha = 0.55f)
+                        else -> trackColor
+                    },
+                    shape = CircleShape,
+                )
                 .semantics(mergeDescendants = true) {
                     contentDescription = actionLabel
                     stateDescription = look.label
                 }
                 .clickable(role = Role.Button, onClickLabel = actionLabel) {
-                    pressed = true; vibrate(context, strong = true); onClick()
+                    pressed = true
+                    vibrate(context, strong = true)
+                    onClick()
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 12.dp),
+            XnetLogo(
+                size = buttonSize * 0.60f,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(y = (-buttonSize * 0.045f))
+                    .scale(pulse),
+                alpha = logoAlpha,
+                saturation = logoSaturation,
+                rotationDegrees = sway,
+            )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = buttonSize * 0.075f)
+                    .clip(XnetPillShape)
+                    .background(
+                        when {
+                            connected -> accent
+                            busy -> surfaceColor
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                    )
+                    .border(1.dp, if (connected) accent else trackColor, XnetPillShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                when {
-                    busy && reducedMotion -> Icon(Icons.Filled.Sync, null, tint = c1, modifier = Modifier.size(buttonSize * 0.21f))
-                    busy -> CircularProgressIndicator(Modifier.size(buttonSize * 0.21f), color = c1, strokeWidth = 3.dp)
-                    else -> Icon(Icons.Filled.PowerSettingsNew, null, tint = if (connected) MaterialTheme.colorScheme.onSurface else c1, modifier = Modifier.size(buttonSize * 0.25f))
-                }
+                Icon(
+                    Icons.Filled.PowerSettingsNew,
+                    contentDescription = null,
+                    tint = if (connected) MaterialTheme.colorScheme.onPrimary else accent,
+                    modifier = Modifier.size(15.dp),
+                )
                 Text(
-                    when {
-                        busy -> if (english) "Connecting" else "در حال اتصال"
-                        connected -> if (english) "Disconnect" else "قطع اتصال"
-                        phase == Phase.DISCONNECTED -> if (english) "Connect" else "اتصال"
-                        else -> if (english) "Retry" else "تلاش دوباره"
-                    },
-                    color = if (connected) MaterialTheme.colorScheme.onSurface else c1,
-                    fontSize = if (english) 10.sp else 12.sp,
+                    actionLabel,
+                    color = if (connected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = if (english) 1.4.sp else 0.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = 1,
                 )
             }
         }
@@ -1749,25 +1888,10 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        Modifier
-                            .size(if (LocalXnetCompact.current) 44.dp else 50.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            acc.username.take(1).uppercase(),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    XnetLogo(
+                        size = if (LocalXnetCompact.current) 44.dp else 50.dp,
+                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                    )
 
                     Spacer(Modifier.width(13.dp))
 
@@ -2922,9 +3046,7 @@ private fun AccountScreenHeader(english: Boolean) {
             Text(if (english) "IDENTITY" else "هویت کاربر", color = MaterialTheme.colorScheme.onSurface, fontSize = if (LocalXnetCompact.current && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 18.sp else 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 3.2.sp else 0.sp)
             Text(if (english) "Your secure XNET profile" else "پروفایل امن XNET شما", color = muted(), fontSize = 12.sp)
         }
-        Box(Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .10f)).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .4f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        }
+        XnetLogo(size = 42.dp, borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
     }
 }
 
@@ -3240,8 +3362,8 @@ private fun VpnSettingsCard(english: Boolean) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (english) "Download, install, connect: pick a server (or Auto) on the Servers tab, then tap the orb on Home."
-                    else "دانلود کن، نصب کن، وصل شو: در بخش سرورها یک سرور (یا حالت خودکار) انتخاب کنید و در خانه گوی را لمس کنید.",
+                    if (english) "Download, install, connect: pick a server (or Auto) on the Servers tab, then tap the XNET logo on Home."
+                    else "دانلود کن، نصب کن، وصل شو: در بخش سرورها یک سرور (یا حالت خودکار) انتخاب کنید و در خانه لوگوی XNET را لمس کنید.",
                     fontSize = 13.sp,
                 )
                 Text(

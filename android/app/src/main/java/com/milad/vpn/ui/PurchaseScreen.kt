@@ -258,8 +258,18 @@ fun PurchaseScreen(english: Boolean) {
         }
 
         item(key = "volume") {
-            Text(if (english) "Subscription volume" else "حجم اشتراک", color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                XnetLogo(size = 38.dp, borderColor = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("XNET", fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                    Text(
+                        if (english) "Subscription volume" else "حجم اشتراک",
+                        color = muted(), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             Surface(
                 Modifier.fillMaxWidth(), shape = XnetCardShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 0.dp,

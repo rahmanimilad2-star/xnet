@@ -89,9 +89,9 @@ class MainActivity : ComponentActivity() {
                         text = {
                             androidx.compose.material3.Text(
                                 if (english)
-                                    "Tap the orb to connect. Auto mode picks the fastest healthy server and reconnects after network changes. DNS and IPv6 stay inside the tunnel; split tunneling and Always-on VPN are in Account settings."
+                                    "Tap the XNET logo to connect. Auto mode picks the fastest healthy server and reconnects after network changes. DNS and IPv6 stay inside the tunnel; split tunneling and Always-on VPN are in Account settings."
                                 else
-                                    "برای اتصال گوی را لمس کن. حالت خودکار سریع‌ترین سرور سالم را انتخاب می‌کند و بعد از تغییر شبکه دوباره وصل می‌شود. DNS و IPv6 داخل تونل می‌مانند؛ split tunneling و Always-on در تنظیمات حساب هستند.",
+                                    "برای اتصال لوگوی XNET را لمس کن. حالت خودکار سریع‌ترین سرور سالم را انتخاب می‌کند و بعد از تغییر شبکه دوباره وصل می‌شود. DNS و IPv6 داخل تونل می‌مانند؛ split tunneling و Always-on در تنظیمات حساب هستند.",
                             )
                         },
                         confirmButton = {
