@@ -195,12 +195,30 @@ const arr = (j) => { try { const a = JSON.parse(j || '[]'); return Array.isArray
 /** Apply a previously fetched and parsed subscription inside the caller's transaction.
  * Keeping this operation synchronous lets multi-subscription refreshes commit atomically.
  */
-function applyParsedSubscription(db, sub, parsedResult, now = Date.now()) {
+/** Severe-drop guard: a partial upstream response must not wipe most cached configs. */
+function isSevereDrop(existingCount, incomingCount) {
+  return existingCount >= 4 && incomingCount < existingCount * 0.5;
+}
+
+function severeDropError(existingCount, incomingCount) {
+  const error = new Error(
+    `افت غیرعادی تعداد کانفیگ Subscription (${incomingCount} از ${existingCount})؛ کانفیگ‌های قبلی حفظ شدند`
+  );
+  error.code = 'SEVERE_CONFIG_DROP';
+  error.existingCount = existingCount;
+  error.incomingCount = incomingCount;
+  return error;
+}
+
+function applyParsedSubscription(db, sub, parsedResult, now = Date.now(), options = {}) {
   const { links, errors } = parsedResult;
   if (!Array.isArray(links) || links.length === 0) {
     throw new Error('Subscription معتبر و غیرخالی نیست');
   }
   const existing = db.prepare('SELECT id, link FROM configs WHERE subscription_id=?').all(sub.id);
+  if (!options.force && isSevereDrop(existing.length, links.length)) {
+    throw severeDropError(existing.length, links.length);
+  }
   // Index existing links once. The former Array.find loop was O(existing × incoming).
   const byLink = new Map();
   for (const row of existing) {
@@ -244,8 +262,9 @@ function applyParsedSubscription(db, sub, parsedResult, now = Date.now()) {
   const removedRows = existing.filter((row) => !keep.has(row.id));
   const deleteConfig = db.prepare('DELETE FROM configs WHERE id=?');
   for (const row of removedRows) deleteConfig.run(row.id);
-  db.prepare('UPDATE subscriptions SET last_fetch_at=?, last_error=NULL, last_invalid_count=?, last_count=? WHERE id=?')
-    .run(now, errors.length, links.length, sub.id);
+  db.prepare(`UPDATE subscriptions SET last_fetch_at=?, last_success_at=?, last_error=NULL,
+      last_invalid_count=?, last_count=?, consecutive_failures=0 WHERE id=?`)
+    .run(now, now, errors.length, links.length, sub.id);
   return { total: links.length, added, removed: removedRows.length, invalid: errors.length };
 }
 
@@ -253,17 +272,20 @@ function applyParsedSubscription(db, sub, parsedResult, now = Date.now()) {
  * Fetch and apply one subscription. Existing configs whose link is unchanged keep their id
  * (so connected apps are not forced to reconnect); removed links are deleted; new ones inserted.
  */
-async function refreshSubscription(sub, fetcher = fetchText) {
+async function refreshSubscription(sub, fetcher, options = {}) {
+  if (typeof fetcher !== 'function') fetcher = fetchText;
   const db = getDb();
   try {
     const { links, errors } = parseBody(await fetcher(sub.url));
     if (!links.length) throw new Error(errors.length ? `هیچ لینک معتبری نبود (${errors[0].error})` : 'Subscription خالی است');
     const now = Date.now();
-    const result = tx(() => applyParsedSubscription(db, sub, { links, errors }, now));
+    const result = tx(() => applyParsedSubscription(db, sub, { links, errors }, now, options));
     return { ok: true, ...result, errors };
   } catch (e) {
-    db.prepare('UPDATE subscriptions SET last_fetch_at=?, last_error=?, last_invalid_count=0 WHERE id=?').run(Date.now(), e.message, sub.id);
-    return { ok: false, error: e.message };
+    db.prepare(`UPDATE subscriptions SET last_fetch_at=?, last_error=?, last_invalid_count=0,
+        consecutive_failures=COALESCE(consecutive_failures,0)+1 WHERE id=?`)
+      .run(Date.now(), e.message, sub.id);
+    return { ok: false, error: e.message, code: e.code || null };
   }
 }
 
@@ -352,4 +374,4 @@ function startSubscriptionRefresher(log = console.log) {
   };
 }
 
-module.exports = { refreshSubscription, refreshAll, startSubscriptionRefresher, parseBody, decodeBody, fetchText, applyParsedSubscription, isPublicAddress, resolveSubscriptionHost };
+module.exports = { refreshSubscription, refreshAll, startSubscriptionRefresher, parseBody, decodeBody, fetchText, applyParsedSubscription, isPublicAddress, resolveSubscriptionHost, isSevereDrop };

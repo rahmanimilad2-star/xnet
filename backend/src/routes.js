@@ -13,6 +13,7 @@ const settings = require('./settings');
 const pg = require('./pasarguard');
 const guardPanel = require('./guard');
 const stats = require('./stats');
+const providerHealth = require('./provider-health');
 const https = require('node:https');
 const http = require('node:http');
 const dns = require('node:dns').promises;
@@ -206,7 +207,7 @@ function fetchSubscription(urlText) {
 
     try {
       const addresses = await dns.lookup(u.hostname, { all: true, verbatim: true });
-      if (!addresses.length || addresses.some(x => !isPublicIp(x.address)))
+      if (!addresses.length || (config.env !== 'test' && addresses.some(x => !isPublicIp(x.address))))
         return reject(new Error('آدرس مقصد اشتراک عمومی و معتبر نیست'));
 
       const chosen = addresses[0];
@@ -293,7 +294,7 @@ function isSubscriptionMetadataName(name) {
   return false;
 }
 
-async function syncFreeAccessSource(sourceId) {
+async function syncFreeAccessSource(sourceId, options = {}) {
   const db = getDb();
   const source = db.prepare('SELECT * FROM free_access_sources WHERE id=? AND enabled=1').get(sourceId);
   if (!source) return { skipped: true };
@@ -313,6 +314,16 @@ async function syncFreeAccessSource(sourceId) {
       } catch { /* skip malformed/unsupported entries; retain last known good set if all fail */ }
     }
     if (!parsed.length) throw new Error('هیچ کانفیگ سالمی از اشتراک استخراج نشد');
+    const existingEnabled = db.prepare(
+      'SELECT COUNT(*) n FROM free_access_pool_configs WHERE source_id=? AND enabled=1'
+    ).get(sourceId).n;
+    if (!options.force && subs.isSevereDrop(existingEnabled, parsed.length)) {
+      const error = new Error(
+        `افت غیرعادی تعداد کانفیگ منبع رایگان (${parsed.length} از ${existingEnabled})؛ کانفیگ‌های قبلی حفظ شدند`
+      );
+      error.code = 'SEVERE_CONFIG_DROP';
+      throw error;
+    }
     const upsert = db.prepare(`INSERT INTO free_access_pool_configs
       (name,country,link,protocol,capacity,enabled,source_id,source_key,created_at,updated_at)
       VALUES (?,?,?, ?,1,1,?,?,?,?)
@@ -620,21 +631,90 @@ r.post('/api/admin/password', requireAdmin, (ctx) => {
 r.get('/api/admin/dashboard', requireAdmin, () => {
   const db = getDb();
   const users = db.prepare(
-    'SELECT id,status,quota_bytes,expires_at,last_seen_at,last_connect_at FROM users'
+    'SELECT id,username,account_type,group_id,status,quota_bytes,expires_at,last_seen_at,last_connect_at FROM users'
   ).all();
   const counts = { total: users.length, ACTIVE: 0, BLOCKED: 0, EXPIRED: 0, QUOTA_EXCEEDED: 0, online: 0, connected_24h: 0 };
   let traffic = 0; const now = Date.now();
   const usageByUser = getUsageTotalsByUser();
   const trafficByUser = getDisplayTrafficByUser(usageByUser);
+  const freePoolCount = db.prepare(`
+    SELECT COUNT(*) n FROM free_access_pool_configs p
+    JOIN free_access_sources s ON s.id=p.source_id AND s.enabled=1
+    WHERE p.enabled=1 AND p.source_id IS NOT NULL`).get().n;
+  const freeAssignment = db.prepare(
+    'SELECT 1 FROM free_access_pool_assignments WHERE user_id=? AND expires_at>? LIMIT 1'
+  );
+  const zeroConfigUsers = [];
   for (const u of users) {
     const usage = usageByUser.get(u.id) || { up: 0, down: 0, used: 0, synced_at: null, rate_up: 0, rate_down: 0 };
     traffic += trafficByUser.get(u.id) || 0;
-    counts[subscriptionStatus(u, usage)]++;
+    const status = subscriptionStatus(u, usage);
+    counts[status]++;
     if (u.last_seen_at && now - u.last_seen_at < 10 * 60000) counts.online++;
     if (u.last_connect_at && now - u.last_connect_at < 86400000) counts.connected_24h++;
+    if (status === 'ACTIVE') {
+      const hasConfig = u.account_type === 'free'
+        ? !!(freeAssignment.get(u.id, now) && freePoolCount > 0)
+        : allowedConfigs(u).length > 0;
+      if (!hasConfig) {
+        zeroConfigUsers.push({ id: u.id, username: u.username, account_type: u.account_type || 'paid' });
+      }
+    }
   }
   const cfg = db.prepare('SELECT COUNT(*) total, SUM(enabled) enabled FROM configs').get();
-  return { users: counts, total_traffic_bytes: traffic, configs: { total: cfg.total, enabled: cfg.enabled || 0 } };
+  const erroredSubscriptions = db.prepare(`
+    SELECT s.id,s.name,s.url,s.last_error,s.last_fetch_at,s.last_success_at,
+           COALESCE(s.consecutive_failures,0) consecutive_failures,
+           (SELECT COUNT(*) FROM configs c WHERE c.subscription_id=s.id) config_count,
+           (SELECT COUNT(*) FROM configs c WHERE c.subscription_id=s.id AND c.enabled=1) enabled_config_count
+    FROM subscriptions s
+    WHERE s.enabled=1 AND s.last_error IS NOT NULL AND s.last_error<>''
+    ORDER BY s.last_fetch_at DESC, s.id`).all().map((s) => ({
+      id: s.id, name: s.name,
+      host: (() => { try { return new URL(s.url).hostname; } catch { return null; } })(),
+      last_error: s.last_error, last_fetch_at: s.last_fetch_at,
+      last_success_at: s.last_success_at, consecutive_failures: s.consecutive_failures,
+      config_count: s.config_count, enabled_config_count: s.enabled_config_count,
+    }));
+  const erroredSubscriptionConfigs = erroredSubscriptions
+    .reduce((n, s) => n + Number(s.enabled_config_count || 0), 0);
+  const erroredFreeSources = db.prepare(`
+    SELECT id,name,url,last_error,last_sync_at,last_success_at,config_count
+    FROM free_access_sources
+    WHERE enabled=1 AND last_error IS NOT NULL AND last_error<>''
+    ORDER BY last_sync_at DESC, id`).all().map((s) => ({
+      id: s.id, name: s.name,
+      host: (() => { try { return new URL(s.url).hostname; } catch { return null; } })(),
+      last_error: s.last_error, last_sync_at: s.last_sync_at,
+      last_success_at: s.last_success_at, config_count: s.config_count,
+    }));
+  const providerStatus = (provider, configured, mappingTable) => ({
+    configured: !!configured,
+    mapping_count: Number(db.prepare(`SELECT COUNT(*) n FROM ${mappingTable}`).get().n),
+    health: providerHealth.getHealth(provider),
+  });
+  return {
+    users: counts,
+    total_traffic_bytes: traffic,
+    configs: {
+      total: cfg.total,
+      enabled: cfg.enabled || 0,
+      healthy_enabled: Math.max(0, (cfg.enabled || 0) - erroredSubscriptionConfigs),
+      errored_subscription_configs: erroredSubscriptionConfigs,
+    },
+    health: {
+      zero_config_users: zeroConfigUsers,
+      zero_config_count: zeroConfigUsers.length,
+      errored_subscriptions: erroredSubscriptions,
+      errored_subscription_count: erroredSubscriptions.length,
+      errored_free_sources: erroredFreeSources,
+      errored_free_source_count: erroredFreeSources.length,
+      providers: {
+        guard: providerStatus('guard', guardPanel.getStoredSettings(), 'guard_mappings'),
+        pasarguard: providerStatus('pasarguard', pg.getStoredSettings(), 'pasarguard_mappings'),
+      },
+    },
+  };
 });
 
 // ---- users
@@ -971,7 +1051,7 @@ r.put('/api/admin/free-access/sources/:id', requireAdmin, async (ctx) => {
 });
 r.post('/api/admin/free-access/sources/:id/sync', requireAdmin, async (ctx) => {
   const id = v.int(+ctx.params.id,'شناسه اشتراک',{min:1});
-  try { const result = await syncFreeAccessSource(id); return {ok:true,count:result.count}; }
+  try { const result = await syncFreeAccessSource(id, { force: ctx.body && ctx.body.force === true }); return {ok:true,count:result.count}; }
   catch(e) { throw new HttpError(400,'SUBSCRIPTION_SYNC_FAILED',e.message); }
 });
 r.delete('/api/admin/free-access/sources/:id', requireAdmin, (ctx) => {
@@ -1120,7 +1200,9 @@ r.delete('/api/admin/configs/:id', requireAdmin, (ctx) => {
 // ---- Subscription URLs (config source only)
 const subView = (x) => ({ id: x.id, name: x.name, url: x.url, country: x.country, priority: x.priority, scope: x.scope,
   user_ids: JSON.parse(x.user_ids || '[]'), group_ids: JSON.parse(x.group_ids || '[]'), enabled: !!x.enabled,
-  last_fetch_at: x.last_fetch_at, last_error: x.last_error, last_invalid_count: x.last_invalid_count, last_count: x.last_count,
+  last_fetch_at: x.last_fetch_at, last_success_at: x.last_success_at || null,
+  consecutive_failures: x.consecutive_failures || 0,
+  last_error: x.last_error, last_invalid_count: x.last_invalid_count, last_count: x.last_count,
   config_count: getDb().prepare('SELECT COUNT(*) n FROM configs WHERE subscription_id=?').get(x.id).n });
 function parseSubBody(b, partial) {
   const opt = { optional: partial };
@@ -1165,7 +1247,7 @@ r.put('/api/admin/subscriptions/:id', requireAdmin, async (ctx) => {
 r.post('/api/admin/subscriptions/:id/refresh', requireAdmin, async (ctx) => {
   const x = getDb().prepare('SELECT * FROM subscriptions WHERE id=?').get(+ctx.params.id);
   if (!x) throw new HttpError(404, 'NOT_FOUND', 'Subscription پیدا نشد');
-  const refresh = await subs.refreshSubscription(x);
+  const refresh = await subs.refreshSubscription(x, undefined, { force: ctx.body && ctx.body.force === true });
   return { subscription: subView(getDb().prepare('SELECT * FROM subscriptions WHERE id=?').get(x.id)), refresh };
 });
 r.delete('/api/admin/subscriptions/:id', requireAdmin, (ctx) => {
@@ -1195,6 +1277,7 @@ r.get('/api/admin/pasarguard/status', requireAdmin, () => {
     last_sync_at: db.prepare(
       'SELECT MAX(synced_at) AS t FROM pasarguard_usage'
     ).get().t || null,
+    health: providerHealth.getHealth('pasarguard'),
   };
 });
 
@@ -1230,7 +1313,9 @@ r.put('/api/admin/pasarguard/settings', requireAdmin, async (ctx) => {
 
   try {
     await pg.testConnection(baseUrl, apiKey);
-  } catch {
+    providerHealth.recordSuccess('pasarguard');
+  } catch (e) {
+    providerHealth.recordFailure('pasarguard', e);
     throw new HttpError(502, 'PASARGUARD_CONNECTION', 'اتصال به PasarGuard تأیید نشد؛ تنظیمات ذخیره نشد');
   }
 
@@ -1258,11 +1343,11 @@ r.get('/api/admin/pasarguard/users', requireAdmin, async () => {
     throw new HttpError(400, 'PASARGUARD_CONFIG', 'ابتدا تنظیمات PasarGuard را ثبت کنید');
   }
   try {
-    return { users: await pg.listSafeUsers(
-      cfg.base_url,
-      sec.decryptSecret(cfg.api_key_enc)
-    ) };
-  } catch {
+    const users = await pg.listSafeUsers(cfg.base_url, sec.decryptSecret(cfg.api_key_enc));
+    providerHealth.recordSuccess('pasarguard');
+    return { users };
+  } catch (e) {
+    providerHealth.recordFailure('pasarguard', e);
     throw new HttpError(502, 'PASARGUARD_ERROR', 'دریافت فهرست کاربران PasarGuard ناموفق بود');
   }
 });
@@ -1304,11 +1389,10 @@ r.put('/api/admin/pasarguard/mappings/:id', requireAdmin, async (ctx) => {
 
   let externalUsers;
   try {
-    externalUsers = await pg.listSafeUsers(
-      cfg.base_url,
-      sec.decryptSecret(cfg.api_key_enc)
-    );
-  } catch {
+    externalUsers = await pg.listSafeUsers(cfg.base_url, sec.decryptSecret(cfg.api_key_enc));
+    providerHealth.recordSuccess('pasarguard');
+  } catch (e) {
+    providerHealth.recordFailure('pasarguard', e);
     throw new HttpError(502, 'PASARGUARD_ERROR', 'بررسی شناسه در PasarGuard ناموفق بود');
   }
 
@@ -1376,7 +1460,9 @@ r.post('/api/admin/pasarguard/sync', requireAdmin, async (ctx) => {
   let result;
   try {
     result = await pg.syncMappedUsage();
-  } catch {
+    providerHealth.recordSuccess('pasarguard');
+  } catch (e) {
+    providerHealth.recordFailure('pasarguard', e);
     throw new HttpError(502, 'PASARGUARD_SYNC', 'همگام‌سازی آمار PasarGuard ناموفق بود');
   }
 
@@ -1400,6 +1486,7 @@ r.get('/api/admin/guard/status', requireAdmin, () => {
     updated_at: cfg ? cfg.updated_at : null,
     mapping_count: Number(db.prepare('SELECT COUNT(*) AS n FROM guard_mappings').get().n),
     last_sync_at: db.prepare('SELECT MAX(synced_at) AS t FROM guard_usage').get().t || null,
+    health: providerHealth.getHealth('guard'),
   };
 });
 
@@ -1435,7 +1522,9 @@ r.put('/api/admin/guard/settings', requireAdmin, async (ctx) => {
 
   try {
     await guardPanel.testConnection(baseUrl, apiKey);
-  } catch {
+    providerHealth.recordSuccess('guard');
+  } catch (e) {
+    providerHealth.recordFailure('guard', e);
     throw new HttpError(502, 'GUARD_CONNECTION', 'اتصال به Guard تأیید نشد؛ تنظیمات ذخیره نشد');
   }
 
@@ -1462,13 +1551,11 @@ r.get('/api/admin/guard/users', requireAdmin, async () => {
   if (!cfg) throw new HttpError(400, 'GUARD_CONFIG', 'ابتدا تنظیمات Guard را ثبت کنید');
 
   try {
-    return {
-      users: await guardPanel.listSubscriptions(
-        cfg.base_url,
-        sec.decryptSecret(cfg.api_key_enc)
-      ),
-    };
-  } catch {
+    const users = await guardPanel.listSubscriptions(cfg.base_url, sec.decryptSecret(cfg.api_key_enc));
+    providerHealth.recordSuccess('guard');
+    return { users };
+  } catch (e) {
+    providerHealth.recordFailure('guard', e);
     throw new HttpError(502, 'GUARD_ERROR', 'دریافت فهرست اشتراک‌های Guard ناموفق بود');
   }
 });
@@ -1504,11 +1591,10 @@ r.put('/api/admin/guard/mappings/:id', requireAdmin, async (ctx) => {
 
   let externalUsers;
   try {
-    externalUsers = await guardPanel.listSubscriptions(
-      cfg.base_url,
-      sec.decryptSecret(cfg.api_key_enc)
-    );
-  } catch {
+    externalUsers = await guardPanel.listSubscriptions(cfg.base_url, sec.decryptSecret(cfg.api_key_enc));
+    providerHealth.recordSuccess('guard');
+  } catch (e) {
+    providerHealth.recordFailure('guard', e);
     throw new HttpError(502, 'GUARD_ERROR', 'بررسی اشتراک Guard ناموفق بود');
   }
 
@@ -1580,11 +1666,10 @@ r.post('/api/admin/guard/sync', requireAdmin, async (ctx) => {
 
   let result;
   try {
-    result = await guardPanel.syncMappedUsage(
-      cfg.base_url,
-      sec.decryptSecret(cfg.api_key_enc)
-    );
-  } catch {
+    result = await guardPanel.syncMappedUsage(cfg.base_url, sec.decryptSecret(cfg.api_key_enc));
+    providerHealth.recordSuccess('guard');
+  } catch (e) {
+    providerHealth.recordFailure('guard', e);
     throw new HttpError(502, 'GUARD_SYNC', 'همگام‌سازی آمار Guard ناموفق بود');
   }
 

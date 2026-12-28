@@ -351,7 +351,7 @@ function migrate(d) {
   d.exec(`UPDATE configs SET source='legacy' WHERE source='xui'`);
   d.prepare(`INSERT OR IGNORE INTO settings(key,value,updated_at)
     SELECT 'subscription_allow_insecure_tls', value, ? FROM settings WHERE key='xui_allow_insecure_tls'`).run(Date.now());
-  d.exec(`DELETE FROM settings WHERE key IN ('enforce_on_xui','xui_allow_insecure_tls','stats_sync_enabled','stats_interval_seconds')`);
+  d.exec(`DELETE FROM settings WHERE key IN ('enforce_on_xui','xui_allow_insecure_tls','stats_sync_enabled')`);
   d.prepare('UPDATE schema_version SET version = 13 WHERE version < 13').run();
 
   // v14: capacity-limited Free Access pool and per-user assignments.
@@ -454,6 +454,26 @@ function migrate(d) {
     )
   `);
   d.prepare('UPDATE schema_version SET version = 17 WHERE version < 17').run();
+
+  // v18: provider/subscription health observability (additive only).
+  const subHealthCols = cols('subscriptions');
+  if (!subHealthCols.includes('last_success_at')) {
+    d.exec('ALTER TABLE subscriptions ADD COLUMN last_success_at INTEGER');
+  }
+  if (!subHealthCols.includes('consecutive_failures')) {
+    d.exec('ALTER TABLE subscriptions ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0');
+  }
+  d.exec(`CREATE TABLE IF NOT EXISTS provider_health (
+    provider TEXT PRIMARY KEY,
+    last_checked_at INTEGER,
+    last_success_at INTEGER,
+    last_error TEXT,
+    last_error_kind TEXT,
+    last_http_status INTEGER,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  )`);
+  d.prepare('UPDATE schema_version SET version = 18 WHERE version < 18').run();
 
 }
 

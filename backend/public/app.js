@@ -204,13 +204,34 @@
       <div class="stats">
         ${stat('کاربران', fa(d.users.total), `${fa(d.users.online)} آنلاین · ${fa(d.users.connected_24h)} متصل در ۲۴ ساعت`, 'users')}
         ${stat('اشتراک‌های فعال', fa(d.users.ACTIVE), `${fa(d.users.EXPIRED)} منقضی · ${fa(d.users.QUOTA_EXCEEDED)} اتمام حجم`, 'check', 'ok')}
-        ${stat('کانفیگ‌های فعال', fa(d.configs.enabled), `از ${fa(d.configs.total)} کانفیگ ثبت‌شده`, 'link', 'info')}
+        ${stat('کانفیگ‌های سالم فعال', fa(d.configs.healthy_enabled ?? d.configs.enabled), `${fa(d.configs.enabled)} فعال از ${fa(d.configs.total)} ثبت‌شده${d.configs.errored_subscription_configs ? ` · ${fa(d.configs.errored_subscription_configs)} از اشتراک خطادار` : ''}`, 'link', 'info')}
         ${stat('مصرف ثبت‌شده', fb(d.total_traffic_bytes), 'مجموع مصرف ثبت‌شده کاربران', 'activity', 'warn')}
       </div>
       <div class="card card-pad section dashboard-note">
         <div class="section-head"><div><h3 class="m0">وضعیت سرویس</h3><div class="hint">مدیریت کاربران و کانفیگ‌ها مستقل از پنل‌های جانبی انجام می‌شود.</div></div>${badge('هسته مستقل', 'ok')}</div>
         <div class="mini-stats"><div><span>آنلاین در ۱۰ دقیقه</span><strong>${fa(d.users.online)}</strong></div><div><span>مسدود</span><strong>${fa(d.users.BLOCKED)}</strong></div><div><span>اتصال در ۲۴ ساعت</span><strong>${fa(d.users.connected_24h)}</strong></div></div>
       </div>
+      ${(() => {
+        const h = d.health || {};
+        const zero = h.zero_config_users || [];
+        const subs = h.errored_subscriptions || [];
+        const free = h.errored_free_sources || [];
+        const prov = h.providers || {};
+        const provLine = (label, x) => {
+          if (!x || !x.configured) return `<div class="list-row"><div class="main"><strong>${label}</strong><small>تنظیم نشده</small></div>${badge('غیرفعال')}</div>`;
+          const err = x.health && x.health.last_error;
+          return `<div class="list-row"><div class="main"><strong>${label}</strong><small>${err ? esc(err) : `آخرین بررسی ${ago(x.health && x.health.last_checked_at)}`} · ${fa(x.mapping_count)} نگاشت</small></div>${err ? badge('خطا', 'bad') : badge('سالم', 'ok')}</div>`;
+        };
+        const issues = zero.length + subs.length + free.length;
+        return `<div class="card section">
+          <div class="card-head"><h3>سلامت سرویس</h3>${issues ? badge(`${fa(issues)} مورد نیازمند توجه`, 'warn') : badge('بدون هشدار', 'ok')}</div>
+          <div class="list-row"><div class="main"><strong>کاربران فعال بدون کانفیگ</strong><small>${zero.length ? zero.map((u) => esc(u.username)).join('، ') : 'موردی نیست'}</small></div><span class="btn-group">${badge(fa(zero.length), zero.length ? 'bad' : 'ok')}<button class="btn ghost sm" data-goto="users">کاربران</button></span></div>
+          <div class="list-row"><div class="main"><strong>اشتراک‌های خطادار</strong><small>${subs.length ? subs.map((x) => `${esc(x.name)} (${fa(x.config_count)} کانفیگ حفظ‌شده)`).join('، ') : 'موردی نیست'}</small></div><span class="btn-group">${badge(fa(subs.length), subs.length ? 'warn' : 'ok')}<button class="btn ghost sm" data-goto="configs">کانفیگ‌ها</button></span></div>
+          <div class="list-row"><div class="main"><strong>منابع رایگان خطادار</strong><small>${free.length ? free.map((x) => esc(x.name)).join('، ') : 'موردی نیست'}</small></div><span class="btn-group">${badge(fa(free.length), free.length ? 'warn' : 'ok')}<button class="btn ghost sm" data-goto="free-access">دسترسی رایگان</button></span></div>
+          ${provLine('Guard', prov.guard)}
+          ${provLine('PasarGuard', prov.pasarguard)}
+        </div>`;
+      })()}
       <div class="grid-2 even section">
         <div class="card"><div class="card-head"><h3>آخرین کاربران</h3><button class="btn ghost sm" data-goto="users">مشاهده همه</button></div>${recentUsers}</div>
         <div class="card"><div class="card-head"><h3>آخرین فعالیت‌ها</h3><button class="btn ghost sm" data-goto="audit">مشاهده همه</button></div>${activity}</div>
@@ -1241,7 +1262,7 @@
       pgActionError.textContent = '';
       const status = await api('GET', '/api/admin/pasarguard/status');
       pgStatus.textContent = status.configured
-        ? `اتصال تنظیم شده: ${status.base_url} | تعداد نگاشت‌ها: ${status.mapping_count} | آخرین همگام‌سازی: ${pgDate(status.last_sync_at)}`
+        ? `اتصال تنظیم شده: ${status.base_url} | تعداد نگاشت‌ها: ${status.mapping_count} | آخرین همگام‌سازی: ${pgDate(status.last_sync_at)}${status.health && status.health.last_error ? ` | خطا: ${status.health.last_error} (${ago(status.health.last_checked_at)})` : ''}`
         : 'اتصال هنوز تنظیم نشده است.';
       const base = $('#pg-config-form [name="base_url"]');
       if (status.base_url && !base.value) base.value = status.base_url;
@@ -1411,7 +1432,7 @@
       actionError.textContent = '';
       const status = await api('GET', '/api/admin/guard/status');
       statusEl.textContent = status.configured
-        ? `اتصال فعال: ${status.base_url} | نگاشت‌ها: ${fa(status.mapping_count)} | آخرین همگام‌سازی: ${status.last_sync_at ? new Date(Number(status.last_sync_at) * 1000).toLocaleString('fa-IR') : 'هنوز انجام نشده'}`
+        ? `اتصال تنظیم شده: ${status.base_url} | نگاشت‌ها: ${fa(status.mapping_count)} | آخرین همگام‌سازی: ${status.last_sync_at ? new Date(Number(status.last_sync_at) * 1000).toLocaleString('fa-IR') : 'هنوز انجام نشده'}${status.health && status.health.last_error ? ` | خطا: ${status.health.last_error} (${ago(status.health.last_checked_at)})` : ''}`
         : 'اتصال Guard هنوز تنظیم نشده است.';
 
       const base = $('#guard-config-form [name="base_url"]');

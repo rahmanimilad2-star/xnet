@@ -73,6 +73,7 @@ async function refreshUser(userId, reauthorize = () => {}) {
     // Apply every config set and its private usage header in one transaction.
     // A failure in any subscription therefore leaves all previously stored data intact.
     reauthorize();
+    try {
     tx((db) => {
       const now = Date.now();
       for (const { s, parsed } of fetched) {
@@ -86,6 +87,22 @@ async function refreshUser(userId, reauthorize = () => {}) {
         total_bytes=excluded.total_bytes,expire_at=excluded.expire_at,updated_at=excluded.updated_at`);
       for (const { s, info } of fetched) save.run(s.id, userId, info.upload, info.download, info.total, info.expire * 1000, now);
     });
+    } catch (e) {
+      if (e && e.code === 'SEVERE_CONFIG_DROP') {
+        // Cached configs stay intact; surface the warning to admin health views.
+        const db = getDb();
+        for (const { s, parsed } of fetched) {
+          const existing = db.prepare('SELECT COUNT(*) n FROM configs WHERE subscription_id=?').get(s.id).n;
+          if (subs.isSevereDrop(existing, parsed.links.length)) {
+            db.prepare(`UPDATE subscriptions SET last_fetch_at=?, last_error=?,
+                consecutive_failures=COALESCE(consecutive_failures,0)+1 WHERE id=?`)
+              .run(Date.now(), e.message, s.id);
+          }
+        }
+        throw new HttpError(502, 'SEVERE_CONFIG_DROP', 'پاسخ اشتراک ناقص بود؛ کانفیگ‌های قبلی حفظ شدند.');
+      }
+      throw e;
+    }
     return { ok: true };
   } finally { inFlight.delete(userId); }
 }
