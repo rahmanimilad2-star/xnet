@@ -1,13 +1,19 @@
 package com.milad.vpn.ui
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -28,6 +34,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.lazy.LazyColumn
@@ -83,13 +90,26 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milad.vpn.R
 import com.milad.vpn.data.Account
+import com.milad.vpn.data.Repository
+import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.data.Announcement
 import com.milad.vpn.vpn.Phase
 import com.milad.vpn.vpn.VpnStatus
+import com.milad.vpn.vpn.XrayCore
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 // ------------------------------------------------------------------------------------ tokens
 private const val DEVELOPER_NAME = "M.R"
@@ -98,10 +118,10 @@ private const val SUPPORT_TELEGRAM = "@rahmani208"
 
 // Corner shape tokens (audit 12): Shape-typed, distinct from the Dp radius tokens
 // (RadiusSm/Md/Lg/Xl in XnetDesign.kt) so RoundedCornerShape overloads stay unambiguous.
-private val CornerShapeSm = RoundedCornerShape(12.dp)
-private val CornerShapeMd = RoundedCornerShape(16.dp)
-private val CornerShapeLg = RoundedCornerShape(20.dp)
-private val CornerShapeXl = RoundedCornerShape(28.dp)
+private val CornerShapeSm = RoundedCornerShape(10.dp)
+private val CornerShapeMd = RoundedCornerShape(14.dp)
+private val CornerShapeLg = RoundedCornerShape(16.dp)
+private val CornerShapeXl = RoundedCornerShape(22.dp)
 private val CardShape = CornerShapeLg
 
 /**
@@ -244,7 +264,7 @@ fun LoginScreen(
                 contentAlignment = Alignment.Center,
             ) { Image(painterResource(R.drawable.xnet_logo), contentDescription = null, modifier = Modifier.size(if (compact) 46.dp else 54.dp)) }
             Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
-            Text(APP_TITLE.uppercase(), color = MaterialTheme.colorScheme.onSurface, fontSize = if (compact) 27.sp else 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 7.sp else 2.sp)
+            Text(APP_TITLE.uppercase(), color = MaterialTheme.colorScheme.onSurface, fontSize = if (compact) 24.sp else 27.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 7.sp else 2.sp)
             Text(
                 if (english) "Download, install, connect" else "دانلود کن، نصب کن، وصل شو",
                 color = muted(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
@@ -258,7 +278,7 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
             ) {
                 Column(Modifier.padding(if (compact) 16.dp else 22.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp)) {
-                    Text(if (registerMode) { if (english) "Create your account" else "ساخت حساب رایگان" } else { if (english) "Enter the network" else "ورود به شبکه" }, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (registerMode) { if (english) "Create your account" else "ساخت حساب رایگان" } else { if (english) "Enter the network" else "ورود به شبکه" }, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
                         if (registerMode) { if (english) "Create an account to get free XNET access." else "حساب بساز تا دسترسی رایگان XNET به‌صورت خودکار فعال شود." } else { if (english) "Sign in with your XNET account." else "با حساب کاربری XNET خود وارد شوید." },
                         color = muted(), fontSize = 13.sp,
@@ -432,7 +452,7 @@ private fun GradientButton(text: String, loading: Boolean = false, english: Bool
         contentAlignment = Alignment.Center,
     ) {
         if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-        else Text(text, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2, textAlign = TextAlign.Center)
+        else Text(text, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 2, textAlign = TextAlign.Center)
     }
 }
 
@@ -528,7 +548,20 @@ fun MainScaffold(
                                 .widthIn(max = if (expanded) 840.dp else 560.dp)
                                 .fillMaxWidth(),
                         ) {
-                                when (tab) {
+                                val pageReducedMotion = LocalReducedMotion.current
+                                AnimatedContent(
+                                    targetState = tab,
+                                    transitionSpec = {
+                                        if (pageReducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                        else {
+                                            val forward = targetState > initialState
+                                            (slideInHorizontally(tween(240)) { if (forward) it / 5 else -it / 5 } + fadeIn(tween(200))) togetherWith
+                                                (slideOutHorizontally(tween(190)) { if (forward) -it / 7 else it / 7 } + fadeOut(tween(160)))
+                                        }
+                                    },
+                                    label = "pageTransition",
+                                ) { currentTab ->
+                                when (currentTab) {
                                     0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 3 }, announcements = ui.announcements) { vm.toggle(onStartVpn) }
                                     1 -> ServersScreen(
                                         ui, english, vm::selectConfig,
@@ -549,6 +582,7 @@ fun MainScaffold(
                                         onOpenLogin = vm::openLogin,
                                         onLogout = vm::logout,
                                     )
+                                }
                                 }
                         }
                     }
@@ -640,7 +674,7 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            Modifier.padding(16.dp),
+            Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -732,7 +766,7 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
         Box(Modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 6.dp else 8.dp), contentAlignment = Alignment.Center) {
-            Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().height(if (compact) 66.dp else 76.dp)
+            Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().height(if (compact) 60.dp else 68.dp)
                 .clip(CornerShapeLg)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .98f))
                 .border(1.dp, xnetBorder(), CornerShapeLg)
@@ -744,7 +778,7 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
                         .semantics(mergeDescendants = true) { stateDescription = if (selected) label else "" }
                         .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(i) }),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(icons[i], contentDescription = label, tint = tint, modifier = Modifier.size(if (compact) 22.dp else 25.dp))
+                        Icon(icons[i], contentDescription = label, tint = tint, modifier = Modifier.size(if (compact) 21.dp else 23.dp))
                         Spacer(Modifier.height(3.dp))
                         Text(label, color = tint, fontSize = if (compact && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 11.sp else 12.sp,
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold, maxLines = 1, lineHeight = 15.sp)
@@ -760,6 +794,25 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
 
 
 // ------------------------------------------------------------------------------------- home
+/** Compact session traffic (↓/↑ under the connection duration); never quota/remaining volume. */
+private fun formatSessionBytes(bytes: Long, english: Boolean): String {
+    val safe = bytes.coerceAtLeast(0L)
+    val units = listOf("B", "KB", "MB", "GB", "TB")
+    var value = safe.toDouble()
+    var unit = 0
+    while (value >= 1024.0 && unit < units.lastIndex) { value /= 1024.0; unit++ }
+    val number = if (unit == 0) {
+        if (english) safe.toString() else Format.num(safe)
+    } else {
+        val rounded = Math.round(value * 10) / 10.0
+        if (english) {
+            if (rounded % 1.0 == 0.0) rounded.toInt().toString()
+            else String.format(Locale.US, "%.1f", rounded)
+        } else Format.num(rounded)
+    }
+    return "$number ${units[unit]}"
+}
+
 private data class PhaseLook(val label: String, val color: Color, val deep: Color)
 
 private fun phaseLook(vpn: VpnStatus, english: Boolean): PhaseLook = if (vpn.phase == Phase.DISCONNECTED && vpn.isQuotaExceeded) {
@@ -808,21 +861,21 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
         Phase.DISCONNECTED -> if (vpn.isError) (if (english) "Tap the orb to try again" else "برای تلاش دوباره گوی را لمس کنید") else if (english) "Tap the orb to connect" else "برای اتصال، گوی را لمس کنید"
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        HomeBackdrop(accent, if (vpn.phase == Phase.CONNECTED) .95f else .34f)
+        HomeBackdrop(look.color, if (vpn.phase == Phase.CONNECTED) .95f else .34f)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val containerMaxWidth = this.maxWidth
             val containerMaxHeight = this.maxHeight
             val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
             val compact = LocalXnetCompact.current || containerMaxHeight < 720.dp || fontScale >= 1.15f
             val orbSize = when {
-                containerMaxHeight < 600.dp -> 168.dp
-                containerMaxHeight < 680.dp -> 188.dp
-                containerMaxWidth < 340.dp -> 190.dp
-                fontScale >= 1.30f -> 190.dp
-                containerMaxHeight < 740.dp || LocalXnetCompact.current -> 215.dp
-                else -> 250.dp
+                containerMaxHeight < 600.dp -> 154.dp
+                containerMaxHeight < 680.dp -> 172.dp
+                containerMaxWidth < 340.dp -> 174.dp
+                fontScale >= 1.30f -> 174.dp
+                containerMaxHeight < 740.dp || LocalXnetCompact.current -> 196.dp
+                else -> 224.dp
             }
-            val horizontalPadding = if (containerMaxWidth < 360.dp) 14.dp else 20.dp
+            val horizontalPadding = if (containerMaxWidth < 360.dp) 12.dp else 16.dp
             Column(
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                     .verticalScroll(rememberScrollState()).padding(horizontal = horizontalPadding),
@@ -831,13 +884,13 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
             Column(Modifier.widthIn(max = if (containerMaxWidth >= 760.dp) 760.dp else 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(if (compact) 8.dp else 18.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 68.dp else 83.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 60.dp else 72.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // Match the supplied reference at 80% scale: glowing logo, divider, then stacked wordmark.
                     Box(
                         Modifier
-                            .size(if (compact) 52.dp else 64.dp)
+                            .size(if (compact) 46.dp else 56.dp)
                             .clip(CornerShapeLg)
                             .background(
                                 Brush.radialGradient(
@@ -850,39 +903,53 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         Image(
                             painter = painterResource(R.drawable.xnet_logo),
                             contentDescription = "XNET",
-                            modifier = Modifier.size(if (compact) 42.dp else 50.dp),
+                            modifier = Modifier.size(if (compact) 37.dp else 44.dp),
                         )
                     }
                     Spacer(Modifier.width(if (compact) 9.dp else 13.dp))
                     Box(
                         Modifier
                             .width(1.dp)
-                            .height(if (compact) 38.dp else 46.dp)
+                            .height(if (compact) 34.dp else 40.dp)
                             .background(accent.copy(alpha = .72f)),
                     )
-                    Spacer(Modifier.width(if (compact) 10.dp else 16.dp))
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.Start,
-                    ) {
-                        Text(
-                            if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
-                            color = muted(),
-                            fontSize = if (compact) 12.sp else 14.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = if (english) 1.5.sp else 0.sp,
-                            lineHeight = 19.sp,
-                        )
-                        Text(
-                            "XNET",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = if (compact) 26.sp else 30.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 4.sp,
-                            lineHeight = 35.sp,
-                        )
+                    Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
+                    // Tight lockup: shrink-wrap (no weight) so the subtitle hugs the
+                    // XNET wordmark instead of floating in a full-width column.
+                    // Forced LTR so alignment is physical: Persian subtitle is
+                    // right-aligned flush with the right edge of the XNET block,
+                    // English subtitle left-aligned with its left edge.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Column(
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = if (english) Alignment.Start else Alignment.End,
+                        ) {
+                            Text(
+                                if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
+                                color = muted(),
+                                fontSize = if (compact) 11.5.sp else 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = if (english) 1.5.sp else 0.sp,
+                                lineHeight = if (compact) 14.sp else 16.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = if (english) TextAlign.Left else TextAlign.Right,
+                            )
+                            Text(
+                                "XNET",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = if (compact) 22.sp else 25.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 2.5.sp,
+                                lineHeight = if (compact) 25.sp else 29.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                textAlign = TextAlign.Left,
+                            )
+                        }
                     }
+                    Spacer(Modifier.weight(1f))
                     if (announcements.isNotEmpty()) {
                         NotificationBell(
                             unreadCount = unreadAnnouncements,
@@ -899,10 +966,10 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                     color = muted(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(if (compact) 9.dp else 18.dp))
-                Column(Modifier.fillMaxWidth().clip(CornerShapeXl).background(MaterialTheme.colorScheme.surfaceContainerLow).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CornerShapeXl).padding(top = if (compact) 12.dp else 20.dp, bottom = if (compact) 10.dp else 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().clip(CornerShapeXl).background(MaterialTheme.colorScheme.surfaceContainerLow).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CornerShapeXl).padding(top = if (compact) 10.dp else 14.dp, bottom = if (compact) 8.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (english) "CONNECTION STATUS" else "وضعیت اتصال", color = muted(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = if (english) 2.sp else 0.sp)
                     Spacer(Modifier.height(5.dp))
-                    Text(if (english) look.label.uppercase() else look.label, color = accent, fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = if (english) 2.3.sp else 0.sp)
+                    Text(if (english) look.label.uppercase() else look.label, color = accent, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, letterSpacing = if (english) 2.3.sp else 0.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(hint, color = muted(), fontSize = 12.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(if (compact) 5.dp else 10.dp))
@@ -911,6 +978,16 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         var tick by remember { mutableIntStateOf(0) }
                         LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
                         key(tick) { Text(Format.duration(vpn.connectedSince), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                        val rxText = formatSessionBytes(vpn.sessionRxBytes, english)
+                        val txText = formatSessionBytes(vpn.sessionTxBytes, english)
+                        Text(
+                            "↓ $rxText  ·  ↑ $txText",
+                            color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                            modifier = Modifier.semantics {
+                                contentDescription = if (english) "Downloaded $rxText, uploaded $txText this session"
+                                    else "دانلود این اتصال $rxText، آپلود $txText"
+                            },
+                        )
                     }
                 }
                 Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
@@ -972,7 +1049,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         .padding(horizontal = 18.dp).padding(bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(if (english) "XNET ANNOUNCEMENTS" else "اطلاعیه‌های XNET", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (english) "XNET ANNOUNCEMENTS" else "اطلاعیه‌های XNET", fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold)
                     Text(if (english) "Service news and important updates" else "آخرین اخبار و اطلاع‌رسانی‌های سرویس", color = muted(), fontSize = 12.sp)
                     announcements.forEach { item ->
                         val isRead = com.milad.vpn.data.Repository.session.isAnnouncementRead(item.id)
@@ -1108,10 +1185,10 @@ private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, on
         animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "announcementTickerTextDrift",
     )
-    val glow = if (reducedMotion) 0.30f else glowAnimated
-    val iconTilt = if (reducedMotion) 0f else iconTiltAnimated
-    val textDrift = if (reducedMotion) 0f else textDriftAnimated
     val unread = !com.milad.vpn.data.Repository.session.isAnnouncementRead(announcement.id)
+    val glow = if (reducedMotion || !unread) 0.30f else glowAnimated
+    val iconTilt = if (reducedMotion || !unread) 0f else iconTiltAnimated
+    val textDrift = if (reducedMotion || !unread) 0f else textDriftAnimated
     val accent = MaterialTheme.colorScheme.tertiary
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -1199,8 +1276,8 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
         animationSpec = infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "homeServerBreath",
     )
-    val serverGlow = if (reducedMotion) 0.38f else serverGlowAnimated
-    val serverBreath = if (reducedMotion) 1f else serverBreathAnimated
+    val serverGlow = if (reducedMotion || !connected) 0.38f else serverGlowAnimated
+    val serverBreath = if (reducedMotion || !connected) 1f else serverBreathAnimated
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CornerShapeLg)
             .semantics(mergeDescendants = true) {
@@ -1224,7 +1301,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
         // resolved from each string, so English stays LTR even inside the Persian UI.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -1243,7 +1320,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
                         title,
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 16.sp,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Start,
                         maxLines = 2,
@@ -1303,7 +1380,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
                     if (flag == "🌐") {
                         Icon(Icons.Filled.Language, null, tint = serverAccent, modifier = Modifier.size(25.dp))
                     } else {
-                        Text(flag, fontSize = 28.sp, lineHeight = 32.sp)
+                        Text(flag, fontSize = 24.sp, lineHeight = 28.sp)
                     }
                 }
             }
@@ -1323,8 +1400,8 @@ private fun ConnectionOrb(phase: Phase, look: PhaseLook, english: Boolean, onCli
     val phaseSweepAnimated by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "phaseSweep")
     val rippleAnimated by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "ripple")
     // Reduced motion: rings stay as a static arc, no sweep/ripple/press scaling.
-    val phaseSweep = if (reducedMotion) -90f else phaseSweepAnimated
-    val ripple = if (reducedMotion) 0f else rippleAnimated
+    val phaseSweep = if (reducedMotion || !busy) -90f else phaseSweepAnimated
+    val ripple = if (reducedMotion || !busy) 0f else rippleAnimated
     var pressed by remember { mutableStateOf(false) }
     val pressScale by animateFloatAsState(if (pressed && !reducedMotion) 0.94f else 1f, tween(120), label = "pressScale")
     LaunchedEffect(pressed) { if (pressed) { delay(140); pressed = false } }
@@ -1507,7 +1584,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                         Text(
                             acc.username.take(1).uppercase(),
                             color = MaterialTheme.colorScheme.primary,
-                            fontSize = 21.sp,
+                            fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -1521,7 +1598,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                         Text(
                             if (english) "Subscription" else "اشتراک",
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 17.sp,
+                            fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -1761,7 +1838,7 @@ fun SubscriptionStrip(
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StatusChip(acc.status, english)
@@ -1775,7 +1852,7 @@ fun SubscriptionStrip(
                         title,
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 16.sp,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Start,
                         maxLines = 2,
@@ -1821,6 +1898,12 @@ fun SubscriptionStrip(
 /** Persian digits in Persian UI, plain digits in English UI (Format.num always emits Persian digits). */
 private fun localNum(n: Number, english: Boolean): String = if (english) n.toString() else Format.num(n)
 
+private enum class ServerSort { DEFAULT, FASTEST, FAVORITES, NAME, COUNTRY }
+
+/** Stable favorite/ping identity: survives list reordering, changes with the outbound. */
+private fun serverKey(config: VpnConfig): String = "${config.id}:${config.outbound.hashCode()}"
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServersScreen(
     ui: UiState, english: Boolean, onSelect: (Long) -> Unit,
@@ -1848,6 +1931,96 @@ fun ServersScreen(
     val connectedConfig = serverConfigs.firstOrNull { it.id == connectedId }
     val serverListState = rememberLazyListState()
     val compact = LocalXnetCompact.current
+
+    var query by rememberSaveable { mutableStateOf("") }
+    var sortName by rememberSaveable { mutableStateOf(ServerSort.DEFAULT.name) }
+    val sort = runCatching { ServerSort.valueOf(sortName) }.getOrDefault(ServerSort.DEFAULT)
+    var favorites by remember { mutableStateOf(Repository.session.favoriteConfigKeys) }
+    // key -> ms, -1 = probed with no reply, absent = not probed yet.
+    val pingResults = remember { mutableStateMapOf<String, Long>() }
+    var pinging by remember { mutableStateOf(false) }
+    var pingTargets by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pingDone by remember { mutableIntStateOf(0) }
+    var pingTotal by remember { mutableIntStateOf(0) }
+    var pingJob by remember { mutableStateOf<Job?>(null) }
+    var pingGeneration by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) { onDispose { pingJob?.cancel() } }
+
+    val needle = query.trim().lowercase(Locale.ROOT)
+    val filtered = if (needle.isEmpty()) serverConfigs else serverConfigs.filter { c ->
+        needle in c.name.lowercase(Locale.ROOT) ||
+            needle in c.country.lowercase(Locale.ROOT) ||
+            needle in c.protocol.lowercase(Locale.ROOT)
+    }
+    val visibleConfigs = when (sort) {
+        ServerSort.DEFAULT -> filtered
+        ServerSort.FASTEST -> filtered.sortedWith(
+            compareBy<VpnConfig> { pingResults[serverKey(it)]?.takeIf { ms -> ms > 0 } ?: Long.MAX_VALUE }
+                .thenBy { it.priority }
+                .thenBy { it.name.lowercase(Locale.ROOT) },
+        )
+        ServerSort.FAVORITES -> filtered.sortedByDescending { serverKey(it) in favorites }
+        ServerSort.NAME -> filtered.sortedBy { it.name.lowercase(Locale.ROOT) }
+        ServerSort.COUNTRY -> filtered.sortedWith(
+            compareBy<VpnConfig> { it.country.lowercase(Locale.ROOT) }
+                .thenBy { it.name.lowercase(Locale.ROOT) },
+        )
+    }
+
+    fun toggleFavorite(config: VpnConfig) {
+        val key = serverKey(config)
+        val next = if (key in favorites) favorites - key else favorites + key
+        favorites = next
+        Repository.session.favoriteConfigKeys = next
+    }
+
+    fun pingVisible() {
+        if (pinging) {
+            pingJob?.cancel()
+            pinging = false
+            pingTargets = emptySet()
+            return
+        }
+        val targets = visibleConfigs.take(80)
+        if (targets.isEmpty()) return
+        val generation = ++pingGeneration
+        pinging = true
+        pingDone = 0
+        pingTotal = targets.size
+        pingTargets = targets.mapTo(mutableSetOf()) { serverKey(it) }
+        targets.forEach { pingResults.remove(serverKey(it)) }
+        pingJob = scope.launch {
+            try {
+                val gate = Semaphore(6)
+                coroutineScope {
+                    targets.map { config ->
+                        async(Dispatchers.IO) {
+                            gate.withPermit {
+                                ensureActive()
+                                // Native probe is not interruptible; a cancel while it
+                                // runs discards the result instead of publishing it.
+                                val delay = runCatching { XrayCore.probe(config.outbound) }.getOrNull()
+                                ensureActive()
+                                withContext(Dispatchers.Main) {
+                                    if (generation == pingGeneration) {
+                                        pingResults[serverKey(config)] = delay?.ms?.takeIf { it > 0 } ?: -1L
+                                        pingDone++
+                                    }
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+            } finally {
+                if (generation == pingGeneration) {
+                    pinging = false
+                    pingTargets = emptySet()
+                }
+            }
+        }
+    }
+
     LazyColumn(
         state = serverListState,
         modifier = Modifier.fillMaxSize().background(serversSurface),
@@ -1858,6 +2031,76 @@ fun ServersScreen(
         item(key = "import_config", contentType = "action") {
             AddLinkCard(english, serversCardSurface) { vibrate(context); showImport = true }
         }
+        item(key = "server_controls", contentType = "controls") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, shape = CornerShapeMd, colors = xnetFieldColors(),
+                    placeholder = { Text(if (english) "Search name, country or protocol" else "جست‌وجوی نام، کشور یا پروتکل", fontSize = 13.sp) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = if (english) "Clear search" else "پاک‌کردن جست‌وجو",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    } else null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                )
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val sortOptions = listOf(
+                        ServerSort.DEFAULT to if (english) "Default" else "پیش‌فرض",
+                        ServerSort.FASTEST to if (english) "Fastest ping" else "سریع‌ترین پینگ",
+                        ServerSort.FAVORITES to if (english) "Favorites" else "علاقه‌مندی‌ها",
+                        ServerSort.NAME to if (english) "Name" else "نام",
+                        ServerSort.COUNTRY to if (english) "Country" else "کشور",
+                    )
+                    sortOptions.forEach { (option, label) ->
+                        FilterChip(
+                            selected = sort == option,
+                            onClick = { vibrate(context); sortName = option.name },
+                            label = { Text(label, fontSize = 12.sp, maxLines = 1) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { vibrate(context); pingVisible() },
+                    enabled = pinging || visibleConfigs.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = CornerShapeMd,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.tertiary),
+                ) {
+                    if (pinging) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (english) "Pinging ${localNum(pingDone, english)}/${localNum(pingTotal, english)} · tap to cancel"
+                            else "تست پینگ ${localNum(pingDone, english)} از ${localNum(pingTotal, english)} · برای لغو لمس کنید",
+                            fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1,
+                        )
+                    } else {
+                        Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (english) "Ping visible servers (${localNum(visibleConfigs.take(80).size, english)})"
+                            else "تست پینگ سرورهای نمایان (${localNum(visibleConfigs.take(80).size, english)})",
+                            fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
         item(key = "auto_connection", contentType = "action") {
             AutoConnectionCard(
                 english = english, selected = ui.selectedConfigId < 0,
@@ -1867,21 +2110,41 @@ fun ServersScreen(
             ) { onSelect(-1) }
         }
         itemsIndexed(
-            items = serverConfigs,
+            items = visibleConfigs,
             key = { index, config -> "${config.id}:${config.outbound.hashCode()}:$index" },
             contentType = { _, _ -> "server" },
         ) { _, c ->
+            val key = serverKey(c)
+            val probed = pingResults[key]
             ServerRow(
                 flag = flagOf(c.country), title = c.name,
                 sub = listOf(c.country, c.protocol.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
                 selected = ui.selectedConfigId == c.id,
                 connectedLabel = if (connectedId == c.id) (if (english) "Connected" else "متصل") else null,
-                pingText = if (connectedId == c.id) pingMs?.let { "${localNum(it, english)} ms" } else null,
+                pingText = when {
+                    probed != null && probed > 0 -> "${localNum(probed, english)} ms"
+                    probed != null -> if (english) "No reply" else "بدون پاسخ"
+                    pinging && key in pingTargets -> "…"
+                    connectedId == c.id -> pingMs?.let { "${localNum(it, english)} ms" }
+                    else -> null
+                },
                 selectedLabel = if (english) "SELECTED" else "انتخاب‌شده",
                 spaced = english, english = english,
                 deletable = c.id in ui.manualConfigIds,
                 onDelete = { onDeleteConfig(c.id) },
+                favorite = key in favorites,
+                onToggleFavorite = { toggleFavorite(c) },
             ) { onSelect(c.id) }
+        }
+        if (serverConfigs.isNotEmpty() && visibleConfigs.isEmpty()) {
+            item(key = "servers_no_match", contentType = "empty_state") {
+                Text(
+                    if (english) "No server matches your search." else "سروری با این جست‌وجو پیدا نشد.",
+                    color = muted(), fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
         if (serverConfigs.isEmpty()) item(key = "servers_empty", contentType = "empty_state") {
             ServersEmptyState(ui, english, refreshing = ui.isRefreshing, onRefresh = { vibrate(context); onRefresh() })
@@ -1911,7 +2174,7 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardS
         onClick = onClick,
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 60.dp else 68.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 50.dp else 56.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ServerActionIcon(Icons.Filled.Refresh, loading = loading, rotation = if (loading && !reducedMotion) rotation else 0f)
@@ -1948,7 +2211,7 @@ private fun RefreshAccountCard(english: Boolean, loading: Boolean = false, cardS
 private fun AddLinkCard(english: Boolean, cardSurface: Color, onClick: () -> Unit) {
     ServerActionSurface(cardSurface = cardSurface, onClick = onClick) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 60.dp else 68.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 50.dp else 56.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ServerActionIcon(Icons.Filled.AddLink)
@@ -1973,7 +2236,7 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
     val statusTint = if (selected || active) Ok else muted()
     ServerActionSurface(cardSurface = cardSurface, onClick = { vibrate(context); onClick() }) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 60.dp else 68.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 50.dp else 56.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ServerActionIcon(Icons.Filled.Autorenew, selected = selected || active)
@@ -2126,7 +2389,10 @@ fun ServerRow(
     connectedLabel: String? = null, pingText: String? = null,
     selectedLabel: String? = null, spaced: Boolean = false,
     english: Boolean = false, deletable: Boolean = false,
-    onDelete: () -> Unit = {}, onClick: () -> Unit,
+    onDelete: () -> Unit = {},
+    favorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
+    onClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -2172,7 +2438,7 @@ fun ServerRow(
 
     val cardShape = CornerShapeLg
     Box(
-        Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 76.dp else 88.dp)
+        Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 64.dp else 72.dp)
             .clip(cardShape)
             .background(cardSurface)
             .border(1.dp, cardBorder.copy(alpha = .9f), cardShape)
@@ -2242,7 +2508,7 @@ fun ServerRow(
                             onClick()
                         }
                     }
-                    .padding(horizontal = if (LocalXnetCompact.current) 12.dp else 15.dp, vertical = if (LocalXnetCompact.current) 9.dp else 12.dp),
+                    .padding(horizontal = if (LocalXnetCompact.current) 10.dp else 12.dp, vertical = if (LocalXnetCompact.current) 7.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Server identity is already represented by the flag in its name.
@@ -2259,7 +2525,7 @@ fun ServerRow(
                                 Text(
                                     title,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = if (LocalXnetCompact.current && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 18.sp else 20.sp,
+                                    fontSize = if (LocalXnetCompact.current && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 15.5.sp else 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Left,
                                     maxLines = 2,
@@ -2318,22 +2584,51 @@ fun ServerRow(
                         }
                     }
                     Spacer(Modifier.width(5.dp))
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = muted().copy(alpha = .8f),
-                        modifier = Modifier.size(25.dp),
-                    )
+                    if (onToggleFavorite != null) {
+                        // Room for the 48dp favorite button overlaid at the row end.
+                        Spacer(Modifier.width(44.dp))
+                    } else {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = muted().copy(alpha = .8f),
+                            modifier = Modifier.size(25.dp),
+                        )
+                    }
                 }
             }
         }
         if (selected || connected) {
             Icon(
-                if (connected) Icons.Filled.Verified else Icons.Filled.Star,
+                if (connected) Icons.Filled.Verified else Icons.Filled.CheckCircle,
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 10.dp).size(16.dp),
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = if (onToggleFavorite != null) 54.dp else 10.dp)
+                    .size(16.dp),
             )
+        }
+        // Sibling overlay (not inside the merged-semantics row) so TalkBack can
+        // reach it as its own button; slides with the row during delete-swipe.
+        if (onToggleFavorite != null) {
+            IconButton(
+                onClick = { vibrate(context); onToggleFavorite() },
+                modifier = Modifier.align(Alignment.CenterEnd)
+                    .padding(end = 2.dp)
+                    .size(48.dp)
+                    .graphicsLayer { translationX = swipeOffset },
+            ) {
+                Icon(
+                    if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    contentDescription = if (favorite) {
+                        if (english) "Remove $title from favorites" else "حذف $title از علاقه‌مندی‌ها"
+                    } else {
+                        if (english) "Add $title to favorites" else "افزودن $title به علاقه‌مندی‌ها"
+                    },
+                    tint = if (favorite) Warn else muted().copy(alpha = .75f),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
     Spacer(Modifier.height(1.dp))
@@ -2443,6 +2738,10 @@ fun AccountScreen(
             }
         }
 
+        item(key = "vpn_settings", contentType = "card") {
+            VpnSettingsCard(english)
+        }
+
         item(key = "support_card", contentType = "card") {
             SupportCard(english)
         }
@@ -2489,7 +2788,7 @@ fun AccountScreen(
 private fun AccountScreenHeader(english: Boolean) {
     Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(if (english) "IDENTITY" else "هویت کاربر", color = MaterialTheme.colorScheme.onSurface, fontSize = if (LocalXnetCompact.current && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 20.sp else 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 3.2.sp else 0.sp)
+            Text(if (english) "IDENTITY" else "هویت کاربر", color = MaterialTheme.colorScheme.onSurface, fontSize = if (LocalXnetCompact.current && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 18.sp else 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = if (english) 3.2.sp else 0.sp)
             Text(if (english) "Your secure XNET profile" else "پروفایل امن XNET شما", color = muted(), fontSize = 12.sp)
         }
         Box(Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary.copy(alpha = .10f)).border(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = .4f), CircleShape), contentAlignment = Alignment.Center) {
@@ -2544,6 +2843,418 @@ private fun AccountActionRow(
             Text(subtitle, fontSize = 12.sp, color = muted(), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted())
+    }
+}
+
+
+// ------------------------------------------------------------------ VPN settings card
+private data class InstalledApp(val label: String, val packageName: String)
+
+/** Sanitized diagnostics: app/device/split summary + local event trail. No secrets, configs or links. */
+private fun buildDiagnosticsReport(english: Boolean, splitMode: String, splitAppCount: Int, autoConnect: Boolean): String {
+    val lines = Repository.session.diagnostics().map { line ->
+        line
+            .replace(Regex("(?i)(vless|vmess|trojan|ss)://\\S+"), "[redacted]")
+            .replace(Regex("[A-Za-z0-9_\\-]{24,}"), "[redacted]")
+            .take(200)
+    }
+    return buildString {
+        appendLine("XNET diagnostics")
+        appendLine("App: ${com.milad.vpn.BuildConfig.VERSION_NAME} (${com.milad.vpn.BuildConfig.VERSION_CODE})")
+        appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+        appendLine("Auto-connect on launch: $autoConnect")
+        appendLine("Split tunneling: $splitMode ($splitAppCount apps)")
+        appendLine("Support: https://t.me/${SUPPORT_TELEGRAM.removePrefix("@")}")
+        appendLine("Channel: https://t.me/xnet3")
+        appendLine(if (english) "Recent events:" else "رویدادهای اخیر:")
+        if (lines.isEmpty()) appendLine("-") else lines.forEach { appendLine(it) }
+    }.trim()
+}
+
+@Composable
+private fun VpnSettingsCard(english: Boolean) {
+    val context = LocalContext.current
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    var autoConnect by remember { mutableStateOf(Repository.session.autoConnectOnLaunch) }
+    var splitMode by remember {
+        mutableStateOf(
+            Repository.session.splitTunnelMode.takeIf { it in setOf("all", "bypass_selected", "only_selected") } ?: "all",
+        )
+    }
+    var splitPackages by remember { mutableStateOf(Repository.session.splitTunnelPackages) }
+    var showAppPicker by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
+    var diagnosticsCopied by remember { mutableStateOf(false) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
+    var updateUpToDate by remember { mutableStateOf(false) }
+    var updateFailed by remember { mutableStateOf(false) }
+
+    AccountSettingsCard {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(if (english) "VPN settings" else "تنظیمات VPN", fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
+                Text(
+                    if (english) "Connection behaviour on this device" else "رفتار اتصال روی همین گوشی",
+                    color = muted(), fontSize = 12.sp,
+                )
+            }
+            Icon(Icons.Filled.VpnLock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingRow(
+            icon = Icons.Filled.Bolt,
+            title = if (english) "Auto-connect on launch" else "اتصال خودکار هنگام بازشدن",
+            subtitle = if (english) "Connect when XNET opens" else "با بازشدن XNET خودکار وصل شود",
+        ) {
+            Switch(
+                checked = autoConnect,
+                onCheckedChange = { value ->
+                    vibrate(context)
+                    autoConnect = value
+                    Repository.session.autoConnectOnLaunch = value
+                },
+                modifier = Modifier.semantics {
+                    contentDescription = if (english) "Auto-connect on launch" else "اتصال خودکار هنگام بازشدن برنامه"
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    uncheckedThumbColor = muted(), uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant, uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+                ),
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingRow(
+            icon = Icons.Filled.CallSplit,
+            title = if (english) "Split tunneling" else "تفکیک ترافیک برنامه‌ها",
+            subtitle = when (splitMode) {
+                "bypass_selected" -> if (english) "Selected apps bypass the VPN" else "برنامه‌های انتخابی بدون VPN کار می‌کنند"
+                "only_selected" -> if (english) "Only selected apps use the VPN" else "فقط برنامه‌های انتخابی از VPN استفاده می‌کنند"
+                else -> if (english) "All apps use the VPN" else "همهٔ برنامه‌ها از VPN استفاده می‌کنند"
+            },
+        ) {
+            if (splitMode != "all") {
+                Text(
+                    localNum(splitPackages.size, english),
+                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                )
+            }
+        }
+        Segmented(
+            options = if (english) listOf("All", "Bypass", "Only these") else listOf("همه", "بدون VPN", "فقط این‌ها"),
+            selected = when (splitMode) { "bypass_selected" -> 1; "only_selected" -> 2; else -> 0 },
+            onSelect = { index ->
+                vibrate(context)
+                splitMode = when (index) { 1 -> "bypass_selected"; 2 -> "only_selected"; else -> "all" }
+                Repository.session.splitTunnelMode = splitMode
+            },
+            height = 48.dp,
+            fillWidth = true,
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { vibrate(context); showAppPicker = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shape = CornerShapeMd,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.tertiary),
+        ) {
+            Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (english) "Choose apps (${localNum(splitPackages.size, english)} selected)"
+                else "انتخاب برنامه‌ها (${localNum(splitPackages.size, english)} انتخاب‌شده)",
+                fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1,
+            )
+        }
+        Text(
+            if (english) "Split-tunneling changes apply on the next connection."
+            else "تغییر تفکیک ترافیک از اتصال بعدی اعمال می‌شود.",
+            color = muted(), fontSize = 11.sp,
+            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        AccountActionRow(
+            icon = Icons.Filled.Shield,
+            title = if (english) "Always-on VPN / Kill switch" else "اتصال همیشگی / قطع اضطراری",
+            subtitle = if (english) {
+                "Enable Always-on VPN + “Block connections without VPN” for XNET"
+            } else {
+                "«VPN همیشه روشن» و «مسدودکردن بدون VPN» را برای XNET فعال کنید"
+            },
+            tint = MaterialTheme.colorScheme.primary,
+            onClick = {
+                vibrate(context)
+                val opened = runCatching {
+                    context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                }.isSuccess || runCatching {
+                    context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                }.isSuccess
+                if (!opened) {
+                    android.widget.Toast.makeText(
+                        context,
+                        if (english) "Could not open system VPN settings" else "تنظیمات VPN گوشی باز نشد",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        AccountActionRow(
+            icon = Icons.Filled.BugReport,
+            title = if (english) "Copy diagnostics for support" else "کپی گزارش عیب‌یابی برای پشتیبانی",
+            subtitle = if (diagnosticsCopied) {
+                if (english) "Copied — send it to $SUPPORT_TELEGRAM" else "کپی شد — برای $SUPPORT_TELEGRAM بفرستید"
+            } else {
+                if (english) "No password, config or token is included" else "رمز، کانفیگ یا توکنی در آن نیست"
+            },
+            tint = MaterialTheme.colorScheme.primary,
+            onClick = {
+                vibrate(context)
+                copyToClipboard(
+                    context, "XNET diagnostics",
+                    buildDiagnosticsReport(english, splitMode, splitPackages.size, autoConnect),
+                    sensitive = false, english = english,
+                )
+                diagnosticsCopied = true
+                Repository.session.appendDiagnostic("diagnostics_copied")
+            },
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        AccountActionRow(
+            icon = Icons.Filled.PrivacyTip,
+            title = if (english) "Privacy & getting started" else "حریم خصوصی و شروع کار",
+            subtitle = if (english) "What XNET stores on this device" else "XNET چه چیزی روی این گوشی نگه می‌دارد",
+            tint = MaterialTheme.colorScheme.primary,
+            onClick = {
+                vibrate(context)
+                Repository.session.onboardingSeen = true
+                showPrivacy = true
+            },
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        AccountActionRow(
+            icon = Icons.Filled.SystemUpdate,
+            title = if (english) "Check for updates" else "بررسی به‌روزرسانی",
+            subtitle = when {
+                updateChecking -> if (english) "Checking…" else "در حال بررسی…"
+                updateAvailableVersion != null -> if (english) {
+                    "Version $updateAvailableVersion — tap to open @xnet3"
+                } else {
+                    "نسخهٔ $updateAvailableVersion آماده است — لمس برای @xnet3"
+                }
+                updateUpToDate -> if (english) {
+                    "You have the latest version (${com.milad.vpn.BuildConfig.VERSION_NAME})"
+                } else {
+                    "آخرین نسخه را دارید (${com.milad.vpn.BuildConfig.VERSION_NAME})"
+                }
+                updateFailed -> if (english) "Check failed — tap to retry" else "بررسی ناموفق بود — برای تلاش دوباره لمس کنید"
+                else -> if (english) "Installed: ${com.milad.vpn.BuildConfig.VERSION_NAME}" else "نسخه نصب‌شده: ${com.milad.vpn.BuildConfig.VERSION_NAME}"
+            },
+            tint = MaterialTheme.colorScheme.primary,
+            onClick = {
+                vibrate(context)
+                if (updateAvailableVersion != null) {
+                    runCatching { uriHandler.openUri("https://t.me/xnet3") }
+                } else if (!updateChecking) {
+                    updateChecking = true
+                    updateFailed = false
+                    updateUpToDate = false
+                    scope.launch {
+                        try {
+                            val info = withContext(Dispatchers.IO) { Repository.api.appVersion() }
+                            if (info.latestVersionCode > com.milad.vpn.BuildConfig.VERSION_CODE) {
+                                updateAvailableVersion = info.latestVersion.ifBlank { info.latestVersionCode.toString() }
+                                Repository.session.appendDiagnostic("update_available")
+                            } else {
+                                updateUpToDate = true
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            updateFailed = true
+                            Repository.session.appendDiagnostic("update_check_failed")
+                        } finally {
+                            updateChecking = false
+                        }
+                    }
+                }
+            },
+        )
+    }
+
+    if (showAppPicker) {
+        SplitTunnelAppPickerDialog(
+            english = english,
+            initialPackages = splitPackages,
+            onDismiss = { showAppPicker = false },
+            onSave = { packages ->
+                splitPackages = packages
+                Repository.session.splitTunnelPackages = packages
+                Repository.session.appendDiagnostic("split_tunnel_saved count=${packages.size}")
+                showAppPicker = false
+            },
+        )
+    }
+    if (showPrivacy) {
+        XnetDialog(
+            title = if (english) "Privacy & getting started" else "حریم خصوصی و شروع کار",
+            confirmText = if (english) "Got it" else "متوجه شدم",
+            onConfirm = { showPrivacy = false },
+            dismissText = if (english) "Close" else "بستن",
+            onDismiss = { showPrivacy = false },
+            icon = { Icon(Icons.Filled.PrivacyTip, null, tint = MaterialTheme.colorScheme.primary) },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (english) "Download, install, connect: pick a server (or Auto) on the Servers tab, then tap the orb on Home."
+                    else "دانلود کن، نصب کن، وصل شو: در بخش سرورها یک سرور (یا حالت خودکار) انتخاب کنید و در خانه گوی را لمس کنید.",
+                    fontSize = 13.sp,
+                )
+                Text(
+                    if (english) "• Your account session and imported personal configs stay on this device."
+                    else "• نشست حساب و کانفیگ‌های شخصی واردشده روی همین گوشی می‌مانند.",
+                    fontSize = 13.sp,
+                )
+                Text(
+                    if (english) "• While connected, traffic of the apps covered by split tunneling goes through the selected server."
+                    else "• هنگام اتصال، ترافیک برنامه‌های مشمول تفکیک ترافیک از سرور انتخاب‌شده عبور می‌کند.",
+                    fontSize = 13.sp,
+                )
+                Text(
+                    if (english) "• Diagnostics you copy for support contain no password, token or server config."
+                    else "• گزارش عیب‌یابی که برای پشتیبانی کپی می‌کنید رمز، توکن یا کانفیگ سرور ندارد.",
+                    fontSize = 13.sp,
+                )
+                Text(
+                    if (english) "• Support: $SUPPORT_TELEGRAM · Channel: @xnet3"
+                    else "• پشتیبانی: $SUPPORT_TELEGRAM · کانال: @xnet3",
+                    fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SplitTunnelAppPickerDialog(
+    english: Boolean,
+    initialPackages: Set<String>,
+    onDismiss: () -> Unit,
+    onSave: (Set<String>) -> Unit,
+) {
+    val context = LocalContext.current
+    var selected by remember(initialPackages) { mutableStateOf(initialPackages) }
+    var query by remember { mutableStateOf("") }
+    var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
+    var loadFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // Launchable apps only (MAIN/LAUNCHER); QUERY_ALL_PACKAGES is not requested.
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val pm = context.packageManager
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.queryIntentActivities(intent, 0)
+                }
+                resolved.mapNotNull { info ->
+                    val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                    if (pkg == context.packageName) return@mapNotNull null
+                    val label = runCatching { info.loadLabel(pm).toString() }.getOrDefault(pkg)
+                    InstalledApp(label.ifBlank { pkg }, pkg)
+                }.associateBy { it.packageName }.values
+                    .sortedBy { it.label.lowercase(Locale.ROOT) }
+            }
+        }
+        loaded.onSuccess { apps = it }.onFailure { loadFailed = true; apps = emptyList() }
+    }
+    val needle = query.trim().lowercase(Locale.ROOT)
+    val visibleApps = apps.orEmpty().filter { app ->
+        needle.isEmpty() ||
+            needle in app.label.lowercase(Locale.ROOT) ||
+            needle in app.packageName.lowercase(Locale.ROOT)
+    }
+    XnetDialog(
+        title = if (english) "Choose apps" else "انتخاب برنامه‌ها",
+        confirmText = if (english) "Save (${localNum(selected.size, english)})" else "ذخیره (${localNum(selected.size, english)})",
+        confirmEnabled = apps != null,
+        onConfirm = { onSave(selected) },
+        dismissText = if (english) "Cancel" else "انصراف",
+        onDismiss = onDismiss,
+        icon = { Icon(Icons.Filled.Apps, null, tint = MaterialTheme.colorScheme.primary) },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (english) {
+                    "Only apps with a launcher icon are listed. Changes apply on the next connection."
+                } else {
+                    "فقط برنامه‌های دارای آیکن در فهرست برنامه‌ها نشان داده می‌شوند. تغییرات از اتصال بعدی اعمال می‌شود."
+                },
+                color = muted(), fontSize = 12.sp,
+            )
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true, shape = CornerShapeMd, colors = xnetFieldColors(),
+                placeholder = { Text(if (english) "Search apps" else "جست‌وجوی برنامه", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            )
+            when {
+                apps == null -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
+                    Text(if (english) "Loading apps…" else "در حال خواندن برنامه‌ها…", color = muted(), fontSize = 12.sp)
+                }
+                loadFailed -> Text(
+                    if (english) "Could not read the app list." else "فهرست برنامه‌ها خوانده نشد.",
+                    color = Bad, fontSize = 13.sp,
+                )
+                visibleApps.isEmpty() -> Text(
+                    if (english) "No app matches your search." else "برنامه‌ای با این جست‌وجو پیدا نشد.",
+                    color = muted(), fontSize = 13.sp,
+                )
+                else -> LazyColumn(Modifier.fillMaxWidth().height(300.dp)) {
+                    items(visibleApps, key = { it.packageName }) { app ->
+                        val checked = app.packageName in selected
+                        fun toggle() {
+                            selected = if (checked) selected - app.packageName else selected + app.packageName
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clip(CornerShapeSm)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = app.label
+                                    stateDescription = if (checked) {
+                                        if (english) "Selected" else "انتخاب‌شده"
+                                    } else {
+                                        if (english) "Not selected" else "انتخاب‌نشده"
+                                    }
+                                }
+                                .clickable(role = Role.Checkbox, onClickLabel = app.label) { toggle() }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = checked, onCheckedChange = null)
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(app.packageName, color = muted(), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2610,7 +3321,7 @@ private fun SettingRow(icon: ImageVector, title: String, subtitle: String? = nul
 }
 
 @Composable
-private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, height: Dp = 54.dp) {
+private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, height: Dp = 54.dp, fillWidth: Boolean = false) {
     Row(
         Modifier
             .heightIn(min = 48.dp)
@@ -2623,6 +3334,7 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
             val on = i == selected
             Box(
                 Modifier
+                    .then(if (fillWidth) Modifier.weight(1f) else Modifier)
                     .fillMaxHeight()
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(RoundedCornerShape(percent = 50))

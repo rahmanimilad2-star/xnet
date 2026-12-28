@@ -244,9 +244,32 @@ data class PlansResponse(val pricePerGbToman: Long, val plans: List<PurchasePlan
     companion object {
         fun from(j: JSONObject): PlansResponse {
             val arr = j.optJSONArray("plans")
-            val plans = if (arr == null) emptyList() else (0 until arr.length()).map { PurchasePlan.from(arr.getJSONObject(it)) }
+            val plans = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { runCatching { PurchasePlan.from(arr.getJSONObject(it)) }.getOrNull() }
             return PlansResponse(j.optLong("price_per_gb_toman", 15000), plans,
                 PaymentInfo.from(j.optJSONObject("payment") ?: JSONObject()))
         }
     }
+}
+
+
+data class AppVersionInfo(val latestVersion: String, val latestVersionCode: Int, val channelUrl: String) {
+    companion object {
+        fun from(j: JSONObject) = AppVersionInfo(
+            j.optString("latest_version"), j.optInt("latest_version_code"),
+            j.optString("channel_url", "https://t.me/xnet3"),
+        )
+    }
+}
+
+
+/** Pure purchase math shared by UI and unit tests (backend validates again). */
+object PurchaseMath {
+    const val MIN_GB = 5
+    const val MAX_GB = 200
+    const val STEP_GB = 5
+    val DURATIONS = listOf(30, 60, 90)
+    fun normalizeVolume(gb: Int): Int = ((gb.coerceIn(MIN_GB, MAX_GB) + STEP_GB / 2) / STEP_GB * STEP_GB).coerceIn(MIN_GB, MAX_GB)
+    fun priceToman(gb: Int, pricePerGb: Long): Long = normalizeVolume(gb).toLong() * pricePerGb.coerceAtLeast(0)
+    fun isValid(gb: Int, durationDays: Int): Boolean =
+        gb in MIN_GB..MAX_GB && gb % STEP_GB == 0 && durationDays in DURATIONS
 }

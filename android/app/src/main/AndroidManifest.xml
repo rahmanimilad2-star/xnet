@@ -31,6 +31,17 @@
         </activity>
 
         <service
+            android:name=".vpn.XnetTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="XNET"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".vpn.AppVpnService"
             android:exported="false"
             android:foregroundServiceType="specialUse"

@@ -16,6 +16,21 @@ import org.json.JSONObject
 object ServerSelector {
     const val AUTO = -1L
 
+    data class SplitTunnelPlan(val allowed: List<String>, val disallowed: List<String>)
+
+    /** Pure split-tunnel decision; Android Builder cannot mix allowed + disallowed. */
+    fun splitTunnelPlan(mode: String, packages: Set<String>, ownPackage: String): SplitTunnelPlan {
+        val clean = packages.filter { it != ownPackage && it.matches(Regex("[A-Za-z0-9_.]+")) }.distinct()
+        return if (mode == "only_selected" && clean.isNotEmpty()) {
+            SplitTunnelPlan(allowed = clean, disallowed = emptyList())
+        } else {
+            SplitTunnelPlan(
+                allowed = emptyList(),
+                disallowed = listOf(ownPackage) + if (mode == "bypass_selected") clean else emptyList(),
+            )
+        }
+    }
+
     /** Backend contract: CONFIG_SYNC_SECONDS = 300. Used only if a bundle carries no value. */
     const val DEFAULT_SYNC_SECONDS = 300
     private const val MIN_SYNC_SECONDS = 60

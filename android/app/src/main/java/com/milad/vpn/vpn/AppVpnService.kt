@@ -10,9 +10,11 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -104,6 +106,8 @@ class AppVpnService : VpnService() {
     // ---- network: signals only
     @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val net = NetworkTracker<Network>()
+    @Volatile private var trafficBaselineRx = 0L
+    @Volatile private var trafficBaselineTx = 0L
 
     /** Signals for the running session. Buffered so a selection change is not lost behind a network blip. */
     private val wake = Channel<String>(capacity = 16)
@@ -359,6 +363,7 @@ class AppVpnService : VpnService() {
             "خطا در اجرای ${cfg.name}: ${e.message ?: "نامشخص"}"
         }
         if (!isCurrent(generation)) return Attempt.Stale
+        Repository.session.appendDiagnostic("attempt_failed config=${cfg.id}")
         Log.i(TAG, "attempt failed: ${cfg.id} ($error)")
         if (!Repository.session.offlineMode && !Repository.session.guestMode) scope.launch { Repository.api.event("failed", cfg.id, error) }
         stopCore(generation) // a failed candidate never leaves a running core or an open TUN behind
@@ -377,6 +382,9 @@ class AppVpnService : VpnService() {
             }
         } != null
         if (!ok) return null
+        trafficBaselineRx = TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0)
+        trafficBaselineTx = TrafficStats.getUidTxBytes(Process.myUid()).coerceAtLeast(0)
+        Repository.session.appendDiagnostic("connected config=${cfg.id} ping=${delayMs}ms")
         Log.i(TAG, "connected: ${cfg.id} ${cfg.name} (${delayMs} ms, version=$version)")
         updateNotification("متصل به ${cfg.name}")
         if (!Repository.session.offlineMode && !Repository.session.guestMode) scope.launch { Repository.api.event("connected", cfg.id) }
@@ -429,6 +437,16 @@ class AppVpnService : VpnService() {
             if (!isCurrent(generation)) return null
             val now = System.currentTimeMillis()
             if (signal == WAKE_REEVALUATE) pendingReevaluate = true
+            val rx = TrafficStats.getUidRxBytes(Process.myUid())
+            val tx = TrafficStats.getUidTxBytes(Process.myUid())
+            if (rx >= 0 && tx >= 0) {
+                val sessionRx = (rx - trafficBaselineRx).coerceAtLeast(0)
+                val sessionTx = (tx - trafficBaselineTx).coerceAtLeast(0)
+                val cur = VpnState.status.value
+                if (cur.sessionRxBytes != sessionRx || cur.sessionTxBytes != sessionTx) {
+                    updateIfCurrent(generation) { it.copy(sessionRxBytes = sessionRx, sessionTxBytes = sessionTx) }
+                }
+            }
 
             // No underlying network: keep TUN + core, never reconnect into nothing.
             if (!net.available) continue
@@ -659,8 +677,16 @@ class AppVpnService : VpnService() {
                     .addDnsServer("1.1.1.1")
                     .addDnsServer("8.8.8.8")
                     .setBlocking(false)
-                // Our own process bypasses its tunnel: Xray, probes and API sockets use the real network.
-                b.addDisallowedApplication(packageName)
+                // Split tunneling (applies on next connection):
+                // - all: every app through VPN except XNET itself (core/probes/API use real network)
+                // - bypass_selected: chosen apps bypass; - only_selected: only chosen apps use VPN.
+                val splitPlan = ServerSelector.splitTunnelPlan(
+                    Repository.session.splitTunnelMode,
+                    Repository.session.splitTunnelPackages,
+                    packageName,
+                )
+                splitPlan.allowed.forEach { pkg -> runCatching { b.addAllowedApplication(pkg) } }
+                splitPlan.disallowed.forEach { pkg -> runCatching { b.addDisallowedApplication(pkg) } }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) b.setMetered(false)
                 b.setConfigureIntent(
                     PendingIntent.getActivity(
@@ -791,6 +817,7 @@ class AppVpnService : VpnService() {
             net.reset()
             val callback = networkCallback
             networkCallback = null
+            Repository.session.appendDiagnostic("shutdown code=${code ?: "user_or_system"}")
             Log.i(TAG, "shutdown #$token: ${error ?: "user/system stop"}${code?.let { " [$it]" } ?: ""}")
             scope.launch(start = CoroutineStart.LAZY) {
                 val last = withContext(Dispatchers.IO) {

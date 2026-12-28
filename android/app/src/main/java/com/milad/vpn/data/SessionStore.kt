@@ -105,6 +105,9 @@ internal fun accountCachePreferenceKey(namespace: String, username: String): Str
  * password, both encrypted with AES-256 (Android Keystore); wiped on sign-out. Configs are cached encrypted so a
  * reconnect works even if the backend is briefly unreachable.
  */
+internal fun sanitizeDiagnostic(event: String): String =
+    event.replace(Regex("[A-Za-z0-9_\-]{24,}"), "[redacted]").take(160)
+
 class SessionStore(context: Context) {
     private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
         context,
@@ -454,6 +457,38 @@ class SessionStore(context: Context) {
         set(v) = prefs.edit().putString("pending_release", v).apply()
 
     /** Sign out remotely when possible, but retain encrypted local credentials and cached snapshot for offline re-entry. */
+    var favoriteConfigKeys: Set<String>
+        get() = prefs.getStringSet("favorite_configs", emptySet())?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("favorite_configs", v).apply()
+
+    var autoConnectOnLaunch: Boolean
+        get() = prefs.getBoolean("auto_connect_launch", false)
+        set(v) = prefs.edit().putBoolean("auto_connect_launch", v).apply()
+
+    /** all | bypass_selected | only_selected */
+    var splitTunnelMode: String
+        get() = prefs.getString("split_tunnel_mode", "all") ?: "all"
+        set(v) = prefs.edit().putString("split_tunnel_mode", v).apply()
+
+    var splitTunnelPackages: Set<String>
+        get() = prefs.getStringSet("split_tunnel_packages", emptySet())?.toSet().orEmpty()
+        set(v) = prefs.edit().putStringSet("split_tunnel_packages", v).apply()
+
+    var onboardingSeen: Boolean
+        get() = prefs.getBoolean("onboarding_seen_v1", false)
+        set(v) = prefs.edit().putBoolean("onboarding_seen_v1", v).apply()
+
+    /** Sanitized local diagnostic trail (never configs, tokens, passwords or links). */
+    fun appendDiagnostic(event: String) {
+        val clean = sanitizeDiagnostic(event)
+        val old = prefs.getString("diagnostics", "").orEmpty().lines().filter { it.isNotBlank() }
+        val next = (old + "${System.currentTimeMillis()} $clean").takeLast(30)
+        prefs.edit().putString("diagnostics", next.joinToString("\n")).apply()
+    }
+
+    fun diagnostics(): List<String> =
+        prefs.getString("diagnostics", "").orEmpty().lines().filter { it.isNotBlank() }
+
     fun clearAuthenticationPreservingOfflineData() {
         prefs.edit().remove("token").remove("offline_mode").remove("guest_mode").apply()
     }

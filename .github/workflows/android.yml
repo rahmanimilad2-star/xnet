@@ -81,6 +81,9 @@ jobs:
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      - name: Android lint
+        run: ./gradlew --no-daemon lintDebug
+
       - name: Rename release APK
         id: rename_apk
         run: |

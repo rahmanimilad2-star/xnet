@@ -52,11 +52,32 @@ function paymentView() {
   };
 }
 
+const CUSTOM_PLAN = Object.freeze({ min_gb: 5, max_gb: 200, step_gb: 5, durations_days: Object.freeze([30, 60, 90]) });
+
+function customPlanView(quotaGb, durationDays, perGb = pricePerGb()) {
+  return {
+    id: `custom-${quotaGb}gb-${durationDays}d`,
+    title_fa: `${quotaGb} گیگ — ${durationDays} روزه`,
+    quota_gb: quotaGb,
+    duration_days: durationDays,
+    unlimited: false,
+    price_toman: quotaGb * perGb,
+    custom: true,
+  };
+}
+
+function validateCustomPlan(quotaGb, durationDays) {
+  if (!Number.isInteger(quotaGb) || quotaGb < CUSTOM_PLAN.min_gb || quotaGb > CUSTOM_PLAN.max_gb || quotaGb % CUSTOM_PLAN.step_gb !== 0) return null;
+  if (!CUSTOM_PLAN.durations_days.includes(durationDays)) return null;
+  return customPlanView(quotaGb, durationDays);
+}
+
 function publicPlans() {
   return {
     currency: 'toman',
     price_per_gb_toman: pricePerGb(),
     plans: visiblePlans(),
+    custom_plan: { ...CUSTOM_PLAN, durations_days: [...CUSTOM_PLAN.durations_days] },
     payment: paymentView(),
   };
 }
@@ -68,26 +89,38 @@ function ensureOrdersTable(db = getDb()) {
     plan_id TEXT NOT NULL,
     amount_toman INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending_receipt',
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    quota_gb INTEGER,
+    duration_days INTEGER
   )`);
+  const cols = new Set(db.prepare('PRAGMA table_info(order_intents)').all().map((c) => c.name));
+  if (!cols.has('quota_gb')) db.exec('ALTER TABLE order_intents ADD COLUMN quota_gb INTEGER');
+  if (!cols.has('duration_days')) db.exec('ALTER TABLE order_intents ADD COLUMN duration_days INTEGER');
 }
 
-function createOrderIntent(userId, planId) {
-  const plan = findPlan(planId);
-  if (!plan) return null;
+function createOrderIntent(userId, planId, custom = null) {
+  let view;
+  if (custom) {
+    view = validateCustomPlan(custom.quota_gb, custom.duration_days);
+    if (!view) return null;
+  } else {
+    const plan = findPlan(planId);
+    if (!plan) return null;
+    view = planView(plan);
+  }
   ensureOrdersTable();
-  const amount = planView(plan).price_toman;
+  const amount = view.price_toman;
   const now = Date.now();
   const info = getDb().prepare(
-    'INSERT INTO order_intents(user_id,plan_id,amount_toman,status,created_at) VALUES (?,?,?, ?,?)'
-  ).run(userId, plan.id, amount, 'pending_receipt', now);
-  return { id: Number(info.lastInsertRowid), plan: planView(plan), amount_toman: amount, status: 'pending_receipt', created_at: now, payment: paymentView() };
+    'INSERT INTO order_intents(user_id,plan_id,amount_toman,status,created_at,quota_gb,duration_days) VALUES (?,?,?,?,?,?,?)'
+  ).run(userId, view.id, amount, 'pending_receipt', now, view.quota_gb, view.duration_days);
+  return { id: Number(info.lastInsertRowid), plan: view, amount_toman: amount, status: 'pending_receipt', created_at: now, payment: paymentView() };
 }
 
 function recentOrderIntents(limit = 50) {
   ensureOrdersTable();
-  return getDb().prepare(`SELECT o.id,o.plan_id,o.amount_toman,o.status,o.created_at,u.username
+  return getDb().prepare(`SELECT o.id,o.plan_id,o.amount_toman,o.status,o.created_at,o.quota_gb,o.duration_days,u.username
     FROM order_intents o JOIN users u ON u.id=o.user_id ORDER BY o.id DESC LIMIT ?`).all(limit);
 }
 
-module.exports = { PLANS, pricePerGb, planView, visiblePlans, findPlan, paymentView, publicPlans, ensureOrdersTable, createOrderIntent, recentOrderIntents };
+module.exports = { PLANS, CUSTOM_PLAN, pricePerGb, planView, visiblePlans, findPlan, customPlanView, validateCustomPlan, paymentView, publicPlans, ensureOrdersTable, createOrderIntent, recentOrderIntents };

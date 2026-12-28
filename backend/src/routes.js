@@ -394,13 +394,34 @@ r.get('/api/v1/subscriptions/:token', (ctx) => {
 
 r.get('/healthz', () => ({ ok: true, time: Date.now() }));
 
+r.get('/api/v1/app-version', (ctx) => {
+  ctx.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
+  return { latest_version: '4.2.1', latest_version_code: 87, mandatory: false, channel_url: 'https://t.me/xnet3' };
+});
+
 // Public purchase catalogue: prices + card-to-card details set by admin in panel.
-r.get('/api/v1/plans', () => plans.publicPlans());
+r.get('/api/v1/plans', (ctx) => {
+  // Small, public catalogue: short shared cache keeps purchase opening instant
+  // while card/price edits still propagate within a minute.
+  ctx.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+  return plans.publicPlans();
+});
 r.post('/api/v1/orders/intent', requireUser, (ctx) => {
-  const planId = v.str(ctx.body.plan_id, 'پلن', { min: 1, max: 64 });
-  const order = plans.createOrderIntent(ctx.user.id, planId);
-  if (!order) throw new HttpError(404, 'PLAN_NOT_FOUND', 'پلن پیدا نشد');
-  audit(`user:${ctx.user.username}`, 'order.intent_created', `order:${order.id}`, { plan_id: planId, amount_toman: order.amount_toman }, ctx.ip);
+  const hasCustom = ctx.body.quota_gb !== undefined || ctx.body.duration_days !== undefined;
+  let order;
+  if (hasCustom) {
+    const quotaGb = Number(ctx.body.quota_gb);
+    const durationDays = Number(ctx.body.duration_days);
+    if (!plans.validateCustomPlan(quotaGb, durationDays)) {
+      throw new HttpError(400, 'INVALID_CUSTOM_PLAN', 'حجم باید بین ۵ تا ۲۰۰ گیگ و مضرب ۵ باشد؛ مدت معتبر ۳۰، ۶۰ یا ۹۰ روز است');
+    }
+    order = plans.createOrderIntent(ctx.user.id, null, { quota_gb: quotaGb, duration_days: durationDays });
+  } else {
+    const planId = v.str(ctx.body.plan_id, 'پلن', { min: 1, max: 64 });
+    order = plans.createOrderIntent(ctx.user.id, planId);
+    if (!order) throw new HttpError(404, 'PLAN_NOT_FOUND', 'پلن پیدا نشد');
+  }
+  audit(`user:${ctx.user.username}`, 'order.intent_created', `order:${order.id}`, { plan_id: order.plan.id, quota_gb: order.plan.quota_gb, duration_days: order.plan.duration_days, amount_toman: order.amount_toman }, ctx.ip);
   return { order };
 });
 r.get('/api/admin/orders', requireAdmin, () => ({ orders: plans.recentOrderIntents(), ...plans.publicPlans() }));

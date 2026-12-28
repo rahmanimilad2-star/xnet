@@ -22,7 +22,7 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL, private 
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    private suspend fun call(method: String, path: String, body: JSONObject? = null, auth: Boolean = true, bearer: String? = null): JSONObject =
+    private suspend fun call(method: String, path: String, body: JSONObject? = null, auth: Boolean = true, bearer: String? = null, timeoutSeconds: Long? = null): JSONObject =
         withContext(Dispatchers.IO) {
             val rb = Request.Builder().url(baseUrl + path).header("Accept", "application/json")
             if (auth) (bearer ?: tokenProvider())?.let { rb.header("Authorization", "Bearer $it") }
@@ -30,14 +30,23 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL, private 
                 "GET" -> rb.get()
                 else -> rb.method(method, (body ?: JSONObject()).toString().toRequestBody(jsonType))
             }
+            val client = if (timeoutSeconds == null) http else http.newBuilder()
+                .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                .callTimeout(timeoutSeconds + 1, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false)
+                .build()
             val resp = try {
-                http.newCall(rb.build()).execute()
+                client.newCall(rb.build()).execute()
             } catch (e: IOException) {
                 throw ApiException(0, "NETWORK", "اتصال به سرور برقرار نشد. اینترنت خود را بررسی کنید.")
             }
             resp.use {
                 val text = it.body?.string().orEmpty()
-                val json = try { JSONObject(text) } catch (_: Exception) { JSONObject() }
+                val json = try { JSONObject(text) } catch (_: Exception) {
+                    if (it.isSuccessful) throw ApiException(it.code, "BAD_RESPONSE", "پاسخ سرور معتبر نیست. دوباره تلاش کنید.")
+                    JSONObject()
+                }
                 if (!it.isSuccessful) {
                     val err = json.optJSONObject("error")
                     val acc = err?.optJSONObject("account")?.let { a -> Account.from(a) }
@@ -124,12 +133,21 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL, private 
     }
 
     /** Public purchase catalogue (plans + card-to-card details from panel settings). */
-    suspend fun plans(): PlansResponse = PlansResponse.from(call("GET", "/api/v1/plans", auth = false))
+    suspend fun plans(): PlansResponse = PlansResponse.from(call("GET", "/api/v1/plans", auth = false, timeoutSeconds = 4))
 
     /** Record purchase intent; activation stays manual via support after receipt. */
     suspend fun orderIntent(planId: String) {
         runCatching { call("POST", "/api/v1/orders/intent", JSONObject().put("plan_id", planId)) }
     }
+
+    suspend fun orderIntentCustom(quotaGb: Int, durationDays: Int) {
+        runCatching {
+            call("POST", "/api/v1/orders/intent", JSONObject().put("quota_gb", quotaGb).put("duration_days", durationDays))
+        }
+    }
+
+    suspend fun appVersion(): AppVersionInfo =
+        AppVersionInfo.from(call("GET", "/api/v1/app-version", auth = false, timeoutSeconds = 4))
 
     suspend fun event(type: String, configId: Long? = null, error: String? = null) {
         val b = JSONObject().put("type", type)

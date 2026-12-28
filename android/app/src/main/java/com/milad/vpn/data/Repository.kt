@@ -24,6 +24,9 @@ object Repository {
     val account: StateFlow<Account?> = _account
     fun publishAccount(a: Account) { _account.value = a }
 
+    /** Last successful purchase catalogue; lets Buy render instantly on revisit. */
+    @Volatile var cachedPlans: PlansResponse? = null
+
     fun logout() {
         session.clearAuthenticationPreservingOfflineData()
         _account.value = session.loadAccount()

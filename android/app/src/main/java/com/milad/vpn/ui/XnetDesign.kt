@@ -48,7 +48,7 @@ internal val XnetSurface = Color(0xFF101722)
 internal val XnetSurfaceSecondary = Color(0xFF151F2D)
 internal val XnetPrimaryText = Color(0xFFEAF1FA)
 internal val XnetMutedText = Color(0xFF9AAAC0)
-internal val XnetCardShape = RoundedCornerShape(20.dp)
+internal val XnetCardShape = RoundedCornerShape(16.dp)
 
 /** Shared responsive breakpoint for every app screen. Typography remains accessible. */
 internal val LocalXnetCompact = staticCompositionLocalOf { false }
@@ -62,15 +62,15 @@ internal fun xnetWindowClass(widthDp: Int): XnetWindowClass = when {
 }
 // Radius/spacing tokens (audit item 12). Explicit Dp type keeps
 // RoundedCornerShape(size = RadiusLg) unambiguous vs the Int-percent overload.
-internal val RadiusSm: Dp = 12.dp
-internal val RadiusMd: Dp = 16.dp
-internal val RadiusLg: Dp = 20.dp
-internal val RadiusXl: Dp = 28.dp
+internal val RadiusSm: Dp = 10.dp
+internal val RadiusMd: Dp = 14.dp
+internal val RadiusLg: Dp = 16.dp
+internal val RadiusXl: Dp = 22.dp
 internal val SpaceXs: Dp = 4.dp
 internal val SpaceSm: Dp = 8.dp
-internal val SpaceMd: Dp = 12.dp
-internal val SpaceLg: Dp = 16.dp
-internal val SpaceXl: Dp = 24.dp
+internal val SpaceMd: Dp = 10.dp
+internal val SpaceLg: Dp = 14.dp
+internal val SpaceXl: Dp = 20.dp
 // Theme-aware semantic text colors, contrast >= 4.5:1 on surface in both modes (audit item 2)
 @Composable internal fun accentText() = if (isDarkTheme()) Cyan else Color(0xFF006B84)
 @Composable internal fun okText() = if (isDarkTheme()) Color(0xFF34D399) else Color(0xFF047857)
@@ -82,13 +82,13 @@ internal val XnetFontFamily = FontFamily(
     Font(R.font.noto_sans_arabic_bold, FontWeight.ExtraBold),
 )
 internal val XnetTypography = Typography(
-    displaySmall = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 42.sp),
-    headlineSmall = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, lineHeight = 32.sp),
-    titleMedium = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 26.sp),
-    bodyLarge = TextStyle(fontFamily = XnetFontFamily, fontSize = 16.sp, lineHeight = 26.sp),
-    bodyMedium = TextStyle(fontFamily = XnetFontFamily, fontSize = 14.sp, lineHeight = 24.sp),
-    bodySmall = TextStyle(fontFamily = XnetFontFamily, fontSize = 12.sp, lineHeight = 20.sp),
-    labelLarge = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 22.sp),
+    displaySmall = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp, lineHeight = 36.sp),
+    headlineSmall = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, lineHeight = 27.sp),
+    titleMedium = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 22.sp),
+    bodyLarge = TextStyle(fontFamily = XnetFontFamily, fontSize = 15.sp, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontFamily = XnetFontFamily, fontSize = 13.5.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontFamily = XnetFontFamily, fontSize = 11.5.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 20.sp),
 )
 
 internal fun isCompactLayout(widthDp: Int, heightDp: Int, fontScale: Float): Boolean =
@@ -248,7 +248,7 @@ internal fun HomeBackdrop(accent: Color, strength: Float) {
     val secondary = MaterialTheme.colorScheme.secondary
 
     Canvas(Modifier.fillMaxSize()) {
-        val step = 42.dp.toPx()
+        val step = 58.dp.toPx()
         var x = 0f
         while (x <= size.width) {
             drawLine(grid, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)

@@ -1,6 +1,7 @@
 package com.milad.vpn.ui
 
 import android.content.Context
+import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -22,6 +23,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.milad.vpn.vpn.AppVpnService
 
 class MainActivity : ComponentActivity() {
+    companion object { const val EXTRA_TOGGLE_VPN = "toggle_vpn" }
+    private var autoConnectHandled = false
+
     private val vm: MainViewModel by viewModels()
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -58,6 +62,32 @@ class MainActivity : ComponentActivity() {
                 LocalXnetWindowClass provides xnetWindowClass(configuration.screenWidthDp),
                 LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl,
             ) {
+                var showOnboarding by remember {
+                    mutableStateOf(!com.milad.vpn.data.Repository.session.onboardingSeen)
+                }
+                if (showOnboarding) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = {
+                            com.milad.vpn.data.Repository.session.onboardingSeen = true
+                            showOnboarding = false
+                        },
+                        title = { androidx.compose.material3.Text(if (english) "Welcome to XNET" else "به XNET خوش آمدی") },
+                        text = {
+                            androidx.compose.material3.Text(
+                                if (english)
+                                    "Tap the orb to connect. Auto mode picks the fastest healthy server and reconnects after network changes. DNS and IPv6 stay inside the tunnel; split tunneling and Always-on VPN are in Account settings."
+                                else
+                                    "برای اتصال گوی را لمس کن. حالت خودکار سریع‌ترین سرور سالم را انتخاب می‌کند و بعد از تغییر شبکه دوباره وصل می‌شود. DNS و IPv6 داخل تونل می‌مانند؛ split tunneling و Always-on در تنظیمات حساب هستند.",
+                            )
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                com.milad.vpn.data.Repository.session.onboardingSeen = true
+                                showOnboarding = false
+                            }) { androidx.compose.material3.Text(if (english) "Start" else "شروع") }
+                        },
+                    )
+                }
                 AppRoot(
                     vm = vm,
                     onStartVpn = ::startVpn,
@@ -68,6 +98,21 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        if (savedInstanceState == null && !autoConnectHandled) {
+            autoConnectHandled = true
+            val wantsToggle = intent?.getBooleanExtra(EXTRA_TOGGLE_VPN, false) == true
+            if (wantsToggle || com.milad.vpn.data.Repository.session.autoConnectOnLaunch) {
+                if (com.milad.vpn.vpn.VpnState.status.value.phase == com.milad.vpn.vpn.Phase.DISCONNECTED) {
+                    vm.toggle(::startVpn)
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_TOGGLE_VPN, false)) vm.toggle(::startVpn)
     }
 
     private fun startVpn() {

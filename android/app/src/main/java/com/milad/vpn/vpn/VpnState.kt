@@ -16,6 +16,9 @@ data class VpnStatus(
     val stopCode: String? = null,
     /** What the connection owner is doing right now (refreshing, measuring ping, waiting for internet…). */
     val detail: String? = null,
+    /** Approximate bytes forwarded in this connected session (never subscription remaining volume). */
+    val sessionRxBytes: Long = 0,
+    val sessionTxBytes: Long = 0,
 ) {
     /** Backend said the data quota is used up (code QUOTA_EXCEEDED). Not a network/VPN error. */
     val isQuotaExceeded: Boolean get() = stopCode == "QUOTA_EXCEEDED"

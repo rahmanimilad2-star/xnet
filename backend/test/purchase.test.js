@@ -45,6 +45,10 @@ test('public plans: 15k/GB pricing, unlimited hidden', async () => {
   assert.equal(r.body.payment.activation, 'manual_support');
   assert.equal(r.body.payment.support_telegram, '@rahmani208');
   assert.equal(r.body.payment.configured, false);
+  assert.deepEqual(r.body.custom_plan, { min_gb: 5, max_gb: 200, step_gb: 5, durations_days: [30, 60, 90] });
+  assert.match(r.headers.get('cache-control'), /max-age=60/);
+  const version = await call('GET', '/api/v1/app-version');
+  assert.deepEqual([version.body.latest_version, version.body.latest_version_code], ['4.2.1', 87]);
 });
 
 test('admin sets card/support; plans API exposes them; invalid card rejected', async () => {
@@ -73,4 +77,41 @@ test('order intent requires user and records amount', async () => {
   const missing = await call('POST', '/api/v1/orders/intent', { plan_id: 'unlimited' }, { Authorization: `Bearer ${login.body.token}` });
   assert.equal(missing.status, 404);
   assert.equal(plans.recentOrderIntents().length, 1);
+});
+
+test('custom order intent validates volume/duration and prices per GB', async () => {
+  const now = Date.now();
+  getDb().prepare(`INSERT INTO users(username,password_hash,status,quota_bytes,expires_at,account_type,created_at,updated_at)
+    VALUES (?,?, 'active',0,?,'paid',?,?)`).run('buyer2', hashPassword('BuyerPass123!'), now + 86400000, now, now);
+  const login = await call('POST', '/api/v1/auth/login', { username: 'buyer2', password: 'BuyerPass123!' });
+  assert.equal(login.status, 200, JSON.stringify(login.body));
+  const auth = { Authorization: `Bearer ${login.body.token}` };
+  const ok = await call('POST', '/api/v1/orders/intent', { quota_gb: 75, duration_days: 90 }, auth);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.order.plan.id, 'custom-75gb-90d');
+  assert.equal(ok.body.order.amount_toman, 75 * 15000);
+  assert.equal(ok.body.order.plan.quota_gb, 75);
+  assert.equal(ok.body.order.plan.duration_days, 90);
+  for (const body of [
+    { quota_gb: 4, duration_days: 30 },
+    { quota_gb: 205, duration_days: 30 },
+    { quota_gb: 12, duration_days: 30 },
+    { quota_gb: 50, duration_days: 45 },
+    { quota_gb: '50x', duration_days: 30 },
+  ]) {
+    const bad = await call('POST', '/api/v1/orders/intent', body, auth);
+    assert.equal(bad.status, 400, JSON.stringify(body));
+  }
+  const recent = plans.recentOrderIntents();
+  assert.equal(recent[0].quota_gb, 75);
+  assert.equal(recent[0].duration_days, 90);
+});
+
+test('plans endpoint is fast enough for instant purchase opening', async () => {
+  const started = Date.now();
+  for (let i = 0; i < 20; i++) {
+    const r = await call('GET', '/api/v1/plans');
+    assert.equal(r.status, 200);
+  }
+  assert.ok(Date.now() - started < 2000, '20 plans calls should stay under 2s locally');
 });

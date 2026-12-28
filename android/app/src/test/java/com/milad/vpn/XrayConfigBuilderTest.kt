@@ -22,5 +22,10 @@ class XrayConfigBuilderTest {
         val rules = j.getJSONObject("routing").getJSONArray("rules")
         assertEquals("dns-out", rules.getJSONObject(0).getString("outboundTag"))
         assertEquals("proxy", rules.getJSONObject(rules.length() - 1).getString("outboundTag"))
+        assertEquals("53", rules.getJSONObject(0).getString("port"))
+        val dns = j.getJSONObject("dns").getJSONArray("servers")
+        assertEquals("1.1.1.1", dns.getString(0))
+        assertEquals("8.8.8.8", dns.getString(1))
+        assertTrue(rules.getJSONObject(1).getJSONArray("ip").toString().contains("fc00::/7"))
     }
 }
