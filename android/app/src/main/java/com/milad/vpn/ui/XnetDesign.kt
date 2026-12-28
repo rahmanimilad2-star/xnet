@@ -33,8 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
  */
 
 // ------------------------------------------------------------------------------------ accents
-internal val Brand = Color(0xFFF5F5F5)
-internal val BrandDeep = Color(0xFF2A2A2A)
+internal val Brand = Color(0xFF0071E3)
+internal val BrandDeep = Color(0xFF0A2A4A)
+internal val MuseBlue = Color(0xFF0071E3)
+internal val MuseBlueText = Color(0xFF2997FF)
 internal val Cyan = Color(0xFF22D3FF)
 internal val CyanDeep = Color(0xFF0E7490)
 internal val Steel = Color(0xFFA3A3A3)
@@ -45,11 +47,12 @@ internal val Warn = Color(0xFFF59E0B)
 internal val Bad = Color(0xFFEF4444)
 
 // Shared visual constants used by the redesigned presentation layer.
-internal val XnetSurface = Color(0xFF171717)
-internal val XnetSurfaceSecondary = Color(0xFF1F1F1F)
+internal val XnetSurface = Color(0xFF1C1C1E)
+internal val XnetSurfaceSecondary = Color(0xFF2C2C2E)
 internal val XnetPrimaryText = Color(0xFFF5F5F5)
 internal val XnetMutedText = Color(0xFFA3A3A3)
 internal val XnetCardShape = RoundedCornerShape(28.dp)
+internal val XnetPillShape = RoundedCornerShape(percent = 50)
 
 /** Shared responsive breakpoint for every app screen. Typography remains accessible. */
 internal val LocalXnetCompact = staticCompositionLocalOf { false }
@@ -73,7 +76,7 @@ internal val SpaceMd: Dp = 10.dp
 internal val SpaceLg: Dp = 14.dp
 internal val SpaceXl: Dp = 20.dp
 // Theme-aware semantic text colors, contrast >= 4.5:1 on surface in both modes (audit item 2)
-@Composable internal fun accentText() = MaterialTheme.colorScheme.onSurface
+@Composable internal fun accentText() = if (isDarkTheme()) MuseBlueText else MuseBlue
 @Composable internal fun okText() = if (isDarkTheme()) Color(0xFF34D399) else Color(0xFF047857)
 @Composable internal fun warnText() = if (isDarkTheme()) Color(0xFFFBBF24) else Color(0xFF92400E)
 @Composable internal fun badText() = if (isDarkTheme()) Color(0xFFFFB4B4) else Color(0xFFB91C1C)
@@ -97,13 +100,13 @@ internal fun isCompactLayout(widthDp: Int, heightDp: Int, fontScale: Float): Boo
 
 // ------------------------------------------------------------------------------------ schemes
 private val XnetDark = darkColorScheme(
-    primary = Color(0xFFF5F5F5),
-    onPrimary = Color(0xFF0A0A0A),
-    primaryContainer = Color(0xFF262626),
-    onPrimaryContainer = Color(0xFFF5F5F5),
-    secondary = Color(0xFFD4D4D4),
+    primary = MuseBlue,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF0A2A4A),
+    onPrimaryContainer = Color(0xFFD6EBFF),
+    secondary = Color(0xFFAEAEB2),
     onSecondary = Color(0xFF111111),
-    secondaryContainer = Color(0xFF262626),
+    secondaryContainer = Color(0xFF2C2C2E),
     onSecondaryContainer = Color(0xFFF5F5F5),
     tertiary = Cyan,
     onTertiary = Color(0xFF062A33),
@@ -111,17 +114,17 @@ private val XnetDark = darkColorScheme(
     onTertiaryContainer = Color(0xFFA5F3FC),
     background = Color.Black,
     onBackground = Color(0xFFF5F5F5),
-    surface = Color(0xFF111111),
+    surface = Color(0xFF1C1C1E),
     onSurface = Color(0xFFF5F5F5),
-    surfaceVariant = Color(0xFF1F1F1F),
+    surfaceVariant = Color(0xFF2C2C2E),
     onSurfaceVariant = Color(0xFFA3A3A3),
-    outline = Color(0xFF333333),
-    outlineVariant = Color(0xFF242424),
+    outline = Color(0xFF3A3A3C),
+    outlineVariant = Color(0xFF2C2C2E),
     surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF111111),
-    surfaceContainer = Color(0xFF171717),
-    surfaceContainerHigh = Color(0xFF1E1E1E),
-    surfaceContainerHighest = Color(0xFF262626),
+    surfaceContainerLow = Color(0xFF141416),
+    surfaceContainer = Color(0xFF1C1C1E),
+    surfaceContainerHigh = Color(0xFF242426),
+    surfaceContainerHighest = Color(0xFF2C2C2E),
     surfaceTint = Color.Transparent,
     inverseSurface = Color(0xFFF5F5F5),
     inverseOnSurface = Color(0xFF111111),
@@ -129,10 +132,10 @@ private val XnetDark = darkColorScheme(
     onError = Color.White,
 )
 private val XnetLight = lightColorScheme(
-    primary = Color(0xFF171717),
+    primary = MuseBlue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE7E7E7),
-    onPrimaryContainer = Color(0xFF171717),
+    primaryContainer = Color(0xFFDCEEFF),
+    onPrimaryContainer = Color(0xFF003A6B),
     secondary = Color(0xFF404040),
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFEDEDED),
@@ -161,11 +164,11 @@ private val XnetLight = lightColorScheme(
     onError = Color.White,
 )
 internal val XnetShapes = Shapes(
-    extraSmall = RoundedCornerShape(18.dp),
-    small = RoundedCornerShape(22.dp),
-    medium = RoundedCornerShape(26.dp),
-    large = RoundedCornerShape(30.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    extraSmall = RoundedCornerShape(percent = 50),
+    small = RoundedCornerShape(percent = 50),
+    medium = RoundedCornerShape(28.dp),
+    large = RoundedCornerShape(32.dp),
+    extraLarge = RoundedCornerShape(36.dp),
 )
 @Composable
 fun AppTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
@@ -179,9 +182,9 @@ fun AppTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
 @Composable
 internal fun xnetFieldColors() = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
     focusedBorderColor = MaterialTheme.colorScheme.primary,
-    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+    unfocusedBorderColor = Color.Transparent,
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     cursorColor = MaterialTheme.colorScheme.primary,
     focusedLabelColor = MaterialTheme.colorScheme.primary,
     unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -222,10 +225,10 @@ internal class ServerPalette(
 )
 
 private val ServerPaletteDark = ServerPalette(
-    cardSurface = Color(0xFF171717), cardBorder = Color(0xFF2A2A2A), iconTile = Color(0xFF242424),
-    selectedSurface = Color(0xFF242424), selectedBorder = Color(0xFFF5F5F5), accent = Cyan,
-    autoSurface = Color(0xFF171717), autoSurfaceSelected = Color(0xFF242424),
-    autoBorder = Color(0xFF333333), autoBorderSelected = Color(0xFFF5F5F5),
+    cardSurface = Color(0xFF1C1C1E), cardBorder = Color(0xFF2C2C2E), iconTile = Color(0xFF2C2C2E),
+    selectedSurface = Color(0xFF242426), selectedBorder = MuseBlue, accent = MuseBlueText,
+    autoSurface = Color(0xFF1C1C1E), autoSurfaceSelected = Color(0xFF242426),
+    autoBorder = Color(0xFF3A3A3C), autoBorderSelected = MuseBlue,
     autoOnSurface = Color(0xFFF5F5F5), autoMuted = Color(0xFFA3A3A3), autoChip = Color(0xFF2A2A2A),
     okText = Color(0xFF67E8F9), okBorder = Color(0xFF155E75), okChip = Color(0xFF12333B),
     errSurface = Color(0xFF2A1518), errBorder = Color(0xFF8E3A3A), errText = Color(0xFFFFB4B4), errChip = Color(0xFF3A1E22),

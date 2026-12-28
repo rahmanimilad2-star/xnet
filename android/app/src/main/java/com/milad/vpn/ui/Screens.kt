@@ -21,6 +21,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -250,7 +251,7 @@ fun LoginScreen(
         ) {
             if (canReturnToGuest) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                    TextButton(onClick = onReturnToGuest, modifier = Modifier.heightIn(min = 48.dp)) {
+                    TextButton(onClick = onReturnToGuest, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(percent = 50), colors = ButtonDefaults.textButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text(if (english) "Back to guest mode" else "بازگشت به حالت مهمان")
@@ -291,7 +292,7 @@ fun LoginScreen(
                         value = user, onValueChange = { user = it },
                         label = { Text(if (english) "Username" else "نام کاربری") },
                         leadingIcon = { Icon(Icons.Filled.Person, null) },
-                        singleLine = true, shape = CornerShapeMd, colors = xnetFieldColors(),
+                        singleLine = true, shape = RoundedCornerShape(percent = 50), colors = xnetFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
                     )
@@ -299,7 +300,7 @@ fun LoginScreen(
                         value = pass, onValueChange = { pass = it },
                         label = { Text(if (english) "Password" else "رمز عبور") },
                         leadingIcon = { Icon(Icons.Filled.Lock, null) },
-                        singleLine = true, shape = CornerShapeMd, colors = xnetFieldColors(),
+                        singleLine = true, shape = RoundedCornerShape(percent = 50), colors = xnetFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -335,16 +336,17 @@ fun LoginScreen(
                         onClick = { registerMode = !registerMode },
                         enabled = !loading,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(percent = 50),
+                        colors = ButtonDefaults.textButtonColors(contentColor = accentText()),
                     ) {
                         Text(if (registerMode) { if (english) "Already have an account? Sign in" else "حساب داری؟ وارد شو" }
                             else { if (english) "New to XNET? Create a free account" else "حساب نداری؟ ثبت‌نام رایگان" })
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = { vibrate(context); showImport = true },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(percent = 50),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface, containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface),
                     ) {
                         Icon(Icons.Filled.AddLink, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -386,12 +388,24 @@ private fun XnetDialog(
             ) { content() }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = confirmEnabled, shape = RoundedCornerShape(percent = 50), modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(confirmText, color = confirmColor ?: Color.Unspecified, fontWeight = FontWeight.Bold)
-            }
+            Button(
+                onClick = onConfirm, enabled = confirmEnabled, shape = RoundedCornerShape(percent = 50),
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = confirmColor ?: MaterialTheme.colorScheme.primary,
+                    contentColor = if (confirmColor == null) MaterialTheme.colorScheme.onPrimary else Color.White,
+                ),
+            ) { Text(confirmText, fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, shape = RoundedCornerShape(percent = 50), modifier = Modifier.heightIn(min = 48.dp)) { Text(dismissText) }
+            TextButton(
+                onClick = onDismiss, shape = RoundedCornerShape(percent = 50),
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            ) { Text(dismissText, fontWeight = FontWeight.SemiBold) }
         },
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = CornerShapeXl,
@@ -429,7 +443,7 @@ private fun ConfigImportDialog(
             )
             OutlinedTextField(value = value, onValueChange = { onValueChange(it); error = null },
                 modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6,
-                placeholder = { Text("https://…  یا  vless://…") }, shape = CornerShapeMd, enabled = !importing)
+                placeholder = { Text("https://…  یا  vless://…") }, shape = CornerShapeLg, colors = xnetFieldColors(), enabled = !importing)
             if (error != null) Text(error!!, color = Bad, fontSize = 12.sp)
             if (importing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
@@ -625,7 +639,7 @@ private fun XnetSystemSnackbarHost(hostState: SnackbarHostState, english: Boolea
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
-            shape = CornerShapeMd,
+            shape = CornerShapeLg,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 8.dp,
@@ -637,9 +651,8 @@ private fun XnetSystemSnackbarHost(hostState: SnackbarHostState, english: Boolea
                 Box(
                     modifier = Modifier
                         .size(38.dp)
-                        .clip(CornerShapeSm)
-                        .background(accent.copy(alpha = 0.13f))
-                        .border(1.dp, accent.copy(alpha = 0.28f), CornerShapeSm),
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(statusIcon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
@@ -725,7 +738,7 @@ private fun XnetNavigationRail(tab: Int, english: Boolean, onSelect: (Int) -> Un
                 ),
             )
             .width(88.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onSurface,
         header = {
             Box(
@@ -746,9 +759,9 @@ private fun XnetNavigationRail(tab: Int, english: Boolean, onSelect: (Int) -> Un
                 label = { Text(label, maxLines = 1) },
                 alwaysShowLabel = true,
                 colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    indicatorColor = MaterialTheme.colorScheme.primary,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
@@ -757,7 +770,7 @@ private fun XnetNavigationRail(tab: Int, english: Boolean, onSelect: (Int) -> Un
     }
 }
 
-/** Floating pill navigation: charcoal capsule, white selected pill, spring selection. */
+/** Muse-style floating charcoal capsule: clean VPN icon row, sliding blue selected pill. */
 @Composable
 private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect: (Int) -> Unit) {
     val labels = navLabels(english)
@@ -766,63 +779,67 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
     Box(
         Modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-            .padding(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 8.dp else 10.dp),
+            .padding(horizontal = if (compact) 18.dp else 22.dp, vertical = if (compact) 8.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
             shape = RoundedCornerShape(percent = 50),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 10.dp,
+            shadowElevation = 12.dp,
         ) {
-            Row(
-                Modifier.fillMaxWidth().height(if (compact) 62.dp else 68.dp)
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().height(if (compact) 64.dp else 68.dp)
                     .padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                labels.forEachIndexed { i, label ->
-                    val selected = tab == i
-                    val tint by animateColorAsState(
-                        if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 500f),
-                        label = "navTint",
-                    )
-                    val pill by animateColorAsState(
-                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        if (reducedMotion) tween(0) else spring(dampingRatio = 0.88f, stiffness = 460f),
-                        label = "navPill",
-                    )
-                    val scale by animateFloatAsState(
-                        if (selected && !reducedMotion) 1.03f else 1f,
-                        if (reducedMotion) tween(0) else spring(dampingRatio = 0.72f, stiffness = 520f),
-                        label = "navScale",
-                    )
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight()
-                            .graphicsLayer { scaleX = scale; scaleY = scale }
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(pill)
-                            .semantics(mergeDescendants = true) { stateDescription = if (selected) label else "" }
-                            .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(i) }),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(icons[i], contentDescription = label, tint = tint, modifier = Modifier.size(if (compact) 21.dp else 23.dp))
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            label, color = tint,
-                            fontSize = if (compact && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 11.sp else 12.sp,
-                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            maxLines = 1, lineHeight = 15.sp,
+                val slotWidth = maxWidth / labels.size
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                val indicatorOffset by animateDpAsState(
+                    targetValue = slotWidth * if (rtl) labels.lastIndex - tab else tab,
+                    animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.86f, stiffness = 420f),
+                    label = "navIndicatorOffset",
+                )
+                Box(
+                    Modifier.offset(x = indicatorOffset).width(slotWidth).fillMaxHeight()
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    labels.forEachIndexed { i, label ->
+                        val selected = tab == i
+                        val tint by animateColorAsState(
+                            if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 520f),
+                            label = "navTint",
                         )
+                        val scale by animateFloatAsState(
+                            if (selected && !reducedMotion) 1.08f else 1f,
+                            if (reducedMotion) tween(0) else spring(dampingRatio = 0.72f, stiffness = 520f),
+                            label = "navScale",
+                        )
+                        Box(
+                            Modifier.weight(1f).fillMaxHeight()
+                                .clip(RoundedCornerShape(percent = 50))
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = label
+                                    stateDescription = if (selected) label else ""
+                                }
+                                .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(i) }),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                icons[i], contentDescription = label, tint = tint,
+                                modifier = Modifier.size(if (compact) 25.dp else 27.dp)
+                                    .graphicsLayer { scaleX = scale; scaleY = scale },
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
-
 
 // ------------------------------------------------------------------------------------- home
 /** Compact session traffic (↓/↑ under the connection duration); never quota/remaining volume. */
@@ -2040,7 +2057,7 @@ fun ServersScreen(
                 OutlinedTextField(
                     value = query, onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true, shape = CornerShapeMd, colors = xnetFieldColors(),
+                    singleLine = true, shape = RoundedCornerShape(percent = 50), colors = xnetFieldColors(),
                     placeholder = { Text(if (english) "Search name, country or protocol" else "جست‌وجوی نام، کشور یا پروتکل", fontSize = 13.sp) },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
                     trailingIcon = if (query.isNotEmpty()) {
@@ -2090,13 +2107,12 @@ fun ServersScreen(
                         )
                     }
                 }
-                OutlinedButton(
+                Button(
                     onClick = { vibrate(context); pingVisible() },
                     enabled = pinging || visibleConfigs.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(percent = 50),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface, containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface),
                 ) {
                     if (pinging) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -2373,12 +2389,11 @@ private fun ServersEmptyState(ui: UiState, english: Boolean, refreshing: Boolean
             )
         }
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(
+        Button(
             onClick = { uriHandler.openUri("https://t.me/${SUPPORT_TELEGRAM.removePrefix("@")}") },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(percent = 50),
-            border = BorderStroke(1.dp, scheme.outline),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface, containerColor = scheme.surfaceContainer),
+            colors = ButtonDefaults.buttonColors(containerColor = scheme.surfaceContainerHighest, contentColor = scheme.onSurface),
         ) {
             Icon(Icons.Filled.Send, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -2839,16 +2854,16 @@ private fun AccountActionRow(
     ) {
         Box(
             Modifier
-                .size(38.dp)
-                .clip(CornerShapeSm)
-                .background(tint.copy(alpha = 0.12f)),
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, color = tint)
+            Text(title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Text(subtitle, fontSize = 12.sp, color = muted(), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted())
@@ -2965,12 +2980,11 @@ private fun VpnSettingsCard(english: Boolean) {
             fillWidth = true,
         )
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(
+        Button(
             onClick = { vibrate(context); showAppPicker = true },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(percent = 50),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface),
         ) {
             Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -3211,7 +3225,7 @@ private fun SplitTunnelAppPickerDialog(
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true, shape = CornerShapeMd, colors = xnetFieldColors(),
+                singleLine = true, shape = RoundedCornerShape(percent = 50), colors = xnetFieldColors(),
                 placeholder = { Text(if (english) "Search apps" else "جست‌وجوی برنامه", fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -3317,7 +3331,7 @@ private fun SupportCard(english: Boolean) {
 @Composable
 private fun SettingRow(icon: ImageVector, title: String, subtitle: String? = null, trailing: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 52.dp else 56.dp).padding(vertical = if (LocalXnetCompact.current) 4.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(CornerShapeSm).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))

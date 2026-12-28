@@ -211,8 +211,10 @@ fun PurchaseScreen(english: Boolean) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = { volumeGb = (volumeGb - 5).coerceAtLeast(5) },
-                            Modifier.size(48.dp).semantics { contentDescription = if (english) "Decrease volume" else "کم‌کردن حجم" },
-                        ) { Icon(Icons.Filled.Remove, null, tint = accentText()) }
+                            Modifier.size(48.dp).clip(RoundedCornerShape(percent = 50))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .semantics { contentDescription = if (english) "Decrease volume" else "کم‌کردن حجم" },
+                        ) { Icon(Icons.Filled.Remove, null, tint = MaterialTheme.colorScheme.onSurface) }
                         Slider(
                             value = volumeGb.toFloat(),
                             onValueChange = { volumeGb = PurchaseMath.normalizeVolume(it.toInt()) },
@@ -229,8 +231,10 @@ fun PurchaseScreen(english: Boolean) {
                         )
                         IconButton(
                             onClick = { volumeGb = (volumeGb + 5).coerceAtMost(200) },
-                            Modifier.size(48.dp).semantics { contentDescription = if (english) "Increase volume" else "زیادکردن حجم" },
-                        ) { Icon(Icons.Filled.Add, null, tint = accentText()) }
+                            Modifier.size(48.dp).clip(RoundedCornerShape(percent = 50))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .semantics { contentDescription = if (english) "Increase volume" else "زیادکردن حجم" },
+                        ) { Icon(Icons.Filled.Add, null, tint = MaterialTheme.colorScheme.onPrimary) }
                     }
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
@@ -315,13 +319,17 @@ fun PurchaseScreen(english: Boolean) {
                         color = muted(), fontSize = 11.sp, lineHeight = 17.sp,
                     )
                     if (!confirmed) {
-                        OutlinedButton(
+                        Button(
                             onClick = {
                                 confirmed = true
                                 scope.launch { Repository.api.orderIntentCustom(volumeGb, durationDays) }
                             },
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             shape = RoundedCornerShape(percent = 50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
                         ) {
                             Text(
                                 if (english) "Confirm $volumeGb GB · $durationDays days"
@@ -335,7 +343,7 @@ fun PurchaseScreen(english: Boolean) {
                             val u = pay.supportTelegram.trim().removePrefix("@").ifBlank { "rahmani208" }
                             runCatching { uriHandler.openUri("https://t.me/$u") }
                         },
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         shape = RoundedCornerShape(percent = 50),
                     ) {
                         Icon(Icons.Filled.Send, null, Modifier.size(18.dp))
