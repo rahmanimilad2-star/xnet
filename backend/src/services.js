@@ -53,6 +53,40 @@ function getUsageTotalsByUser() {
   return totals;
 }
 
+/**
+ * Real per-user traffic for admin display (dashboard total). Source priority per user,
+ * mirroring adminUserView/accountView so nothing is double-counted:
+ * PasarGuard mapped usage > upstream subscription headers > recorded counters.
+ * Display only: never feeds quota/status/access decisions.
+ */
+function getDisplayTrafficByUser(recordedTotals = getUsageTotalsByUser()) {
+  const db = getDb();
+  const traffic = new Map();
+  for (const [id, v] of recordedTotals) traffic.set(id, v.used);
+
+  const subRows = db.prepare(`
+    SELECT ui.user_id, ui.upload_bytes, ui.download_bytes, s.user_ids
+    FROM subscription_userinfo ui
+    JOIN subscriptions s ON s.id = ui.subscription_id
+    WHERE s.enabled = 1 AND s.scope = 'users'`).all();
+  const subTotals = new Map();
+  for (const row of subRows) {
+    let ids; try { ids = JSON.parse(row.user_ids); } catch { continue; }
+    if (!Array.isArray(ids) || ids.length !== 1 || Number(ids[0]) !== row.user_id) continue;
+    subTotals.set(row.user_id, (subTotals.get(row.user_id) || 0) + Number(row.upload_bytes) + Number(row.download_bytes));
+  }
+  for (const [id, used] of subTotals) traffic.set(id, used);
+
+  const pgRows = db.prepare(`
+    SELECT u.user_id, u.used_traffic_bytes
+    FROM pasarguard_usage u
+    JOIN pasarguard_mappings m ON m.user_id = u.user_id
+    WHERE CAST(m.pasarguard_user_id AS TEXT) = CAST(u.pasarguard_user_id AS TEXT)`).all();
+  for (const row of pgRows) traffic.set(row.user_id, Number(row.used_traffic_bytes));
+
+  return traffic;
+}
+
 function subscriptionStatus(user, usage, now = Date.now()) {
   if (user.status === 'blocked') return 'BLOCKED';
   if (user.expires_at && user.expires_at <= now) return 'EXPIRED';
@@ -177,4 +211,4 @@ function audit(actor, action, target, details, ip) {
     .run(String(actor), action, target == null ? null : String(target), details ? JSON.stringify(details) : null, ip || null, Date.now());
 }
 
-module.exports = { GB, usageKnown, getUsage, getUsageTotalsByUser, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES };
+module.exports = { GB, usageKnown, getUsage, getUsageTotalsByUser, getDisplayTrafficByUser, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES };

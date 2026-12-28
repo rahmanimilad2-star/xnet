@@ -140,6 +140,7 @@
     $('#login-view').classList.add('hidden'); $('#app-view').classList.remove('hidden');
     const initialPage = location.hash.slice(1) || 'dashboard';
     go(initialPage);
+    refreshSysStatus();
   }
   $('#login-form').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target; $('#login-error').textContent = '';
@@ -157,7 +158,20 @@
 
   const pages = {};
   let current = 'dashboard';
+  // «سرورها» menu opens the VPS monitoring page (the servers page); keep old hashes working.
+  const PAGE_ALIASES = { servers: 'monitoring' };
+  async function refreshSysStatus() {
+    const el = $('#sys-status'); if (!el) return;
+    try {
+      const r = await api('GET', '/api/admin/monitoring/servers');
+      const servers = r.servers || [];
+      const online = servers.filter((s) => s.status === 'online').length;
+      el.textContent = servers.length ? `${fa(online)} از ${fa(servers.length)} سرور آنلاین` : 'سروری ثبت نشده';
+      el.className = `badge ${online ? 'ok' : 'plain'}`;
+    } catch { el.textContent = 'وضعیت سرورها نامشخص'; el.className = 'badge plain'; }
+  }
   function go(p) {
+    p = PAGE_ALIASES[p] || p;
     if (!pages[p]) p = 'dashboard';
     current = p; location.hash = p;
     $$('#sidebar a').forEach((a) => a.classList.toggle('active', a.dataset.page === p));
@@ -1633,6 +1647,7 @@
       const result = await api('GET', '/api/admin/monitoring/servers');
       servers = result.servers || [];
       render();
+      refreshSysStatus();
       $('#mon-updated').textContent = `آخرین بروزرسانی: ${new Date().toLocaleTimeString('fa-IR')}`;
     }
     pages.monitoringRefresh = load;

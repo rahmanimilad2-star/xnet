@@ -210,6 +210,20 @@ test('dashboard aggregates recorded usage without an external panel dependency, 
   assert.equal(r.body.users.total, 2);
   assert.equal(r.body.total_traffic_bytes, 3000);
   assert.equal(Object.hasOwn(r.body, 'servers'), false);
+  // Upstream subscription headers are the real usage source for subscription users:
+  // they replace (never add to) recorded counters, so no double counting.
+  const subId = Number(getDb().prepare(
+    "INSERT INTO subscriptions(name,url,scope,user_ids,enabled,created_at,updated_at) VALUES ('up','https://example.com/sub','users',?,1,?,?)"
+  ).run(JSON.stringify([ali.id]), now, now).lastInsertRowid);
+  getDb().prepare('INSERT INTO subscription_userinfo(subscription_id,user_id,upload_bytes,download_bytes,total_bytes,expire_at,updated_at) VALUES (?,?,?,?,?,?,?)')
+    .run(subId, ali.id, 1000, 4000, 0, 0, now);
+  r = await call('GET', '/api/admin/dashboard', { cookie: adminCookie });
+  assert.equal(r.body.total_traffic_bytes, 5000);
+  // PasarGuard mapped usage wins for mapped users and adds to the total.
+  getDb().prepare('INSERT INTO pasarguard_mappings(user_id,pasarguard_user_id,created_at,updated_at) VALUES (?,?,?,?)').run(sara.id, 'pg-1', now, now);
+  getDb().prepare('INSERT INTO pasarguard_usage(user_id,pasarguard_user_id,used_traffic_bytes,synced_at) VALUES (?,?,?,?)').run(sara.id, 'pg-1', 7000, now);
+  r = await call('GET', '/api/admin/dashboard', { cookie: adminCookie });
+  assert.equal(r.body.total_traffic_bytes, 12000);
   r = await call('GET', '/api/admin/audit', { cookie: adminCookie });
   const actions = r.body.logs.map((l) => l.action);
   for (const a of ['admin.login', 'user.create', 'config.bulk_create', 'user.update']) assert.ok(actions.includes(a), a);

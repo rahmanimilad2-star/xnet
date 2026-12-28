@@ -4,7 +4,7 @@ const { config } = require('./config');
 const { Router, HttpError, v, USERNAME_RE, parseCookies } = require('./http');
 const sec = require('./security');
 const { parseLink, describeLink, LinkError } = require('./links');
-const { GB, getUsage, getUsageTotalsByUser, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES } = require('./services');
+const { GB, getUsage, getUsageTotalsByUser, getDisplayTrafficByUser, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES } = require('./services');
 const subs = require('./subscriptions');
 const userSubs = require('./user-subscription-refresh');
 const crypto = require('node:crypto');
@@ -625,9 +625,10 @@ r.get('/api/admin/dashboard', requireAdmin, () => {
   const counts = { total: users.length, ACTIVE: 0, BLOCKED: 0, EXPIRED: 0, QUOTA_EXCEEDED: 0, online: 0, connected_24h: 0 };
   let traffic = 0; const now = Date.now();
   const usageByUser = getUsageTotalsByUser();
+  const trafficByUser = getDisplayTrafficByUser(usageByUser);
   for (const u of users) {
     const usage = usageByUser.get(u.id) || { up: 0, down: 0, used: 0, synced_at: null, rate_up: 0, rate_down: 0 };
-    traffic += usage.used;
+    traffic += trafficByUser.get(u.id) || 0;
     counts[subscriptionStatus(u, usage)]++;
     if (u.last_seen_at && now - u.last_seen_at < 10 * 60000) counts.online++;
     if (u.last_connect_at && now - u.last_connect_at < 86400000) counts.connected_24h++;
