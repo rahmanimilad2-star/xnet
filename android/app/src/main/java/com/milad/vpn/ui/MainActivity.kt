@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -95,13 +96,13 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         confirmButton = {
-                            androidx.compose.material3.TextButton(shape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50), onClick = {
+                            androidx.compose.material3.TextButton(shape = RoundedCornerShape(percent = 50), onClick = {
                                 com.milad.vpn.data.Repository.session.onboardingSeen = true
                                 showOnboarding = false
                             }) { androidx.compose.material3.Text(if (english) "Start" else "شروع") }
                         },
                         containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(32.dp),
+                        shape = RoundedCornerShape(32.dp),
                     )
                 }
                 AppRoot(

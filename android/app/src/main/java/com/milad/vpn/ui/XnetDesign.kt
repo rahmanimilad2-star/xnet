@@ -49,6 +49,8 @@ internal val Bad = Color(0xFFEF4444)
 internal val BadDeep = Color(0xFFB91C1C)
 /** Logo artwork sits on black in both themes. */
 internal val XnetLogoBackground = Color.Black
+internal val XnetTransparent = Color.Transparent
+internal val XnetWhite = Color.White
 
 // Shared visual constants used by the redesigned presentation layer.
 internal val XnetSurface = Color(0xFF1C1C1E)

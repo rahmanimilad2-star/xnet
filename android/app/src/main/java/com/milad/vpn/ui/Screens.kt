@@ -69,6 +69,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
@@ -284,7 +285,7 @@ fun LoginScreen(
 
             Surface(
                 shape = CornerShapeXl,
-                color = Color.Transparent,
+                color = XnetTransparent,
                 modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
             ) {
                 Column(Modifier.padding(if (compact) 16.dp else 22.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp)) {
@@ -398,7 +399,7 @@ private fun XnetDialog(
                 modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = confirmColor ?: MaterialTheme.colorScheme.primary,
-                    contentColor = if (confirmColor == null) MaterialTheme.colorScheme.onPrimary else Color.White,
+                    contentColor = if (confirmColor == null) MaterialTheme.colorScheme.onPrimary else XnetWhite,
                 ),
             ) { Text(confirmText, fontWeight = FontWeight.Bold) }
         },
@@ -631,7 +632,7 @@ private fun SettingsDrawer(
                     val selected = entry.selectedTab != null && entry.selectedTab == currentTab
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CornerShapeSm)
-                            .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+                            .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else XnetTransparent)
                             .semantics(mergeDescendants = true) {
                                 contentDescription = if (english) entry.en else entry.fa
                                 this.selected = selected
@@ -1051,7 +1052,7 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) {}.clickable(role = Role.Button, onClickLabel = if (english) "Open account" else "بازکردن حساب", onClick = onClick),
         shape = CardShape,
-        color = Color.Transparent,
+        color = XnetTransparent,
     ) {
         Row(
             Modifier.padding(12.dp),
@@ -1182,7 +1183,7 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
                         ) {
                             Icon(icons[i], contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
                             Text(label, color = tint, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-                            Box(Modifier.size(4.dp).clip(CircleShape).background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
+                            Box(Modifier.size(4.dp).clip(CircleShape).background(if (selected) MaterialTheme.colorScheme.primary else XnetTransparent))
                         }
                     }
                 }
@@ -1459,7 +1460,7 @@ private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> 
             ) {
                 Text(
                     text = if (unreadCount > 9) "9+" else if (english) unreadCount.toString() else Format.num(unreadCount),
-                    color = Color.White,
+                    color = XnetWhite,
                     fontSize = 9.sp,
                     lineHeight = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -1693,7 +1694,7 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
                             busy -> 0.12f
                             else -> 0.025f
                         }),
-                        Color.Transparent,
+                        XnetTransparent,
                     ),
                     center = center,
                     radius = ring * 1.22f,
@@ -1728,7 +1729,7 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
                     sweepAngle = 92f,
                     useCenter = false,
                     topLeft = Offset(center.x - ring, center.y - ring),
-                    size = androidx.compose.ui.geometry.Size(ring * 2f, ring * 2f),
+                    size = Size(ring * 2f, ring * 2f),
                     style = Stroke(4f, cap = StrokeCap.Round),
                 )
             } else {
@@ -1972,7 +1973,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
     Surface(
         Modifier.fillMaxWidth(),
         shape = CardShape,
-        color = Color.Transparent,
+        color = XnetTransparent,
         shadowElevation = 0.dp,
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -2027,7 +2028,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                 Surface(
                     Modifier.fillMaxWidth(),
                     shape = CornerShapeMd,
-                    color = Color.Transparent
+                    color = XnetTransparent
                 ) {
                     Row(
                         Modifier
@@ -2116,7 +2117,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                 Surface(
                     Modifier.fillMaxWidth(),
                     shape = CornerShapeMd,
-                    color = Color.Transparent
+                    color = XnetTransparent
                 ) {
                     Row(
                         Modifier
@@ -2153,7 +2154,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                 Surface(
                     Modifier.fillMaxWidth(),
                     shape = CornerShapeMd,
-                    color = Color.Transparent
+                    color = XnetTransparent
                 ) {
                     Row(
                         Modifier
@@ -2855,7 +2856,7 @@ fun ServerRow(
     }
     val cardBorder = when {
         connected || selected -> scheme.primary
-        else -> Color.Transparent
+        else -> XnetTransparent
     }
 
     val cardShape = CornerShapeLg
@@ -2888,7 +2889,7 @@ fun ServerRow(
                         Icon(
                             Icons.Filled.Delete,
                             contentDescription = if (english) "Delete" else "حذف",
-                            tint = Color.White,
+                            tint = XnetWhite,
                             modifier = Modifier.size(25.dp).scale(0.72f + 0.28f * deleteIconProgress),
                         )
                     }
@@ -3154,7 +3155,7 @@ private fun AccountSettingsCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = CardShape,
-        color = Color.Transparent,
+        color = XnetTransparent,
         shadowElevation = 0.dp,
     ) {
         Column(Modifier.padding(horizontal = 2.dp, vertical = 2.dp), content = content)
@@ -3624,7 +3625,7 @@ private fun SupportCard(english: Boolean) {
                 uriHandler.openUri("https://t.me/${SUPPORT_TELEGRAM.removePrefix("@")}")
             },
         shape = CardShape,
-        color = Color.Transparent,
+        color = XnetTransparent,
         shadowElevation = 0.dp,
     ) {
         Row(
@@ -3686,7 +3687,7 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
             val on = i == selected
             val reducedMotion = LocalReducedMotion.current
             val segmentBg by animateColorAsState(
-                if (on) MaterialTheme.colorScheme.primary else Color.Transparent,
+                if (on) MaterialTheme.colorScheme.primary else XnetTransparent,
                 if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 500f),
                 label = "segmentBg",
             )
