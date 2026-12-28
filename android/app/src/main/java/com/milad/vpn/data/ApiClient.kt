@@ -119,8 +119,16 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL, private 
             version = j.optString("version"),
             syncAfterSeconds = j.optInt("sync_after_seconds", 300),
             subscriptionUsage = subscriptionUsage,
-            supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
+            supportTelegram = j.optString("support_telegram", "@rahmani208"),
         )
+    }
+
+    /** Public purchase catalogue (plans + card-to-card details from panel settings). */
+    suspend fun plans(): PlansResponse = PlansResponse.from(call("GET", "/api/v1/plans", auth = false))
+
+    /** Record purchase intent; activation stays manual via support after receipt. */
+    suspend fun orderIntent(planId: String) {
+        runCatching { call("POST", "/api/v1/orders/intent", JSONObject().put("plan_id", planId)) }
     }
 
     suspend fun event(type: String, configId: Long? = null, error: String? = null) {

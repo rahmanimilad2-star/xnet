@@ -36,7 +36,7 @@ data class UiState(
     val manualConfigIds: Set<Long> = Repository.session.loadManualConfigs().map { it.id }.toSet(),
     val manualSubscriptions: List<com.milad.vpn.data.ManualSubscription> = Repository.session.loadManualSubscriptions(),
     val subscriptionUsage: List<com.milad.vpn.data.SubscriptionItemUsage> = Repository.session.loadConfigs()?.subscriptionUsage.orEmpty(),
-    val supportTelegram: String = Repository.session.loadConfigs()?.supportTelegram ?: "@Xnetservice2",
+    val supportTelegram: String = Repository.session.loadConfigs()?.supportTelegram ?: "@rahmani208",
     val isRefreshing: Boolean = false,
     val selectedConfigId: Long = Repository.session.selectedConfigId,
     /** message for the subscription/config problem (quota, expiry, no config…) */
@@ -87,7 +87,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 account = Repository.session.loadAccount(),
                 configs = cached?.configs.orEmpty(),
                 subscriptionUsage = cached?.subscriptionUsage.orEmpty(),
-                supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
+                supportTelegram = cached?.supportTelegram ?: "@rahmani208",
                 info = if (Repository.session.guestMode) "حالت کانفیگ شخصی فعال است؛ حساب و اشتراک مرکزی متصل نیست." else "حالت آفلاین فعال است؛ اطلاعات اشتراک و اعتبار کانفیگ‌ها به‌روز نمی‌شوند.",
             )
         } else if (Repository.isLoggedIn) startSync() else viewModelScope.launch { flushPendingRelease() }
@@ -110,7 +110,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
             account = account, configs = cached?.configs.orEmpty(),
             subscriptionUsage = cached?.subscriptionUsage.orEmpty(),
-            supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
+            supportTelegram = cached?.supportTelegram ?: "@rahmani208",
             info = "حالت آفلاین فعال شد؛ وضعیت اشتراک و حجم ممکن است به‌روز نباشد.",
         )
     }
@@ -235,7 +235,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             account = null, configs = cached?.configs.orEmpty(),
             manualConfigIds = Repository.session.loadManualConfigs().map { it.id }.toSet(),
             subscriptionUsage = cached?.subscriptionUsage.orEmpty(),
-            supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
+            supportTelegram = cached?.supportTelegram ?: "@rahmani208",
             selectedConfigId = Repository.session.selectedConfigId,
             info = "حالت کانفیگ شخصی فعال است؛ حساب مرکزی متصل نیست.",
         )
@@ -289,7 +289,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             loggedIn = true, loading = false, loginError = null, loginErrorCode = null,
                             account = account, configs = cached?.configs.orEmpty(),
                             subscriptionUsage = cached?.subscriptionUsage.orEmpty(),
-                            supportTelegram = cached?.supportTelegram ?: "@Xnetservice2",
+                            supportTelegram = cached?.supportTelegram ?: "@rahmani208",
                             info = "ورود آفلاین انجام شد؛ اعتبار اشتراک و حجم از سرور قابل بررسی نیست.",
                         )
                     } else {

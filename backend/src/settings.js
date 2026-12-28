@@ -18,6 +18,10 @@ const DEFAULTS = Object.freeze({
   free_registration_enabled: false,
   free_access_quota_gb: 5,
   free_access_days: 7,
+  price_per_gb_toman: 15000,
+  payment_card_number: '',
+  payment_card_holder: '',
+  support_telegram: '@rahmani208',
 });
 
 const BOOLEAN_KEYS = new Set([
@@ -37,6 +41,7 @@ const NUMBER_RULES = {
   default_subscription_days: [0, 36500],
   free_access_quota_gb: [0, 1000000],
   free_access_days: [1, 36500],
+  price_per_gb_toman: [1, 10000000],
 };
 
 function ensureTable(db = getDb()) {
@@ -107,6 +112,25 @@ function validate(key, value) {
       throw new Error('public_url must be a valid http/https URL');
     }
     return s.replace(/\/+$/, '');
+  }
+
+  if (key === 'payment_card_number') {
+    const digits = String(value ?? '')
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[\s-]/g, '');
+    if (digits && !/^\d{16}$/.test(digits)) throw new Error('شماره کارت باید ۱۶ رقم باشد');
+    return digits;
+  }
+  if (key === 'payment_card_holder') {
+    const s = String(value ?? '').trim();
+    if (s.length > 100) throw new Error('نام صاحب کارت طولانی است');
+    return s;
+  }
+  if (key === 'support_telegram') {
+    const s = String(value ?? '').trim().replace(/^@/, '');
+    if (!/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(s)) throw new Error('آیدی تلگرام پشتیبانی نامعتبر است');
+    return '@' + s;
   }
 
   throw new Error(`Unsupported setting: ${key}`);

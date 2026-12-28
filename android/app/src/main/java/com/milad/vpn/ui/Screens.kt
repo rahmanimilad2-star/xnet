@@ -440,7 +440,7 @@ fun MainScaffold(
                     Modifier.fillMaxHeight().widthIn(max = 560.dp).fillMaxWidth(),
                 ) {
                     when (tab) {
-                        0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 2 }, announcements = ui.announcements) { vm.toggle(onStartVpn) }
+                        0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 3 }, announcements = ui.announcements) { vm.toggle(onStartVpn) }
                         1 -> ServersScreen(
                             ui, english, vm::selectConfig,
                             connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null,
@@ -449,6 +449,7 @@ fun MainScaffold(
                             onImportConfig = vm::importConfig,
                             onDeleteConfig = vm::deleteManualConfig,
                         )
+                        2 -> PurchaseScreen(english)
                         else -> AccountScreen(
                             acc = ui.account, english = english, darkMode = darkMode,
                             supportTelegram = ui.supportTelegram,
@@ -580,8 +581,8 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
 /** High-contrast XNET navigation with clear labels and distinctive section icons. */
 @Composable
 private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect: (Int) -> Unit) {
-    val labels = if (english) listOf("Home", "Servers", "Account") else listOf("خانه", "سرورها", "حساب")
-    val icons = listOf(Icons.Filled.Home, Icons.Filled.Dns, Icons.Filled.AccountCircle)
+    val labels = if (english) listOf("Home", "Servers", "Buy", "Account") else listOf("خانه", "سرورها", "خرید", "حساب")
+    val icons = listOf(Icons.Filled.Home, Icons.Filled.Dns, Icons.Filled.ShoppingCart, Icons.Filled.AccountCircle)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         HorizontalDivider(color = xnetBorder().copy(alpha = .8f))
         Box(Modifier.fillMaxWidth()
@@ -2226,7 +2227,7 @@ fun AccountScreen(
     guestMode: Boolean = false,
     onOpenLogin: () -> Unit = {},
     onLogout: () -> Unit,
-    supportTelegram: String = "@Xnetservice2",
+    supportTelegram: String = "@rahmani208",
     password: String? = null,
     usernameFallback: String? = null,
 ) {
@@ -2459,7 +2460,7 @@ private fun SupportCard(english: Boolean, supportTelegram: String) {
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    supportTelegram.trim().ifBlank { "@Xnetservice2" },
+                    supportTelegram.trim().ifBlank { "@rahmani208" },
                     color = MaterialTheme.colorScheme.primary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,

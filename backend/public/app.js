@@ -945,6 +945,10 @@
   pages.settings = async () => {
     const r = await api('GET', '/api/admin/settings');
     const s = r.settings || {};
+    let purchase = { plans: [], payment: {} };
+    try { purchase = await api('GET', '/api/v1/plans'); } catch {}
+    const fmtToman = (n) => Number(n || 0).toLocaleString('fa-IR');
+    const plansHtml = (purchase.plans || []).map((pl) => `<div class="hint">${esc(pl.title_fa)} — ${fmtToman(pl.price_toman)} تومان</div>`).join('');
 
     const checked = (v) => v ? 'checked' : '';
 
@@ -959,6 +963,7 @@
           <button class="btn sm" type="button" data-settings-jump="subscription-settings-form">اشتراک‌ها</button>
           <button class="btn sm" type="button" data-settings-jump="sync-settings-form">به‌روزرسانی اشتراک‌ها</button>
           <button class="btn sm" type="button" data-settings-jump="system-settings-form">سیستم</button>
+          <button class="btn sm" type="button" data-settings-jump="purchase-settings-form">خرید و پرداخت</button>
           <button class="btn sm" type="button" data-settings-jump="pw-form">حساب مدیر</button>
         </div>
         <div class="settings-integrations">
@@ -1074,6 +1079,30 @@
         </form>
 
 
+
+        <form class="card card-pad" id="purchase-settings-form">
+          <div class="section-head"><div>
+            <h3 class="m0">خرید و پرداخت کارت‌به‌کارت</h3>
+            <div class="hint">پلن‌ها در اپ نمایش داده می‌شوند؛ مشتری رسید را برای پشتیبانی می‌فرستد و فعال‌سازی دستی است.</div>
+          </div></div>
+          <div class="form-grid">
+            <label>قیمت هر گیگ (تومان)
+              <input name="price_per_gb_toman" type="number" min="1" max="10000000" value="${esc(s.price_per_gb_toman ?? 15000)}" required>
+            </label>
+            <label>شماره کارت
+              <input name="payment_card_number" class="ltr" inputmode="numeric" autocomplete="off" maxlength="19" value="${esc(s.payment_card_number || '')}" placeholder="۱۶ رقم">
+              <span class="hint">فقط در صفحه خرید اپ به مشتری نشان داده می‌شود.</span>
+            </label>
+            <label>نام صاحب کارت
+              <input name="payment_card_holder" value="${esc(s.payment_card_holder || '')}" placeholder="نام و نام خانوادگی">
+            </label>
+            <label>آیدی تلگرام پشتیبانی
+              <input name="support_telegram" class="ltr" value="${esc(s.support_telegram || '@rahmani208')}">
+            </label>
+          </div>
+          <div style="margin-top:10px"><strong>پلن‌های فعال</strong>${plansHtml || '<div class="hint">—</div>'}</div>
+        </form>
+
         <form class="card card-pad" id="pw-form">
           <div class="section-head">
             <div>
@@ -1133,6 +1162,7 @@
       '#subscription-settings-form',
       '#sync-settings-form',
       '#system-settings-form',
+      '#purchase-settings-form',
     ];
 
     const collect = () => {

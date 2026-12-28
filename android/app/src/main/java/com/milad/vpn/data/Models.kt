@@ -207,7 +207,46 @@ data class ConfigBundle(
     val version: String,
     val syncAfterSeconds: Int,
     val subscriptionUsage: List<SubscriptionItemUsage> = emptyList(),
-    val supportTelegram: String = "@Xnetservice2",
+    val supportTelegram: String = "@rahmani208",
 )
 /** Server-side error with a machine readable [code] (e.g. QUOTA_EXCEEDED, NO_CONFIG, UNAUTHORIZED). */
 class ApiException(val httpStatus: Int, val code: String, override val message: String, val account: Account? = null) : Exception(message)
+
+data class PurchasePlan(
+    val id: String, val titleFa: String, val quotaGb: Int?,
+    val durationDays: Int, val unlimited: Boolean, val priceToman: Long?,
+) {
+    companion object {
+        fun from(j: JSONObject) = PurchasePlan(
+            id = j.getString("id"), titleFa = j.optString("title_fa"),
+            quotaGb = if (j.isNull("quota_gb")) null else j.optInt("quota_gb"),
+            durationDays = j.optInt("duration_days"), unlimited = j.optBoolean("unlimited"),
+            priceToman = if (j.isNull("price_toman")) null else j.optLong("price_toman"),
+        )
+    }
+}
+
+data class PaymentInfo(
+    val method: String, val cardNumber: String, val cardHolder: String,
+    val supportTelegram: String, val configured: Boolean, val instructionsFa: String,
+) {
+    companion object {
+        fun from(j: JSONObject) = PaymentInfo(
+            method = j.optString("method", "card_to_card"),
+            cardNumber = j.optString("card_number"), cardHolder = j.optString("card_holder"),
+            supportTelegram = j.optString("support_telegram", "@rahmani208"),
+            configured = j.optBoolean("configured"), instructionsFa = j.optString("instructions_fa"),
+        )
+    }
+}
+
+data class PlansResponse(val pricePerGbToman: Long, val plans: List<PurchasePlan>, val payment: PaymentInfo) {
+    companion object {
+        fun from(j: JSONObject): PlansResponse {
+            val arr = j.optJSONArray("plans")
+            val plans = if (arr == null) emptyList() else (0 until arr.length()).map { PurchasePlan.from(arr.getJSONObject(it)) }
+            return PlansResponse(j.optLong("price_per_gb_toman", 15000), plans,
+                PaymentInfo.from(j.optJSONObject("payment") ?: JSONObject()))
+        }
+    }
+}

@@ -15,6 +15,7 @@ const guardPanel = require('./guard');
 const stats = require('./stats');
 const providerHealth = require('./provider-health');
 const zeroConfigRepair = require('./zero-config-repair');
+const plans = require('./plans');
 const https = require('node:https');
 const http = require('node:http');
 const dns = require('node:dns').promises;
@@ -393,6 +394,17 @@ r.get('/api/v1/subscriptions/:token', (ctx) => {
 
 r.get('/healthz', () => ({ ok: true, time: Date.now() }));
 
+// Public purchase catalogue: prices + card-to-card details set by admin in panel.
+r.get('/api/v1/plans', () => plans.publicPlans());
+r.post('/api/v1/orders/intent', requireUser, (ctx) => {
+  const planId = v.str(ctx.body.plan_id, 'پلن', { min: 1, max: 64 });
+  const order = plans.createOrderIntent(ctx.user.id, planId);
+  if (!order) throw new HttpError(404, 'PLAN_NOT_FOUND', 'پلن پیدا نشد');
+  audit(`user:${ctx.user.username}`, 'order.intent_created', `order:${order.id}`, { plan_id: planId, amount_toman: order.amount_toman }, ctx.ip);
+  return { order };
+});
+r.get('/api/admin/orders', requireAdmin, () => ({ orders: plans.recentOrderIntents(), ...plans.publicPlans() }));
+
 // ---------------------------------------------------------------- Free Access registration
 r.post('/api/v1/auth/register', (ctx) => {
   const username = v.str(ctx.body.username, 'نام کاربری', { re: USERNAME_RE });
@@ -549,7 +561,7 @@ r.get('/api/v1/configs', requireUser, (ctx) => {
       });
   if (!list.length) throw new HttpError(404, 'NO_CONFIG', STATUS_MESSAGES.NO_CONFIG, { account });
   const version = list.map((c) => `${c.id}:${c.updated_at}`).join(',');
-  return { account, configs: list, version: require('node:crypto').createHash('sha1').update(version).digest('hex'), sync_after_seconds: CONFIG_SYNC_SECONDS, subscription_usage: userSubs.usageFor(ctx.user.id) };
+  return { account, support_telegram: settings.get('support_telegram'), configs: list, version: require('node:crypto').createHash('sha1').update(version).digest('hex'), sync_after_seconds: CONFIG_SYNC_SECONDS, subscription_usage: userSubs.usageFor(ctx.user.id) };
 });
 
 r.post('/api/v1/events', requireUser, (ctx) => {
@@ -601,6 +613,10 @@ r.put('/api/admin/settings', requireAdmin, (ctx) => {
     'default_quota_gb',
     'default_subscription_days',
     'sync_enabled',
+    'price_per_gb_toman',
+    'payment_card_number',
+    'payment_card_holder',
+    'support_telegram',
   ];
 
   const values = {};

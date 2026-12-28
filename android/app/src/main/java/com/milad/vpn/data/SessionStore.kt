@@ -171,7 +171,7 @@ class SessionStore(context: Context) {
                 syncAfterSeconds = j.optInt("sync", 300),
                 subscriptionUsage = if (usage == null) emptyList() else
                     (0 until usage.length()).map { i -> SubscriptionItemUsage.from(usage.getJSONObject(i)) },
-                supportTelegram = j.optString("support_telegram", "@Xnetservice2"),
+                supportTelegram = j.optString("support_telegram", "@rahmani208"),
             )
         }.getOrNull()
     }
