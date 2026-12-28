@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
                 LocalXnetWindowClass provides xnetWindowClass(configuration.screenWidthDp),
                 LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl,
             ) {
+              AppTheme(darkTheme = darkMode) {
                 var showOnboarding by remember {
                     mutableStateOf(!com.milad.vpn.data.Repository.session.onboardingSeen)
                 }
@@ -81,11 +82,13 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         confirmButton = {
-                            androidx.compose.material3.TextButton(onClick = {
+                            androidx.compose.material3.TextButton(shape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50), onClick = {
                                 com.milad.vpn.data.Repository.session.onboardingSeen = true
                                 showOnboarding = false
                             }) { androidx.compose.material3.Text(if (english) "Start" else "شروع") }
                         },
+                        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(32.dp),
                     )
                 }
                 AppRoot(
@@ -96,6 +99,7 @@ class MainActivity : ComponentActivity() {
                     darkMode = darkMode,
                     onDarkModeChange = { darkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() },
                 )
+              }
             }
         }
         if (savedInstanceState == null && !autoConnectHandled) {

@@ -6,9 +6,12 @@ import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -31,7 +34,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -74,10 +76,10 @@ private fun defaultPlans() = PlansResponse(
 @Composable
 private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val reduced = LocalReducedMotion.current
-    val scale by animateFloatAsState(if (selected) 1.04f else 1f, tween(if (reduced) 0 else 180), label = "chipScale")
+    val scale by animateFloatAsState(if (selected) 1.04f else 1f, if (reduced) tween(0) else spring(dampingRatio = 0.72f, stiffness = 520f), label = "chipScale")
     val bg by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-        tween(if (reduced) 0 else 180), label = "chipBg",
+        if (reduced) tween(0) else spring(dampingRatio = 0.9f, stiffness = 500f), label = "chipBg",
     )
     Surface(
         Modifier.heightIn(min = 48.dp).graphicsLayer { scaleX = scale; scaleY = scale }
@@ -134,7 +136,7 @@ fun PurchaseScreen(english: Boolean) {
         item(key = "header") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (english) "Buy subscription" else "خرید اشتراک", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (english) "Buy subscription" else "خرید اشتراک", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
                         if (english) "Build your plan. Pay card-to-card; support activates it."
                         else "پلنت را خودت بساز؛ کارت‌به‌کارت پرداخت کن، پشتیبانی فعالش می‌کند.",
@@ -176,19 +178,11 @@ fun PurchaseScreen(english: Boolean) {
         item(key = "builder") {
             Surface(
                 Modifier.fillMaxWidth(), shape = RoundedCornerShape(size = RadiusLg),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, accentText().copy(alpha = .45f)),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(
-                    Modifier.background(
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = .13f),
-                                MaterialTheme.colorScheme.surface,
-                                MaterialTheme.colorScheme.secondary.copy(alpha = .08f),
-                            ),
-                        ),
-                    ).padding(14.dp),
+                    Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -203,14 +197,14 @@ fun PurchaseScreen(english: Boolean) {
                             targetState = volumeGb,
                             transitionSpec = {
                                 if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                else (slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(180))) togetherWith
-                                    (slideOutVertically(tween(140)) { -it / 2 } + fadeOut(tween(140)))
+                                else (slideInVertically(spring(dampingRatio = 0.82f, stiffness = 460f)) { it / 2 } + fadeIn(tween(150)) + scaleIn(spring(dampingRatio = 0.85f, stiffness = 480f), initialScale = 0.94f)) togetherWith
+                                    (slideOutVertically(tween(130)) { -it / 2 } + fadeOut(tween(120)) + scaleOut(tween(130), targetScale = 0.96f))
                             },
                             label = "volume",
                         ) { gb ->
                             Text(
                                 if (english) "$gb GB" else "${toman(gb.toLong())} گیگ",
-                                color = accentText(), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                                color = accentText(), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
                             )
                         }
                     }
@@ -261,8 +255,8 @@ fun PurchaseScreen(english: Boolean) {
                             targetState = price,
                             transitionSpec = {
                                 if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                else (slideInVertically(tween(200)) { it / 2 } + fadeIn(tween(200))) togetherWith
-                                    (slideOutVertically(tween(150)) { -it / 2 } + fadeOut(tween(150)))
+                                else (slideInVertically(spring(dampingRatio = 0.82f, stiffness = 440f)) { it / 2 } + fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.85f, stiffness = 460f), initialScale = 0.95f)) togetherWith
+                                    (slideOutVertically(tween(140)) { -it / 2 } + fadeOut(tween(130)) + scaleOut(tween(140), targetScale = 0.97f))
                             },
                             label = "price",
                         ) { amount ->
@@ -280,7 +274,7 @@ fun PurchaseScreen(english: Boolean) {
         item(key = "payment") {
             Surface(
                 Modifier.fillMaxWidth(), shape = RoundedCornerShape(size = RadiusLg),
-                color = MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -327,7 +321,7 @@ fun PurchaseScreen(english: Boolean) {
                                 scope.launch { Repository.api.orderIntentCustom(volumeGb, durationDays) }
                             },
                             Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(size = RadiusMd),
+                            shape = RoundedCornerShape(percent = 50),
                         ) {
                             Text(
                                 if (english) "Confirm $volumeGb GB · $durationDays days"
@@ -342,7 +336,7 @@ fun PurchaseScreen(english: Boolean) {
                             runCatching { uriHandler.openUri("https://t.me/$u") }
                         },
                         Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(size = RadiusMd),
+                        shape = RoundedCornerShape(percent = 50),
                     ) {
                         Icon(Icons.Filled.Send, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
