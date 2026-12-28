@@ -29,6 +29,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -493,7 +494,8 @@ fun MainScaffold(
     // phones/foldables below that keep the labelled bottom bar. Safe-area insets (10)
     // are applied on the content side so a side notch never covers cards or the rail.
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val expanded = maxWidth >= 840.dp
+        val containerMaxWidth = this.maxWidth
+        val expanded = containerMaxWidth >= 840.dp
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { XnetSystemSnackbarHost(snack, english) },
@@ -808,23 +810,25 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         HomeBackdrop(accent, if (vpn.phase == Phase.CONNECTED) .95f else .34f)
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            val containerMaxWidth = this.maxWidth
+            val containerMaxHeight = this.maxHeight
             val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-            val compact = LocalXnetCompact.current || maxHeight < 720.dp || fontScale >= 1.15f
+            val compact = LocalXnetCompact.current || containerMaxHeight < 720.dp || fontScale >= 1.15f
             val orbSize = when {
-                maxHeight < 600.dp -> 168.dp
-                maxHeight < 680.dp -> 188.dp
-                maxWidth < 340.dp -> 190.dp
+                containerMaxHeight < 600.dp -> 168.dp
+                containerMaxHeight < 680.dp -> 188.dp
+                containerMaxWidth < 340.dp -> 190.dp
                 fontScale >= 1.30f -> 190.dp
-                maxHeight < 740.dp || LocalXnetCompact.current -> 215.dp
+                containerMaxHeight < 740.dp || LocalXnetCompact.current -> 215.dp
                 else -> 250.dp
             }
-            val horizontalPadding = if (maxWidth < 360.dp) 14.dp else 20.dp
+            val horizontalPadding = if (containerMaxWidth < 360.dp) 14.dp else 20.dp
             Column(
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                     .verticalScroll(rememberScrollState()).padding(horizontal = horizontalPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-            Column(Modifier.widthIn(max = if (maxWidth >= 760.dp) 760.dp else 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(max = if (containerMaxWidth >= 760.dp) 760.dp else 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(if (compact) 8.dp else 18.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 68.dp else 83.dp),
@@ -942,7 +946,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 }
                 val hasAccountCard = ui.account != null ||
                     com.milad.vpn.data.Repository.session.username != null
-                if (maxWidth >= 760.dp && hasAccountCard) {
+                if (containerMaxWidth >= 760.dp && hasAccountCard) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Box(Modifier.weight(1f)) { serverCard() }
                         Box(Modifier.weight(1f)) { accountCard() }
