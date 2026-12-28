@@ -1,11 +1,13 @@
 package com.milad.vpn.vpn
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -18,6 +20,7 @@ import android.os.Process
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.milad.vpn.R
 import com.milad.vpn.data.ApiException
 import com.milad.vpn.data.ConfigBundle
@@ -888,6 +891,9 @@ class AppVpnService : VpnService() {
     }
 
     private fun updateNotification(text: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text))
     }
 }

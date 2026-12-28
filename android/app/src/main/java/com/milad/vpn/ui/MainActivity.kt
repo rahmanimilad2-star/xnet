@@ -1,8 +1,11 @@
 package com.milad.vpn.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -21,16 +24,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.milad.vpn.vpn.AppVpnService
 
 class MainActivity : ComponentActivity() {
     companion object { const val EXTRA_TOGGLE_VPN = "toggle_vpn" }
     private var autoConnectHandled = false
+    private var notificationPermissionRequested = false
 
     private val vm: MainViewModel by viewModels()
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == RESULT_OK) AppVpnService.start(this)
+    }
+
+    // Notification permission is optional: continue to the VPN consent flow whether it is
+    // granted or denied, so declining notifications never blocks the connection itself.
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        startVpnWithSystemPermission()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -121,6 +132,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startVpn() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !notificationPermissionRequested &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionRequested = true
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        startVpnWithSystemPermission()
+    }
+
+    private fun startVpnWithSystemPermission() {
         val intent = VpnService.prepare(this)
         if (intent != null) vpnPermission.launch(intent) else AppVpnService.start(this)
     }
