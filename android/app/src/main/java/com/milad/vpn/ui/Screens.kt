@@ -482,8 +482,9 @@ private fun GradientButton(text: String, loading: Boolean = false, english: Bool
 // ------------------------------------------------------------------------------------ shell
 
 /**
- * The approved blue-hexagon X is the single XNET identity mark: login, headers,
- * drawer, account, purchase and the VPN power control all use this artwork.
+ * The approved blue-hexagon X is the full XNET identity mark for login, headers,
+ * drawer, account and purchase. The VPN power control intentionally uses only
+ * a drawn animated X, so identity artwork and the switch stay distinct.
  * Decorative by default; interactive parents provide the accessible label.
  */
 @Composable
@@ -1256,7 +1257,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
     val hint = when (vpn.phase) {
         Phase.CONNECTED -> if (english) "Your traffic is protected" else "ترافیک شما محافظت می‌شود"
         Phase.CONNECTING, Phase.RECONNECTING -> vpn.detail?.takeIf { !english } ?: if (english) "Negotiating secure tunnel" else "در حال برقراری تونل امن"
-        Phase.DISCONNECTED -> if (vpn.isError) (if (english) "Tap the XNET logo to try again" else "برای تلاش دوباره لوگوی XNET را لمس کنید") else if (english) "Tap the XNET logo to connect" else "برای اتصال، لوگوی XNET را لمس کنید"
+        Phase.DISCONNECTED -> if (vpn.isError) (if (english) "Tap the X to try again" else "برای تلاش دوباره X را لمس کنید") else if (english) "Tap the X to connect" else "برای اتصال، X را لمس کنید"
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1300,7 +1301,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 Column(Modifier.fillMaxWidth().padding(top = if (compact) 18.dp else 28.dp, bottom = if (compact) 8.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(hint, color = muted(), fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2)
                     Spacer(Modifier.height(if (compact) 5.dp else 10.dp))
-                    ConnectionLogoControl(vpn.phase, look, english, onToggle, controlSize)
+                    ConnectionXControl(vpn.phase, look, english, onToggle, controlSize)
                     if (vpn.phase == Phase.CONNECTED) {
                         var tick by remember { mutableIntStateOf(0) }
                         LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
@@ -1602,15 +1603,15 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
 }
 
 /**
- * The VPN switch is the approved XNET logo itself, not a generic power orb.
- * Disconnected is dim/desaturated on charcoal; connecting adds a restrained
- * pulse, slight logo sway and one rotating blue arc; connected is full colour
- * with a blue halo. The bottom pill always names the next action, so the
- * disconnect affordance stays explicit. Animation work stops outside the
- * connecting phases and is fully static with reduced motion.
+ * The VPN switch is only an elegant drawn X: no XNET wordmark, hexagon,
+ * full logo artwork or competing orb. Disconnected is dim; connecting adds
+ * a restrained pulse, slight sway and one rotating blue arc; connected is
+ * full blue with a soft glow. The bottom pill always names the next action,
+ * so the disconnect affordance stays explicit. Animation work stops outside
+ * the connecting phases and is fully static with reduced motion.
  */
 @Composable
-private fun ConnectionLogoControl(phase: Phase, look: PhaseLook, english: Boolean, onClick: () -> Unit, buttonSize: Dp = 224.dp) {
+private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, onClick: () -> Unit, buttonSize: Dp = 224.dp) {
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
     val busy = phase == Phase.CONNECTING || phase == Phase.RECONNECTING
@@ -1619,7 +1620,7 @@ private fun ConnectionLogoControl(phase: Phase, look: PhaseLook, english: Boolea
     val accent by animateColorAsState(
         look.color,
         if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 320f),
-        label = "logoControlAccent",
+        label = "xControlAccent",
     )
     val ringColor = if (disconnected) MaterialTheme.colorScheme.outline else accent
     val trackColor = MaterialTheme.colorScheme.outlineVariant
@@ -1651,7 +1652,7 @@ private fun ConnectionLogoControl(phase: Phase, look: PhaseLook, english: Boolea
     val pressScale by animateFloatAsState(
         if (pressed && !reducedMotion) 0.96f else 1f,
         if (reducedMotion) tween(0) else spring(dampingRatio = 0.68f, stiffness = 560f),
-        label = "logoPressScale",
+        label = "xPressScale",
     )
     LaunchedEffect(pressed) { if (pressed) { delay(140); pressed = false } }
 
@@ -1661,30 +1662,29 @@ private fun ConnectionLogoControl(phase: Phase, look: PhaseLook, english: Boolea
         disconnected -> if (english) "Connect" else "اتصال"
         else -> if (english) "Retry connection" else "تلاش دوباره برای اتصال"
     }
-    val logoAlpha by animateFloatAsState(
+    val xAlpha by animateFloatAsState(
         when {
             connected -> 1f
-            busy -> 0.86f
-            else -> 0.48f
+            busy -> 0.88f
+            else -> 0.42f
         },
         if (reducedMotion) tween(0) else tween(260),
-        label = "logoAlpha",
+        label = "xAlpha",
     )
-    val logoSaturation by animateFloatAsState(
+    val xColor by animateColorAsState(
         when {
-            connected -> 1f
-            busy -> 0.78f
-            else -> 0.22f
+            connected || busy -> accent
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         if (reducedMotion) tween(0) else tween(260),
-        label = "logoSaturation",
+        label = "xColor",
     )
 
     Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val ring = size.minDimension * 0.455f
-            // Halo: present only as state light around the logo, strongest connected.
+            // Halo: state light only, strongest connected; it is not an orb surface.
             drawCircle(
                 brush = Brush.radialGradient(
                     listOf(
@@ -1723,19 +1723,9 @@ private fun ConnectionLogoControl(phase: Phase, look: PhaseLook, english: Boolea
 
         Box(
             Modifier
-                .size(buttonSize * 0.72f)
+                .size(buttonSize * 0.82f)
                 .scale(pressScale)
                 .clip(CircleShape)
-                .background(if (disconnected) surfaceColor else XnetLogoBackground)
-                .border(
-                    width = if (connected) 2.dp else 1.dp,
-                    color = when {
-                        connected -> accent.copy(alpha = 0.9f)
-                        busy -> accent.copy(alpha = 0.55f)
-                        else -> trackColor
-                    },
-                    shape = CircleShape,
-                )
                 .semantics(mergeDescendants = true) {
                     contentDescription = actionLabel
                     stateDescription = look.label
@@ -1747,15 +1737,17 @@ private fun ConnectionLogoControl(phase: Phase, look: PhaseLook, english: Boolea
                 },
             contentAlignment = Alignment.Center,
         ) {
-            XnetLogo(
-                size = buttonSize * 0.60f,
+            AnimatedXMark(
+                color = xColor,
+                alpha = xAlpha,
+                connected = connected,
+                busy = busy,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .offset(y = (-buttonSize * 0.045f))
-                    .scale(pulse),
-                alpha = logoAlpha,
-                saturation = logoSaturation,
-                rotationDegrees = sway,
+                    .offset(y = (-buttonSize * 0.055f))
+                    .size(buttonSize * 0.46f)
+                    .scale(pulse)
+                    .graphicsLayer { rotationZ = sway },
             )
             Row(
                 modifier = Modifier
@@ -1790,6 +1782,69 @@ private fun ConnectionLogoControl(phase: Phase, look: PhaseLook, english: Boolea
                 )
             }
         }
+    }
+}
+
+/**
+ * A single drawn X for the VPN switch. Two rounded, tapered-feeling strokes
+ * and a fine white highlight keep it recognisable without the full logo.
+ * Decorative: the parent control owns the accessible action/state labels.
+ */
+@Composable
+private fun AnimatedXMark(
+    color: Color,
+    alpha: Float,
+    connected: Boolean,
+    busy: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val highlight = MaterialTheme.colorScheme.onPrimary
+    Canvas(modifier.clearAndSetSemantics { }) {
+        val w = size.width
+        val h = size.height
+        val insetX = w * 0.10f
+        val insetY = h * 0.08f
+        val topLeft = Offset(insetX, insetY)
+        val bottomRight = Offset(w - insetX, h - insetY)
+        val topRight = Offset(w - insetX, insetY)
+        val bottomLeft = Offset(insetX, h - insetY)
+        val mainStroke = size.minDimension * 0.205f
+        val crossStroke = size.minDimension * 0.165f
+
+        if (connected || busy) {
+            val glowAlpha = if (connected) 0.30f else 0.16f
+            drawLine(color.copy(alpha = glowAlpha * alpha), topLeft, bottomRight, mainStroke * 1.72f, StrokeCap.Round)
+            drawLine(color.copy(alpha = glowAlpha * alpha), topRight, bottomLeft, crossStroke * 1.72f, StrokeCap.Round)
+        }
+
+        val mainBrush = Brush.linearGradient(
+            colors = listOf(
+                color.copy(alpha = alpha),
+                color.copy(alpha = alpha * 0.78f),
+            ),
+            start = topLeft,
+            end = bottomRight,
+        )
+        val crossBrush = Brush.linearGradient(
+            colors = listOf(
+                color.copy(alpha = alpha * 0.92f),
+                color.copy(alpha = alpha * 0.68f),
+            ),
+            start = topRight,
+            end = bottomLeft,
+        )
+        drawLine(mainBrush, topLeft, bottomRight, mainStroke, StrokeCap.Round)
+        drawLine(crossBrush, topRight, bottomLeft, crossStroke, StrokeCap.Round)
+
+        // A restrained highlight on the upper-left arm gives the X a polished,
+        // dimensional edge without adding another symbol or decoration.
+        drawLine(
+            color = highlight.copy(alpha = if (connected) 0.72f else if (busy) 0.42f else 0.14f),
+            start = Offset(w * 0.17f, h * 0.13f),
+            end = Offset(w * 0.40f, h * 0.36f),
+            strokeWidth = size.minDimension * 0.035f,
+            cap = StrokeCap.Round,
+        )
     }
 }
 
@@ -3362,8 +3417,8 @@ private fun VpnSettingsCard(english: Boolean) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (english) "Download, install, connect: pick a server (or Auto) on the Servers tab, then tap the XNET logo on Home."
-                    else "دانلود کن، نصب کن، وصل شو: در بخش سرورها یک سرور (یا حالت خودکار) انتخاب کنید و در خانه لوگوی XNET را لمس کنید.",
+                    if (english) "Download, install, connect: pick a server (or Auto) on the Servers tab, then tap the X on Home."
+                    else "دانلود کن، نصب کن، وصل شو: در بخش سرورها یک سرور (یا حالت خودکار) انتخاب کنید و در خانه X را لمس کنید.",
                     fontSize = 13.sp,
                 )
                 Text(
