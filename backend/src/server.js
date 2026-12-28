@@ -7,6 +7,7 @@ const { createServer } = require('./app');
 const { startSubscriptionRefresher } = require('./subscriptions');
 const { startCollector } = require('./stats');
 const { startZeroConfigRepair } = require('./zero-config-repair');
+const { startHealthAlerts } = require('./health-alerts');
 
 if (!getDb().prepare('SELECT COUNT(*) n FROM admins').get().n) {
   console.warn('[!] No admin account yet. Create one with: npm run create-admin -- <username>');
@@ -16,6 +17,7 @@ server.listen(config.port, config.host, () => console.log(`VPN panel backend lis
 startSubscriptionRefresher();
 startCollector();
 startZeroConfigRepair();
+startHealthAlerts();
 
 const shutdown = () => { server.close(() => { getDb().close(); process.exit(0); }); setTimeout(() => process.exit(0), 5000).unref(); };
 process.on('SIGTERM', shutdown);

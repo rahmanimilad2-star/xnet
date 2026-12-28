@@ -36,6 +36,11 @@ const config = {
   loginMaxAttempts: num(env.LOGIN_MAX_ATTEMPTS, 5),
   loginWindowMin: num(env.LOGIN_WINDOW_MINUTES, 15),
   subRefreshMin: num(env.SUBSCRIPTION_REFRESH_MINUTES, 60),
+  telegramBotToken: env.TELEGRAM_BOT_TOKEN || '',
+  telegramApiBase: env.TELEGRAM_API_BASE || 'https://api.telegram.org',
+  telegramRelaySecret: env.TELEGRAM_RELAY_SECRET || '',
+  telegramChannelId: env.TELEGRAM_CHANNEL_ID || '@xnet3',
+  telegramAdminChatId: env.TELEGRAM_ADMIN_CHAT_ID || '',
 };
 
 function validateConfig() {
