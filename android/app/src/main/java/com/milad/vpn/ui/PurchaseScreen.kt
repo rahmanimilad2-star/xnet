@@ -15,6 +15,11 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,7 +44,8 @@ private fun cardGrouped(card: String): String =
 fun PurchaseScreen(english: Boolean) {
     var data by remember { mutableStateOf<PlansResponse?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<PurchasePlan?>(null) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmed by rememberSaveable { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -48,7 +54,7 @@ fun PurchaseScreen(english: Boolean) {
     LaunchedEffect(Unit) {
         runCatching { Repository.api.plans() }
             .onSuccess { data = it }
-            .onFailure { error = it.message }
+            .onFailure { error = "load" }
     }
 
     LazyColumn(
@@ -67,35 +73,33 @@ fun PurchaseScreen(english: Boolean) {
                 Text(
                     if (english) "Price: ${toman(it.pricePerGbToman)} Toman per GB"
                     else "قیمت هر گیگ: ${toman(it.pricePerGbToman)} تومان",
-                    color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    color = accentText(), fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 )
             }
         }
 
         when {
             error != null -> item {
-                Text(error ?: "", color = Bad)
+                Text(if (english) "Could not load plans. Check your connection and try again." else "پلن‌ها بارگذاری نشد. اتصالت را بررسی کن و دوباره تلاش کن.", color = badText())
                 Button(onClick = {
                     error = null
                     scope.launch {
                         runCatching { Repository.api.plans() }
-                            .onSuccess { data = it }.onFailure { error = it.message }
+                            .onSuccess { data = it }.onFailure { error = "load" }
                     }
                 }) { Text(if (english) "Retry" else "تلاش دوباره") }
             }
-            data == null -> item { CircularProgressIndicator(color = Cyan) }
+            data == null -> item { CircularProgressIndicator(color = accentText()) }
             else -> {
                 items(data!!.plans, key = { it.id }) { plan ->
-                    val isSel = selected?.id == plan.id
+                    val isSel = selectedId == plan.id
                     Surface(
-                        Modifier.fillMaxWidth().clickable {
-                            selected = plan; copied = false
-                            scope.launch { Repository.api.orderIntent(plan.id) }
-                        },
-                        shape = RoundedCornerShape(18.dp),
+                        Modifier.fillMaxWidth().semantics { role = Role.RadioButton; contentDescription = plan.titleFa }
+                            .clickable { selectedId = plan.id; copied = false; confirmed = false },
+                        shape = RoundedCornerShape(RadiusLg),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(if (isSel) 2.dp else 1.dp,
-                            if (isSel) Cyan else MaterialTheme.colorScheme.outlineVariant),
+                            if (isSel) accentText() else MaterialTheme.colorScheme.outlineVariant),
                     ) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -106,18 +110,18 @@ fun PurchaseScreen(english: Boolean) {
                                 )
                             }
                             Text("${toman(plan.priceToman)} ${if (english) "Toman" else "تومان"}",
-                                color = Cyan, fontWeight = FontWeight.ExtraBold)
+                                color = accentText(), fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }
 
-                selected?.let { plan ->
+                data!!.plans.firstOrNull { it.id == selectedId }?.let { plan ->
                     item {
                         val pay = data!!.payment
                         Surface(
-                            Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                            Modifier.fillMaxWidth(), shape = RoundedCornerShape(RadiusLg),
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, Cyan.copy(alpha = .45f)),
+                            border = BorderStroke(1.dp, accentText().copy(alpha = .45f)),
                         ) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
@@ -129,14 +133,14 @@ fun PurchaseScreen(english: Boolean) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(cardGrouped(pay.cardNumber), Modifier.weight(1f),
                                             fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                                        IconButton(onClick = {
+                                        IconButton(modifier = Modifier.size(48.dp).semantics { contentDescription = if (english) "Copy card number" else "کپی شماره کارت" }, onClick = {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                             cm.setPrimaryClip(ClipData.newPlainText("card", pay.cardNumber))
                                             copied = true
-                                        }) { Icon(Icons.Filled.ContentCopy, null, tint = Cyan) }
+                                        }) { Icon(Icons.Filled.ContentCopy, null, tint = accentText()) }
                                     }
                                     if (copied) Text(if (english) "Card number copied" else "شماره کارت کپی شد",
-                                        color = Ok, fontSize = 12.sp)
+                                        color = okText(), fontSize = 12.sp)
                                     Text(
                                         (if (english) "Card holder: " else "به نام: ") + pay.cardHolder,
                                         color = muted(), fontSize = 13.sp,
@@ -145,7 +149,7 @@ fun PurchaseScreen(english: Boolean) {
                                     Text(
                                         if (english) "Card details are not set yet; message support."
                                         else "شماره کارت هنوز ثبت نشده؛ به پشتیبانی پیام بده.",
-                                        color = Warn, fontSize = 13.sp,
+                                        color = warnText(), fontSize = 13.sp,
                                     )
                                 }
                                 Text(
@@ -153,6 +157,12 @@ fun PurchaseScreen(english: Boolean) {
                                     else "بعد از پرداخت، رسید را برای پشتیبانی بفرست؛ فعال‌سازی دستی انجام می‌شود.",
                                     color = muted(), fontSize = 13.sp,
                                 )
+                                if (!confirmed) {
+                                    OutlinedButton(
+                                        onClick = { confirmed = true; scope.launch { runCatching { Repository.api.orderIntent(plan.id) } } },
+                                        Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(RadiusMd),
+                                    ) { Text(if (english) "Confirm this plan" else "تأیید این پلن", fontWeight = FontWeight.Bold) }
+                                }
                                 Button(
                                     onClick = {
                                         val u = pay.supportTelegram.trim().removePrefix("@")
@@ -160,7 +170,7 @@ fun PurchaseScreen(english: Boolean) {
                                         runCatching { uriHandler.openUri("https://t.me/$u") }
                                     },
                                     Modifier.fillMaxWidth().height(50.dp),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(RadiusMd),
                                 ) {
                                     Icon(Icons.Filled.Send, null)
                                     Spacer(Modifier.width(8.dp))

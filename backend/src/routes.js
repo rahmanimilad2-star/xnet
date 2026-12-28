@@ -117,7 +117,7 @@ function setConfigTargets(configId, userIds, groupIds) {
   }
 }
 function adminUserView(u) {
-  const acc = accountView(u);
+  const acc = accountView(u, { admin: true });
   const configIds = getDb().prepare('SELECT config_id FROM config_users WHERE user_id=?').all(u.id).map((r) => r.config_id);
   const pgMapped = !!getDb().prepare(
     'SELECT 1 FROM pasarguard_mappings WHERE user_id=?'
@@ -469,7 +469,7 @@ r.post('/api/v1/auth/register', (ctx) => {
   if (!issued) throw new HttpError(500, 'SESSION_FAILED', 'ساخت نشست کاربر ناموفق بود');
   getDb().prepare('UPDATE users SET last_login_at=?,last_seen_at=? WHERE id=?').run(now, now, userId);
   audit(`user:${username}`, 'user.free_registered', `user:${userId}`, { config_id: selectedConfigId, expires_at: expiresAt }, ctx.ip);
-  return { token: issued.token, expires_at: issued.exp, account: accountView(user), free_access: { config_id: selectedConfigId, expires_at: expiresAt } };
+  return { token: issued.token, expires_at: issued.exp, account: accountView(user), free_access: { config_id: selectedConfigId } };
 });
 
 // ---------------------------------------------------------------- app API
@@ -519,7 +519,7 @@ r.post('/api/v1/subscriptions/refresh', requireUser, async (ctx) => {
 
 r.get('/api/v1/usage', requireUser, (ctx) => {
   const a = accountView(ctx.user);
-  return { used_bytes: a.used_bytes, upload_bytes: a.upload_bytes, download_bytes: a.download_bytes, quota_bytes: a.quota_bytes, remaining_bytes: a.remaining_bytes, synced_at: a.usage_synced_at };
+  return { status: a.status, unlimited: a.unlimited };
 });
 
 r.get('/api/v1/configs', requireUser, (ctx) => {

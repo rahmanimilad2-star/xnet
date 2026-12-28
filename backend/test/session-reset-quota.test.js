@@ -86,7 +86,7 @@ test('Reset Session frees only the login lock: account, quota, expiry, usage and
   const cfgs = await call('GET', '/api/v1/configs', { token: c.body.token });
   assert.equal(cfgs.status, 200);
   assert.equal(cfgs.body.configs.length, 1);
-  assert.equal(cfgs.body.account.quota_bytes, GB);
+  assert.equal('quota_bytes' in cfgs.body.account, false);
   await call('POST', '/api/v1/auth/logout', { token: c.body.token });
 });
 
@@ -98,7 +98,7 @@ test('quota exhausted: explicit QUOTA_EXCEEDED state with the user-facing messag
   assert.equal(cfgs.body.error.code, 'QUOTA_EXCEEDED');
   assert.equal(cfgs.body.error.message, 'حجم اشتراک شما تمام شده است.');
   assert.equal(cfgs.body.error.account.status, 'QUOTA_EXCEEDED');
-  assert.equal(cfgs.body.error.account.remaining_bytes, 0);
+  assert.equal('remaining_bytes' in cfgs.body.error.account, false);
   const acc = await call('GET', '/api/v1/account', { token: t });
   assert.equal(acc.status, 200, 'account endpoint still answers so the app can show the state');
   assert.equal(acc.body.account.status, 'QUOTA_EXCEEDED');

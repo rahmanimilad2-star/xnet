@@ -92,17 +92,12 @@ test('refresh stores userinfo; account exposes backend-computed values; status/q
   const r = await call('POST', '/api/v1/subscriptions/refresh', { auth: token });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const a = (await call('GET', '/api/v1/account', { auth: token })).body.account;
-  const u = a.subscription_userinfo;
-  assert.equal(u.used_bytes, 4 * GB); assert.equal(u.total_bytes, 20 * GB);
-  assert.equal(u.remaining_bytes, 16 * GB); assert.equal(u.unlimited, false);
-  assert.equal(u.expire_at, expireSec * 1000); assert.equal(u.days_left, 12);
-  // panel-governed fields are identical
-  for (const k of ['status', 'usage_known', 'quota_bytes', 'used_bytes', 'remaining_bytes', 'expires_at', 'days_left', 'unlimited']) {
-    assert.deepEqual(a[k], before[k], k);
-  }
+  assert.equal(a.subscription_userinfo, null);
+  for (const k of ['quota_bytes', 'used_bytes', 'remaining_bytes', 'expires_at', 'days_left']) assert.equal(k in a, false, k);
+  assert.equal(a.status, before.status);
   // also delivered in /configs account
   const c = await call('GET', '/api/v1/configs', { auth: token });
-  assert.equal(c.status, 200); assert.equal(c.body.account.subscription_userinfo.used_bytes, 4 * GB);
+  assert.equal(c.status, 200); assert.equal(c.body.account.subscription_userinfo, null);
 });
 
 test('scheduled sync refreshes a single-user subscription and its usage without an app request', async () => {
@@ -136,8 +131,7 @@ test('upstream says exhausted and expired: user is NOT made QUOTA_EXCEEDED/EXPIR
   const c = await call('GET', '/api/v1/configs', { auth: token });
   assert.equal(c.status, 200, JSON.stringify(c.body));
   assert.equal(c.body.account.status, 'ACTIVE');
-  assert.equal(c.body.account.subscription_userinfo.remaining_bytes, 0);
-  assert.equal(c.body.account.subscription_userinfo.days_left, 0);
+assert.equal(c.body.account.subscription_userinfo, null);
 });
 
 test('upstream total=0 / expire=0 means unlimited / no expiry', async () => {
@@ -147,8 +141,7 @@ test('upstream total=0 / expire=0 means unlimited / no expiry', async () => {
   header = userinfo({ up: 5, down: 7, total: 0, expire: 0 });
   assert.equal((await call('POST', '/api/v1/subscriptions/refresh', { auth: token })).status, 200);
   const u = (await call('GET', '/api/v1/account', { auth: token })).body.account.subscription_userinfo;
-  assert.equal(u.unlimited, true); assert.equal(u.remaining_bytes, null);
-  assert.equal(u.expire_at, null); assert.equal(u.days_left, null); assert.equal(u.used_bytes, 12);
+  assert.equal(u, null);
 });
 
 test('invalid header on refresh keeps previous data', async () => {
@@ -159,7 +152,7 @@ test('invalid header on refresh keeps previous data', async () => {
   const r = await call('POST', '/api/v1/subscriptions/refresh', { auth: token });
   assert.equal(r.status, 502); assert.equal(r.body.error?.code || r.body.code, 'SUBSCRIPTION_USERINFO_INVALID');
   const u = (await call('GET', '/api/v1/account', { auth: token })).body.account.subscription_userinfo;
-  assert.equal(u.used_bytes, 12);
+  assert.equal(u, null);
 });
 
 test('panel still governs: panel expiry -> EXPIRED even though upstream says unlimited/no expiry', async () => {
@@ -168,8 +161,8 @@ test('panel still governs: panel expiry -> EXPIRED even though upstream says unl
   const token = await login('user_sa');
   getDb().prepare('UPDATE users SET expires_at=? WHERE id=?').run(Date.now() - 1000, uid);
   const a = (await call('GET', '/api/v1/account', { auth: token })).body.account;
-  assert.equal(a.status, 'EXPIRED'); assert.equal(a.days_left, 0);
-  assert.equal(a.subscription_userinfo.unlimited, true); // display data does not override the panel
+  assert.equal(a.status, 'EXPIRED'); assert.equal('days_left' in a, false);
+  assert.equal(a.subscription_userinfo, null);
   assert.equal((await call('GET', '/api/v1/configs', { auth: token })).status, 403);
   getDb().prepare('UPDATE users SET expires_at=? WHERE id=?').run(Date.now() + 30 * 86400000, uid);
   assert.equal((await call('GET', '/api/v1/configs', { auth: token })).status, 200);
@@ -198,6 +191,6 @@ test('legacy XUI email no longer marks traffic as measured; upstream usage stays
   assert.equal((await call('POST', '/api/v1/subscriptions/refresh', { auth: t })).status, 200);
   const a = (await call('GET', '/api/v1/account', { auth: t })).body.account;
   assert.equal(a.usage_known, false);
-  assert.equal(a.used_bytes, 0, 'legacy XUI counters are not authoritative');
-  assert.equal(a.subscription_userinfo.used_bytes, 3, 'validated upstream usage remains available as display data');
+  assert.equal('used_bytes' in a, false);
+  assert.equal(a.subscription_userinfo, null);
 });

@@ -21,3 +21,13 @@ class ResponsiveLayoutTest {
         assertTrue(isCompactLayout(widthDp = 393, heightDp = 820, fontScale = 1.2f))
     }
 }
+
+class WindowClassMatrixTest {
+    @org.junit.Test fun matrix() {
+        org.junit.Assert.assertEquals(XnetWindowClass.Compact, xnetWindowClass(320))
+        org.junit.Assert.assertEquals(XnetWindowClass.Compact, xnetWindowClass(412))
+        org.junit.Assert.assertEquals(XnetWindowClass.Medium, xnetWindowClass(600))
+        org.junit.Assert.assertEquals(XnetWindowClass.Expanded, xnetWindowClass(800 + 40))
+        org.junit.Assert.assertEquals(XnetWindowClass.Expanded, xnetWindowClass(1280))
+    }
+}

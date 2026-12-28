@@ -53,7 +53,7 @@ test('mapped account uses PasarGuard stats without changing local status', () =>
   `).run(user.id, externalId, 'active', 10 * 1024 ** 3,
     3 * 1024 ** 3, now + 5 * 86400000, now);
 
-  const account = accountView(user);
+  const account = accountView(user, { admin: true });
 
   assert.equal(account.status, 'ACTIVE');
   assert.equal(account.usage_known, true);
@@ -74,7 +74,7 @@ test('mapped account without a matching cache never reports fabricated zero usag
     VALUES (?, ?, ?, ?)
   `).run(user.id, 'pg-missing-cache', now, now);
 
-  const account = accountView(user);
+  const account = accountView(user, { admin: true });
 
   assert.equal(account.status, 'ACTIVE');
   assert.equal(account.usage_known, false);
@@ -89,7 +89,7 @@ test('unmapped account with no stored counters reports usage as unknown', () => 
   const user = makeUser('unmapped-local');
   const storedUser = db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
 
-  const account = accountView(storedUser);
+  const account = accountView(storedUser, { admin: true });
 
   assert.equal(account.status, 'ACTIVE');
   assert.equal(account.usage_known, false);
@@ -98,4 +98,13 @@ test('unmapped account with no stored counters reports usage as unknown', () => 
   assert.equal(account.remaining_bytes, 10 * 1024 ** 3);
   assert.equal(account.upload_bytes, 0);
   assert.equal(account.download_bytes, 0);
+});
+
+test('user account view hides remaining volume and days', () => {
+  const user = makeUser('user-safe-view');
+  const stored = db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
+  const account = accountView(stored);
+  assert.equal(account.status, 'ACTIVE');
+  for (const k of ['quota_bytes','used_bytes','remaining_bytes','expires_at','days_left']) assert.equal(k in account, false, k);
+  assert.equal(account.subscription_userinfo, null);
 });

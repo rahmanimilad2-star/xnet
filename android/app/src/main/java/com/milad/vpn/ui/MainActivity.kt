@@ -49,8 +49,13 @@ class MainActivity : ComponentActivity() {
                 heightDp = configuration.screenHeightDp,
                 fontScale = fontScale,
             )
+            val reducedMotion = try {
+                android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            } catch (e: Exception) { false }
             CompositionLocalProvider(
                 LocalXnetCompact provides compactLayout,
+                LocalReducedMotion provides reducedMotion,
+                LocalXnetWindowClass provides xnetWindowClass(configuration.screenWidthDp),
                 LocalLayoutDirection provides if (english) LayoutDirection.Ltr else LayoutDirection.Rtl,
             ) {
                 AppRoot(

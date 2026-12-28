@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -14,7 +15,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.milad.vpn.R
 import androidx.compose.foundation.shape.RoundedCornerShape
 
 /*
@@ -44,6 +51,38 @@ internal val XnetCardShape = RoundedCornerShape(20.dp)
 
 /** Shared responsive breakpoint for every app screen. Typography remains accessible. */
 internal val LocalXnetCompact = staticCompositionLocalOf { false }
+internal val LocalReducedMotion = staticCompositionLocalOf { false }
+internal enum class XnetWindowClass { Compact, Medium, Expanded }
+internal val LocalXnetWindowClass = staticCompositionLocalOf { XnetWindowClass.Compact }
+internal fun xnetWindowClass(widthDp: Int): XnetWindowClass = when {
+    widthDp >= 840 -> XnetWindowClass.Expanded
+    widthDp >= 600 -> XnetWindowClass.Medium
+    else -> XnetWindowClass.Compact
+}
+// Radius/spacing tokens (audit item 12)
+internal val RadiusSm = 12.dp; internal val RadiusMd = 16.dp
+internal val RadiusLg = 20.dp; internal val RadiusXl = 28.dp
+internal val SpaceXs = 4.dp; internal val SpaceSm = 8.dp; internal val SpaceMd = 12.dp
+internal val SpaceLg = 16.dp; internal val SpaceXl = 24.dp
+// Theme-aware semantic text colors, contrast >= 4.5:1 on surface in both modes (audit item 2)
+@Composable internal fun accentText() = if (isDarkTheme()) Cyan else Color(0xFF006B84)
+@Composable internal fun okText() = if (isDarkTheme()) Color(0xFF34D399) else Color(0xFF047857)
+@Composable internal fun warnText() = if (isDarkTheme()) Color(0xFFFBBF24) else Color(0xFF92400E)
+@Composable internal fun badText() = if (isDarkTheme()) Color(0xFFFFB4B4) else Color(0xFFB91C1C)
+internal val XnetFontFamily = FontFamily(
+    Font(R.font.noto_sans_arabic_regular, FontWeight.Normal),
+    Font(R.font.noto_sans_arabic_bold, FontWeight.Bold),
+    Font(R.font.noto_sans_arabic_bold, FontWeight.ExtraBold),
+)
+internal val XnetTypography = Typography(
+    displaySmall = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 42.sp),
+    headlineSmall = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, lineHeight = 32.sp),
+    titleMedium = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 26.sp),
+    bodyLarge = TextStyle(fontFamily = XnetFontFamily, fontSize = 16.sp, lineHeight = 26.sp),
+    bodyMedium = TextStyle(fontFamily = XnetFontFamily, fontSize = 14.sp, lineHeight = 24.sp),
+    bodySmall = TextStyle(fontFamily = XnetFontFamily, fontSize = 12.sp, lineHeight = 20.sp),
+    labelLarge = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 22.sp),
+)
 
 internal fun isCompactLayout(widthDp: Int, heightDp: Int, fontScale: Float): Boolean =
     widthDp < 380 || heightDp < 760 || fontScale >= 1.15f
@@ -75,11 +114,11 @@ private val XnetDark = darkColorScheme(
     error = Bad,
 )
 private val XnetLight = lightColorScheme(
-    primary = Color(0xFF168FE3),
+    primary = Color(0xFF0B63C8),
     onPrimary = Color.White,
     secondary = Color(0xFF315FE8),
     onSecondary = Color.White,
-    tertiary = Color(0xFF008FAE),
+    tertiary = Color(0xFF006B84),
     onTertiary = Color.White,
     background = Color(0xFFF2F5FA),
     onBackground = Color(0xFF172438),
@@ -102,7 +141,7 @@ private val XnetLight = lightColorScheme(
 )
 @Composable
 fun AppTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (darkTheme) XnetDark else XnetLight) {
+    MaterialTheme(colorScheme = if (darkTheme) XnetDark else XnetLight, typography = XnetTypography) {
         // Paint the whole window so both modes cover every pixel (behind status/navigation bars too).
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }

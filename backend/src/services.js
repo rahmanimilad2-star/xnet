@@ -134,7 +134,7 @@ function upstreamUsage(user, known, now) {
   };
 }
 
-function accountView(user) {
+function accountView(user, opts = {}) {
   const db = getDb();
   const usage = getUsage(user.id);
   const known = usageKnown(user);
@@ -192,6 +192,11 @@ function accountView(user) {
     result.usage_synced_at = pgValid ? pg.synced_at : null;
   }
 
+  if (!opts.admin) {
+    // Owner rule: subscription remaining volume/days are never exposed to users.
+    for (const k of ['quota_bytes','used_bytes','upload_bytes','download_bytes','remaining_bytes','expires_at','days_left','usage_synced_at']) delete result[k];
+    result.subscription_userinfo = null;
+  }
   return result;
 }
 

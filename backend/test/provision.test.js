@@ -58,7 +58,7 @@ test('user lifecycle does not provision or call 3X-UI', async () => {
   assert.equal(response.status, 200);
   token = response.body.token;
   assert.equal(response.body.account.usage_known, false);
-  assert.equal(response.body.account.used_bytes, 0);
+  assert.equal('used_bytes' in response.body.account, false);
 });
 test('manual configs remain available to the app independently of 3X-UI', async () => {
   const created = await call('POST', '/api/admin/configs', { body: { link: VLESS, name: 'NL manual', scope: 'users', user_ids: [userId] } });
