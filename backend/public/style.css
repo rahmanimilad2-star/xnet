@@ -852,7 +852,7 @@ label{color:#b7c9d8}
 .mon-chart svg{color:#7995a9}
 
 /* Settings and forms */
-.settings-grid .card{padding:2px}
+.settings-grid .card{padding:20px}
 .settings-grid .section-head h3{font-weight:750}
 .toggle-row{border-bottom:1px solid rgba(64,99,123,.16)}
 .toggle-row:last-child{border-bottom:0}
@@ -928,4 +928,25 @@ label{color:#b7c9d8}
   .fa-source-actions .btn{width:100%;min-width:0}
   .fa-source-actions .btn:last-child{grid-column:1/-1}
   #fa-source-add .form-actions .btn{width:100%;min-width:0}
+}
+
+/* Settings quick-find: equal grid chips (was unstyled inline buttons) */
+.settings-tools{margin-bottom:16px}
+.settings-tools-top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.settings-tools-top>div{min-width:0}
+.settings-tools-top .hint{margin:2px 0 0}
+#settings-search{flex:1 1 240px;max-width:420px;min-width:0;width:100%}
+.settings-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.settings-shortcuts .btn,.settings-integrations .btn{width:100%;min-width:0;height:auto;min-height:34px;padding:6px 10px;white-space:normal;text-align:center;line-height:1.5}
+.settings-integrations{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid rgba(64,99,123,.22)}
+.settings-integrations>.hint{grid-column:1/-1;margin:0;font-weight:700;color:#9db4c4}
+.settings-grid .card{min-width:0;overflow:hidden}
+.settings-grid .section-head{min-width:0}
+@media(max-width:680px){
+  .settings-tools-top{flex-direction:column;align-items:stretch}
+  #settings-search{max-width:none;flex-basis:auto}
+  .settings-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .settings-integrations{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .settings-integrations .btn:last-child{grid-column:1/-1}
+  .settings-grid .card{padding:16px}
 }
