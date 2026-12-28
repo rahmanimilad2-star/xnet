@@ -21,9 +21,12 @@ function serveStatic(req, res, pathname) {
 function createServer({ log = console.log } = {}) {
   return http.createServer(async (req, res) => {
     const started = Date.now();
-    const url = new URL(req.url, 'http://local');
-    const ctx = { req, res, ip: clientIp(req), query: url.searchParams, params: {}, body: {}, status: 200, headers: {}, setHeader(k, val) { this.headers[k] = val; } };
+    let url = null;
+    const ctx = { req, res, ip: clientIp(req), query: new URLSearchParams(), params: {}, body: {}, status: 200, headers: {}, setHeader(k, val) { this.headers[k] = val; } };
     try {
+      try { url = new URL(req.url, 'http://local'); }
+      catch { throw new HttpError(400, 'BAD_PATH', 'مسیر درخواست نامعتبر است'); }
+      ctx.query = url.searchParams;
       const m = router.match(req.method, url.pathname);
       if (m === 'METHOD') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'متد مجاز نیست');
       if (!m) {
@@ -39,11 +42,11 @@ function createServer({ log = console.log } = {}) {
       if (e instanceof HttpError) {
         send(res, e.status, { error: { code: e.code, message: e.message, ...(e.extra || {}) } }, ctx.headers);
       } else {
-        log(`[error] ${req.method} ${url.pathname}: ${e.stack || e}`);
+        log(`[error] ${req.method} ${url ? url.pathname : req.url}: ${e.stack || e}`);
         send(res, 500, { error: { code: 'INTERNAL', message: 'خطای داخلی سرور' } });
       }
     } finally {
-      if (url.pathname.startsWith('/api/')) log(`${new Date().toISOString()} ${ctx.ip} ${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - started}ms`);
+      if (url && url.pathname.startsWith('/api/')) log(`${new Date().toISOString()} ${ctx.ip} ${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - started}ms`);
     }
   });
 }

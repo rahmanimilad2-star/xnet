@@ -1087,7 +1087,7 @@
           </div></div>
           <div class="form-grid">
             <label>قیمت هر گیگ (تومان)
-              <input name="price_per_gb_toman" type="number" min="1" max="10000000" value="${esc(s.price_per_gb_toman ?? 15000)}" required>
+              <input name="price_per_gb_toman" type="number" min="1" max="10000000" step="1" value="${esc(s.price_per_gb_toman ?? 15000)}" required>
             </label>
             <label>شماره کارت
               <input name="payment_card_number" class="ltr" inputmode="numeric" autocomplete="off" maxlength="19" value="${esc(s.payment_card_number || '')}" placeholder="۱۶ رقم">

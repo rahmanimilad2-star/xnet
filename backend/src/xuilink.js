@@ -39,7 +39,6 @@ function streamParams(ss) {
     if (t.serverName) p.set('sni', t.serverName);
     if (t.alpn?.length) p.set('alpn', t.alpn.join(','));
     const fp = t.settings?.fingerprint || t.fingerprint; if (fp) p.set('fp', fp);
-    if (t.settings?.allowInsecure || t.allowInsecure) p.set('allowInsecure', '1');
   } else if (security === 'reality') {
     const r = ss.realitySettings || {};
     const pbk = r.settings?.publicKey || r.publicKey;

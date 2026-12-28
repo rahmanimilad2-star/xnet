@@ -401,12 +401,12 @@ r.get('/api/v1/app-version', (ctx) => {
 
 // Public purchase catalogue: prices + card-to-card details set by admin in panel.
 r.get('/api/v1/plans', (ctx) => {
-  // Small, public catalogue: short shared cache keeps purchase opening instant
-  // while card/price edits still propagate within a minute.
-  ctx.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+  // Contains the live payment card/price: never serve a stale cached copy.
+  ctx.setHeader('Cache-Control', 'no-store');
   return plans.publicPlans();
 });
 r.post('/api/v1/orders/intent', requireUser, (ctx) => {
+  if (ctx.user.status === 'blocked') throw new HttpError(403, 'BLOCKED', STATUS_MESSAGES.BLOCKED);
   const hasCustom = ctx.body.quota_gb !== undefined || ctx.body.duration_days !== undefined;
   let order;
   if (hasCustom) {
@@ -421,7 +421,7 @@ r.post('/api/v1/orders/intent', requireUser, (ctx) => {
     order = plans.createOrderIntent(ctx.user.id, planId);
     if (!order) throw new HttpError(404, 'PLAN_NOT_FOUND', 'پلن پیدا نشد');
   }
-  audit(`user:${ctx.user.username}`, 'order.intent_created', `order:${order.id}`, { plan_id: order.plan.id, quota_gb: order.plan.quota_gb, duration_days: order.plan.duration_days, amount_toman: order.amount_toman }, ctx.ip);
+  if (!order.reused) audit(`user:${ctx.user.username}`, 'order.intent_created', `order:${order.id}`, { plan_id: order.plan.id, quota_gb: order.plan.quota_gb, duration_days: order.plan.duration_days, amount_toman: order.amount_toman }, ctx.ip);
   return { order };
 });
 r.get('/api/admin/orders', requireAdmin, () => ({ orders: plans.recentOrderIntents(), ...plans.publicPlans() }));

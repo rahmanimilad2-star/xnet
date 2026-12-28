@@ -13,8 +13,60 @@ object XrayConfigBuilder {
         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "fc00::/7", "fe80::/10", "::1/128",
     )
 
+    /**
+     * Defence in depth for outbounds from any source (backend, manual
+     * subscription, stale cache): certificate verification can never be
+     * switched off, and plaintext ("plain") ciphers are refused outright
+     * instead of silently tunnelling unencrypted. Rejection surfaces as a
+     * failed probe / failed attempt for that one config, nothing worse.
+     */
+    private fun sanitize(proxy: JSONObject) {
+        fun stripAllowInsecure(node: Any?) {
+            when (node) {
+                is JSONObject -> {
+                    if (node.has("allowInsecure")) node.put("allowInsecure", false)
+                    node.keys().forEach { stripAllowInsecure(node.opt(it)) }
+                }
+                is JSONArray -> for (i in 0 until node.length()) stripAllowInsecure(node.opt(i))
+            }
+        }
+        stripAllowInsecure(proxy)
+        val settings = proxy.optJSONObject("settings")
+        when (proxy.optString("protocol").lowercase()) {
+            "shadowsocks" -> {
+                val servers = settings?.optJSONArray("servers")
+                for (i in 0 until (servers?.length() ?: 0)) {
+                    val method = servers!!.optJSONObject(i)?.optString("method")?.lowercase()
+                    require(method !in setOf("none", "plain")) {
+                        "کانفیگ Shadowsocks بدون رمزنگاری (none/plain) پذیرفته نمی‌شود"
+                    }
+                }
+            }
+            "vmess" -> {
+                val vnext = settings?.optJSONArray("vnext")
+                for (i in 0 until (vnext?.length() ?: 0)) {
+                    val users = vnext!!.optJSONObject(i)?.optJSONArray("users")
+                    for (j in 0 until (users?.length() ?: 0)) {
+                        val cipher = users!!.optJSONObject(j)?.optString("security", "auto")?.lowercase()
+                        require(cipher !in setOf("none", "zero")) {
+                            "کانفیگ VMess بدون رمزنگاری (none/zero) پذیرفته نمی‌شود"
+                        }
+                    }
+                }
+            }
+            "trojan" -> {
+                val security = proxy.optJSONObject("streamSettings")
+                    ?.optString("security", "none")?.lowercase() ?: "none"
+                require(security == "tls" || security == "reality") {
+                    "کانفیگ Trojan بدون TLS پذیرفته نمی‌شود"
+                }
+            }
+        }
+    }
+
     private fun proxyOutbound(outboundJson: String): JSONObject {
         val proxy = JSONObject(outboundJson).put("tag", "proxy")
+        sanitize(proxy)
         // keep connections alive across short network blips
         proxy.optJSONObject("streamSettings")?.let { ss ->
             val sockopt = ss.optJSONObject("sockopt") ?: JSONObject()

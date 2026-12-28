@@ -15,14 +15,13 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
@@ -38,9 +37,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +53,7 @@ import com.milad.vpn.data.PlansResponse
 import com.milad.vpn.data.PurchasePlan
 import com.milad.vpn.data.PurchaseMath
 import com.milad.vpn.data.Repository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.NumberFormat
@@ -61,7 +63,41 @@ private fun toman(n: Long?): String =
     if (n == null) "—" else NumberFormat.getNumberInstance(Locale("fa", "IR")).format(n)
 
 private fun cardGrouped(card: String): String =
-    card.filter { it.isDigit() }.chunked(4).joinToString(" ")
+    normalizedCardDigits(card).chunked(4).joinToString(" ")
+
+/** Latin digits only: Persian/Arabic-Indic digits from the panel are normalized, the rest dropped. */
+internal fun normalizedCardDigits(card: String): String = buildString {
+    for (c in card) when (c) {
+        in '0'..'9' -> append(c)
+        in '۰'..'۹' -> append('0' + (c - '۰'))
+        in '٠'..'٩' -> append('0' + (c - '٠'))
+    }
+}
+
+/** A card we may show/copy: exactly 16 digits and Luhn-valid. Anything else is treated as unconfigured. */
+internal fun isValidCardNumber(card: String): Boolean {
+    val digits = normalizedCardDigits(card)
+    if (digits.length != 16 || digits.all { it == digits[0] }) return false
+    var sum = 0
+    for ((i, c) in digits.reversed().withIndex()) {
+        var d = c - '0'
+        if (i % 2 == 1) { d *= 2; if (d > 9) d -= 9 }
+        sum += d
+    }
+    return sum % 10 == 0
+}
+
+/**
+ * Support handle we may open as https://t.me/<handle>: a plain Telegram username
+ * (5–32 chars, letters/digits/underscore, starting with a letter). Anything else
+ * (URLs, paths, injection attempts) falls back to the owner-fixed handle.
+ */
+internal fun validSupportHandle(raw: String): String {
+    val handle = raw.trim().removePrefix("@")
+    return if (handle.matches(Regex("[A-Za-z][A-Za-z0-9_]{4,31}"))) handle else "rahmani208"
+}
+
+private enum class OrderState { IDLE, SENDING, SENT, FAILED, GUEST }
 
 /** Instant first frame: known owner pricing/quick plans render before any network reply. */
 private fun defaultPlans() = PlansResponse(
@@ -84,9 +120,10 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     )
     Surface(
         Modifier.heightIn(min = 48.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-            .semantics { role = Role.RadioButton; stateDescription = if (selected) "selected" else "" }
-            .clickable(role = Role.RadioButton, onClick = onClick),
-        shape = RoundedCornerShape(percent = 50),
+            // selectable() exposes the real selected state to accessibility services.
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        shape = XnetPillShape,
         color = bg,
         border = null,
     ) {
@@ -117,34 +154,84 @@ fun PurchaseScreen(english: Boolean) {
     var data by remember { mutableStateOf(Repository.cachedPlans ?: defaultPlans()) }
     var refreshing by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
+    // Cached/default pricing is display-only: continuing requires a live refresh
+    // in this visit, so a stale price can never be paid against.
+    var livePrice by remember { mutableStateOf(false) }
     var volumeGb by rememberSaveable { mutableIntStateOf(40) }
     var durationDays by rememberSaveable { mutableIntStateOf(30) }
-    var confirmed by rememberSaveable { mutableStateOf(false) }
-    var paymentOpen by rememberSaveable { mutableStateOf(false) }
+    var orderState by remember { mutableStateOf(OrderState.IDLE) }
+    var orderFor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var paymentOpen by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val reduced = LocalReducedMotion.current
+    val listState = rememberLazyListState()
 
     suspend fun refresh() {
         refreshing = true
         val fresh = withTimeoutOrNull(5_000) { runCatching { Repository.api.plans() }.getOrNull() }
-        if (fresh != null) {
+        if (fresh != null && fresh.pricePerGbToman > 0) {
             data = fresh
             Repository.cachedPlans = fresh
             loadFailed = false
-        } else loadFailed = true
+            livePrice = true
+        } else {
+            loadFailed = true
+            livePrice = false
+        }
         refreshing = false
     }
     LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(volumeGb, durationDays) { confirmed = false; copied = false; paymentOpen = false }
+    LaunchedEffect(volumeGb, durationDays) {
+        if (orderState != OrderState.SENDING) orderState = OrderState.IDLE
+        copied = false; paymentOpen = false
+    }
+    // The copied confirmation (and the sensitive-clipboard hint) resets itself.
+    LaunchedEffect(copied) { if (copied) { delay(3_000); copied = false } }
+    LaunchedEffect(paymentOpen) {
+        if (paymentOpen) {
+            // Bring the payment block into view: status? + volume + duration + summary precede it.
+            val paymentIndex = (if (refreshing || loadFailed) 1 else 0) + 3
+            if (reduced) listState.scrollToItem(paymentIndex)
+            else listState.animateScrollToItem(paymentIndex)
+        } else copied = false
+    }
+
+    fun submitOrder() {
+        if (orderState == OrderState.SENDING ||
+            (orderState == OrderState.SENT && orderFor == volumeGb to durationDays)
+        ) {
+            paymentOpen = true
+            return
+        }
+        paymentOpen = true
+        if (Repository.session.guestMode || Repository.session.token.isNullOrBlank()) {
+            // No account to attach the order to: say so instead of failing silently.
+            orderState = OrderState.GUEST
+            return
+        }
+        orderState = OrderState.SENDING
+        orderFor = volumeGb to durationDays
+        val gb = volumeGb
+        val days = durationDays
+        scope.launch {
+            val sent = runCatching { Repository.api.orderIntentCustom(gb, days) }.isSuccess
+            orderState = if (orderFor != volumeGb to durationDays) {
+                OrderState.IDLE
+            } else if (sent) OrderState.SENT else OrderState.FAILED
+        }
+    }
 
     val price = PurchaseMath.priceToman(volumeGb, data.pricePerGbToman)
     val pay = data.payment
+    val cardValid = pay.configured && isValidCardNumber(pay.cardNumber)
+    val supportHandle = validSupportHandle(pay.supportTelegram)
 
     LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
+        state = listState,
+        modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (refreshing || loadFailed) {
@@ -157,8 +244,10 @@ fun PurchaseScreen(english: Boolean) {
                     }
                     if (loadFailed) {
                         Text(
-                            if (english) "Live payment details could not refresh." else "اطلاعات پرداخت به‌روز نشد؛ قیمت همچنان در دسترس است.",
-                            Modifier.weight(1f), color = warnText(), fontSize = 11.sp,
+                            if (english) "Live price could not refresh; payment is paused until it does."
+                            else "قیمت زنده به‌روز نشد؛ تا به‌روزرسانی، ادامه پرداخت ممکن نیست.",
+                            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                            color = warnText(), fontSize = 11.sp,
                         )
                         TextButton(onClick = { scope.launch { refresh() } }, Modifier.heightIn(min = 48.dp)) {
                             Text(if (english) "Retry" else "تلاش دوباره", fontSize = 12.sp)
@@ -172,7 +261,7 @@ fun PurchaseScreen(english: Boolean) {
             Text(if (english) "Subscription volume" else "حجم اشتراک", color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Surface(
-                Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
+                Modifier.fillMaxWidth(), shape = XnetCardShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 0.dp,
             ) {
                 Row(
@@ -181,7 +270,7 @@ fun PurchaseScreen(english: Boolean) {
                 ) {
                     IconButton(
                         onClick = { volumeGb = (volumeGb + 5).coerceAtMost(200) },
-                        Modifier.size(52.dp).clip(RoundedCornerShape(percent = 50))
+                        Modifier.size(52.dp).clip(XnetPillShape)
                             .background(MaterialTheme.colorScheme.primary)
                             .semantics { contentDescription = if (english) "Increase volume" else "زیادکردن حجم" },
                     ) { Icon(Icons.Filled.Add, null, tint = MaterialTheme.colorScheme.onPrimary) }
@@ -204,7 +293,7 @@ fun PurchaseScreen(english: Boolean) {
                     }
                     IconButton(
                         onClick = { volumeGb = (volumeGb - 5).coerceAtLeast(5) },
-                        Modifier.size(52.dp).clip(RoundedCornerShape(percent = 50))
+                        Modifier.size(52.dp).clip(XnetPillShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                             .semantics { contentDescription = if (english) "Decrease volume" else "کم‌کردن حجم" },
                     ) { Icon(Icons.Filled.Remove, null, tint = MaterialTheme.colorScheme.onSurface) }
@@ -217,9 +306,10 @@ fun PurchaseScreen(english: Boolean) {
                 steps = 38,
                 modifier = Modifier.fillMaxWidth().semantics {
                     contentDescription = if (english) "Volume in gigabytes" else "حجم به گیگابایت"
+                    stateDescription = if (english) "$volumeGb GB" else "${toman(volumeGb.toLong())} گیگ"
                 },
                 colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
+                    thumbColor = MaterialTheme.colorScheme.onPrimary,
                     activeTrackColor = MaterialTheme.colorScheme.primary,
                     inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
                 ),
@@ -228,7 +318,13 @@ fun PurchaseScreen(english: Boolean) {
                 Text(if (english) "200 GB" else "۲۰۰ گیگ", color = muted(), fontSize = 11.sp)
                 Spacer(Modifier.weight(1f))
                 listOf(20, 40, 60).forEach { gb ->
-                    TextButton(onClick = { volumeGb = gb }, Modifier.heightIn(min = 48.dp)) {
+                    TextButton(
+                        onClick = { volumeGb = gb },
+                        Modifier.heightIn(min = 48.dp).semantics {
+                            contentDescription = if (english) "$gb GB" else "${toman(gb.toLong())} گیگ"
+                            selected = volumeGb == gb
+                        },
+                    ) {
                         Text(
                             if (english) "$gb" else toman(gb.toLong()),
                             color = if (volumeGb == gb) accentText() else muted(),
@@ -249,7 +345,7 @@ fun PurchaseScreen(english: Boolean) {
             Text(if (english) "Duration" else "مدت", color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Surface(
-                Modifier.fillMaxWidth(), shape = RoundedCornerShape(percent = 50),
+                Modifier.fillMaxWidth(), shape = XnetPillShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 0.dp,
             ) {
                 Row(Modifier.padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -269,7 +365,9 @@ fun PurchaseScreen(english: Boolean) {
                     val gb = plan.quotaGb ?: return@forEach
                     TextButton(
                         onClick = { volumeGb = gb; durationDays = plan.durationDays },
-                        Modifier.heightIn(min = 48.dp),
+                        Modifier.heightIn(min = 48.dp).semantics {
+                            selected = volumeGb == gb && durationDays == plan.durationDays
+                        },
                     ) {
                         Text(
                             if (english) "$gb GB · ${plan.durationDays}d" else "${toman(gb.toLong())} گیگ · ${toman(plan.durationDays.toLong())} روز",
@@ -303,17 +401,33 @@ fun PurchaseScreen(english: Boolean) {
             }
             Spacer(Modifier.height(12.dp))
             Button(
-                onClick = {
-                    if (!confirmed) {
-                        confirmed = true
-                        scope.launch { Repository.api.orderIntentCustom(volumeGb, durationDays) }
-                    }
-                    paymentOpen = true
-                },
-                Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                shape = RoundedCornerShape(percent = 50),
+                onClick = { submitOrder() },
+                // A cached/default (stale) price can never continue: live refresh first.
+                enabled = livePrice && !refreshing && orderState != OrderState.SENDING,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                shape = XnetPillShape,
             ) {
-                Text(if (english) "Continue payment" else "ادامه پرداخت", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                if (orderState == OrderState.SENDING) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    when {
+                        orderState == OrderState.SENDING -> if (english) "Recording order…" else "در حال ثبت سفارش…"
+                        !livePrice -> if (english) "Waiting for live price" else "در انتظار قیمت زنده"
+                        else -> if (english) "Continue payment" else "ادامه پرداخت"
+                    },
+                    fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                )
+            }
+            if (!livePrice && !refreshing) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (english) "The price above may be outdated. Refresh it before paying."
+                    else "قیمت بالا ممکن است قدیمی باشد؛ پیش از پرداخت آن را به‌روز کن.",
+                    Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                    color = warnText(), fontSize = 11.sp, textAlign = TextAlign.Center,
+                )
             }
         }
 
@@ -321,8 +435,41 @@ fun PurchaseScreen(english: Boolean) {
             item(key = "payment") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (english) "Card-to-card payment" else "پرداخت کارت‌به‌کارت", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    // Order result is always stated; failure offers an explicit retry,
+                    // and guest mode explains why no order could be recorded.
+                    when (orderState) {
+                        OrderState.SENDING -> Text(
+                            if (english) "Recording your order…" else "در حال ثبت سفارش…",
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = muted(), fontSize = 12.sp,
+                        )
+                        OrderState.SENT -> Text(
+                            if (english) "Order recorded. Pay by card, then send the receipt to support."
+                            else "سفارش ثبت شد؛ کارت‌به‌کارت پرداخت کن و رسید را برای پشتیبانی بفرست.",
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = okText(), fontSize = 12.sp, lineHeight = 18.sp,
+                        )
+                        OrderState.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (english) "The order could not be recorded. Check your connection and retry."
+                                else "سفارش ثبت نشد؛ اتصال را بررسی کن و دوباره تلاش کن.",
+                                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Assertive },
+                                color = badText(), fontSize = 12.sp, lineHeight = 18.sp,
+                            )
+                            TextButton(onClick = { submitOrder() }, Modifier.heightIn(min = 48.dp)) {
+                                Text(if (english) "Retry order" else "تلاش دوباره", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        OrderState.GUEST -> Text(
+                            if (english) "Guest mode: no order was recorded. Sign in first so the purchase is attached to your account, or message support after paying."
+                            else "حالت مهمان: سفارشی ثبت نشد. اول وارد حسابت شو تا خرید به حسابت وصل شود، یا بعد از پرداخت به پشتیبانی پیام بده.",
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = warnText(), fontSize = 12.sp, lineHeight = 18.sp,
+                        )
+                        OrderState.IDLE -> Unit
+                    }
                     when {
-                        pay.configured -> {
+                        cardValid -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(cardGrouped(pay.cardNumber), Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                 IconButton(
@@ -331,13 +478,24 @@ fun PurchaseScreen(english: Boolean) {
                                     },
                                     onClick = {
                                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        cm?.setPrimaryClip(ClipData.newPlainText("card", pay.cardNumber))
+                                        val clip = ClipData.newPlainText("card", normalizedCardDigits(pay.cardNumber))
+                                        // Sensitive clip: kept out of clipboard previews/history UI.
+                                        clip.description.extras = android.os.PersistableBundle().apply {
+                                            putBoolean("android.content.extra.IS_SENSITIVE", true)
+                                        }
+                                        cm?.setPrimaryClip(clip)
                                         copied = true
                                     },
                                 ) { Icon(Icons.Filled.ContentCopy, null, tint = accentText()) }
                             }
-                            if (copied) Text(if (english) "Card number copied" else "شماره کارت کپی شد", color = okText(), fontSize = 11.sp)
-                            Text((if (english) "Card holder: " else "به نام: ") + pay.cardHolder, color = muted(), fontSize = 12.sp)
+                            if (copied) Text(
+                                if (english) "Card number copied" else "شماره کارت کپی شد",
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                color = okText(), fontSize = 11.sp,
+                            )
+                            if (pay.cardHolder.isNotBlank()) {
+                                Text((if (english) "Card holder: " else "به نام: ") + pay.cardHolder.trim(), color = muted(), fontSize = 12.sp)
+                            }
                         }
                         refreshing -> Text(if (english) "Loading card details…" else "در حال دریافت شماره کارت…", color = muted(), fontSize = 12.sp)
                         else -> Text(
@@ -352,11 +510,10 @@ fun PurchaseScreen(english: Boolean) {
                     )
                     Button(
                         onClick = {
-                            val u = pay.supportTelegram.trim().removePrefix("@").ifBlank { "rahmani208" }
-                            runCatching { uriHandler.openUri("https://t.me/$u") }
+                            runCatching { uriHandler.openUri("https://t.me/$supportHandle") }
                         },
                         Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                        shape = RoundedCornerShape(percent = 50),
+                        shape = XnetPillShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -365,7 +522,7 @@ fun PurchaseScreen(english: Boolean) {
                         Icon(Icons.Filled.Send, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
                         Text(
-                            (if (english) "Send receipt to " else "ارسال رسید به ") + pay.supportTelegram.ifBlank { "@rahmani208" },
+                            (if (english) "Send receipt to @" else "ارسال رسید به @") + supportHandle,
                             fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         )
                     }

@@ -3,6 +3,7 @@ package com.milad.vpn
 import com.milad.vpn.vpn.XrayConfigBuilder
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,5 +28,23 @@ class XrayConfigBuilderTest {
         assertEquals("1.1.1.1", dns.getString(0))
         assertEquals("8.8.8.8", dns.getString(1))
         assertTrue(rules.getJSONObject(1).getJSONArray("ip").toString().contains("fc00::/7"))
+    }
+
+    @Test fun stripsAllowInsecureInBuildAndProbe() {
+        val insecure = """{"tag":"proxy","protocol":"trojan","settings":{"servers":[{"address":"tr.example.com","port":443,"password":"secret"}]},"streamSettings":{"network":"tcp","security":"tls","tlsSettings":{"serverName":"tr.example.com","allowInsecure":true}}}"""
+        for (built in listOf(XrayConfigBuilder.build(insecure), XrayConfigBuilder.buildProbe(insecure))) {
+            val proxy = JSONObject(built).getJSONArray("outbounds").getJSONObject(0)
+            assertEquals(false, proxy.getJSONObject("streamSettings").getJSONObject("tlsSettings").getBoolean("allowInsecure"))
+        }
+    }
+
+    @Test fun rejectsPlaintextOutbounds() {
+        val plainSs = """{"protocol":"shadowsocks","settings":{"servers":[{"address":"9.9.9.9","port":8388,"method":"plain","password":"x"}]},"streamSettings":{"network":"tcp","security":"none"}}"""
+        assertThrows(IllegalArgumentException::class.java) { XrayConfigBuilder.build(plainSs) }
+        assertThrows(IllegalArgumentException::class.java) { XrayConfigBuilder.buildProbe(plainSs) }
+        val plainVmess = """{"protocol":"vmess","settings":{"vnext":[{"address":"fr.example.com","port":8443,"users":[{"id":"c3482e88-686a-4a58-8126-99c9df64b7bf","alterId":0,"security":"zero"}]}]},"streamSettings":{"network":"tcp","security":"none"}}"""
+        assertThrows(IllegalArgumentException::class.java) { XrayConfigBuilder.build(plainVmess) }
+        val plainTrojan = """{"protocol":"trojan","settings":{"servers":[{"address":"tr.example.com","port":443,"password":"secret"}]},"streamSettings":{"network":"tcp","security":"none"}}"""
+        assertThrows(IllegalArgumentException::class.java) { XrayConfigBuilder.build(plainTrojan) }
     }
 }

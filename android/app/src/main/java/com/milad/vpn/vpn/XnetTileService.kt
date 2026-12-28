@@ -8,9 +8,10 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.milad.vpn.R
-import com.milad.vpn.ui.MainActivity
+import com.milad.vpn.ui.ToggleVpnActivity
 
-/** Quick Settings tile: reflects live phase; tap toggles (via MainActivity for VPN consent). */
+/** Quick Settings tile: reflects live phase; tap toggles via the non-exported
+ * ToggleVpnActivity trampoline (MainActivity is exported and ignores extras). */
 class XnetTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
@@ -24,8 +25,7 @@ class XnetTileService : TileService() {
         super.onClick()
         val action = {
             if (VpnState.status.value.phase == Phase.DISCONNECTED) {
-                val intent = Intent(this, MainActivity::class.java)
-                    .putExtra(MainActivity.EXTRA_TOGGLE_VPN, true)
+                val intent = Intent(this, ToggleVpnActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     startActivityAndCollapse(

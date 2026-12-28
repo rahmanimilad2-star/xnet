@@ -11,8 +11,7 @@ const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 const SS_METHODS = new Set([
   'aes-128-gcm', 'aes-256-gcm', 'chacha20-poly1305', 'chacha20-ietf-poly1305',
   'xchacha20-poly1305', 'xchacha20-ietf-poly1305',
-  '2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305', 'none', 'plain',
-]);
+  '2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305', ]);
 const NETWORKS = new Set(['tcp', 'raw', 'ws', 'grpc', 'httpupgrade', 'xhttp', 'splithttp']);
 
 function b64decode(s) {
@@ -67,7 +66,7 @@ function buildStream(o) {
       serverName: o.sni || host || '',
       ...(o.fp ? { fingerprint: o.fp } : {}),
       ...(o.alpn ? { alpn: o.alpn.split(',').map((x) => x.trim()).filter(Boolean) } : {}),
-      allowInsecure: o.allowInsecure === '1' || o.allowInsecure === 'true',
+      allowInsecure: false,
     };
   } else if (s.security === 'reality') {
     if (!o.pbk) throw new LinkError('برای REALITY پارامتر pbk (کلید عمومی) لازم است');
@@ -115,11 +114,11 @@ function parseVmess(link) {
   const stream = buildStream({
     type: j.net, security: j.tls, host: j.host, path: j.path, sni: j.sni, alpn: j.alpn, fp: j.fp,
     headerType: j.type, serviceName: j.net === 'grpc' ? j.path : undefined, mode: j.type === 'multi' ? 'multi' : undefined,
-    allowInsecure: j.allowInsecure ? '1' : undefined,
+    allowInsecure: undefined,
   });
   return {
     protocol: 'vmess', name: j.ps || '', address, port,
-    outbound: { tag: 'proxy', protocol: 'vmess', settings: { vnext: [{ address, port, users: [{ id: j.id, alterId: Number(j.aid || 0), security: j.scy || 'auto' }] }] }, streamSettings: stream },
+    outbound: { tag: 'proxy', protocol: 'vmess', settings: { vnext: [{ address, port, users: [{ id: j.id, alterId: Number(j.aid || 0), security: ['auto','aes-128-gcm','chacha20-poly1305'].includes(String(j.scy || 'auto').toLowerCase()) ? String(j.scy || 'auto').toLowerCase() : (() => { throw new LinkError('روش رمزنگاری VMess پشتیبانی نمی‌شود'); })() }] }] }, streamSettings: stream },
   };
 }
 
@@ -130,6 +129,7 @@ function parseTrojan(link) {
   const address = checkHost(u.hostname);
   const port = checkPort(u.port);
   if (!q.security) q.security = 'tls';
+  if (q.security === 'none') throw new LinkError('Trojan بدون TLS پشتیبانی نمی‌شود');
   return {
     protocol: 'trojan', name: decodeName(u.hash), address, port,
     outbound: { tag: 'proxy', protocol: 'trojan', settings: { servers: [{ address, port, password }] }, streamSettings: buildStream(q) },

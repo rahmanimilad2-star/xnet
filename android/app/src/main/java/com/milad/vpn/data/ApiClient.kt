@@ -137,13 +137,11 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL, private 
 
     /** Record purchase intent; activation stays manual via support after receipt. */
     suspend fun orderIntent(planId: String) {
-        runCatching { call("POST", "/api/v1/orders/intent", JSONObject().put("plan_id", planId)) }
+        call("POST", "/api/v1/orders/intent", JSONObject().put("plan_id", planId))
     }
 
     suspend fun orderIntentCustom(quotaGb: Int, durationDays: Int) {
-        runCatching {
-            call("POST", "/api/v1/orders/intent", JSONObject().put("quota_gb", quotaGb).put("duration_days", durationDays))
-        }
+        call("POST", "/api/v1/orders/intent", JSONObject().put("quota_gb", quotaGb).put("duration_days", durationDays))
     }
 
     suspend fun appVersion(): AppVersionInfo =

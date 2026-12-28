@@ -9,16 +9,26 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Build/test only. This job never gets write access, and on pull requests
+  # it never sees the production signing secrets either: PRs build an
+  # unsigned release APK. Publishing lives in the separate job below.
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      apk_name: ${{ steps.rename_apk.outputs.apk_name }}
+      artifact_name: ${{ steps.rename_apk.outputs.artifact_name }}
+      version_name: ${{ steps.rename_apk.outputs.version_name }}
+      version_code: ${{ steps.rename_apk.outputs.version_code }}
     defaults:
       run:
         working-directory: android
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Java 21
         uses: actions/setup-java@v4
@@ -36,15 +46,22 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
+      # Same pinned download + SHA-256 check as android-debug.yml: the
+      # native core that ships in the signed APK is byte-for-byte verified.
       - name: Xray core (libv2ray.aar)
         env:
-          GH_TOKEN: ${{ github.token }}
+          XRAY_AAR_SHA256: cf71680b776b9ca583747ba652f816b047a655eab875d8951e6141636d88bbd6
         run: |
           mkdir -p app/libs
           if [ ! -f app/libs/libv2ray.aar ]; then
-            gh release download v26.9.30 --repo 2dust/AndroidLibXrayLite --pattern 'libv2ray.aar' --dir app/libs
+            curl --fail --location --retry 3 \
+              --output app/libs/libv2ray.aar \
+              https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.9.30/libv2ray.aar
           fi
-          ls -la app/libs
+          echo "$XRAY_AAR_SHA256  app/libs/libv2ray.aar" | sha256sum --check --status || {
+            echo "ERROR: libv2ray.aar SHA-256 verification failed"
+            exit 1
+          }
 
       - name: Generate Gradle wrapper (if missing)
         run: |
@@ -54,18 +71,25 @@ jobs:
           chmod +x gradlew
 
       - name: Decode release keystore
+        if: github.event_name != 'pull_request'
         env:
           VPN_KEYSTORE_B64: ${{ secrets.VPN_KEYSTORE }}
         run: |
           echo "$VPN_KEYSTORE_B64" | base64 --decode > xnet-release.keystore
           chmod 600 xnet-release.keystore
 
-      - name: Build release APK
+      - name: Build release APK (signed)
+        if: github.event_name != 'pull_request'
         env:
           VPN_KEYSTORE: ../xnet-release.keystore
           VPN_KEYSTORE_PASSWORD: ${{ secrets.VPN_KEYSTORE_PASSWORD }}
           VPN_KEY_ALIAS: ${{ secrets.VPN_KEY_ALIAS }}
           VPN_KEY_PASSWORD: ${{ secrets.VPN_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      # PR code is untrusted: no keystore, no signing secrets, unsigned APK.
+      - name: Build release APK (unsigned, pull request)
+        if: github.event_name == 'pull_request'
         run: ./gradlew --no-daemon assembleRelease
 
       - name: Verify release API base URL
@@ -86,65 +110,28 @@ jobs:
 
       - name: Rename release APK
         id: rename_apk
+        env:
+          IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
           version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
+          version_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -n1)"
           test -n "$version_name"
-          apk_name="XNET-Stable-$version_name.apk"
-          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/$apk_name"
+          test -n "$version_code"
+          if [ "$IS_PULL_REQUEST" = "true" ]; then
+            src="app/build/outputs/apk/release/app-release-unsigned.apk"
+            apk_name="XNET-Stable-$version_name-unsigned.apk"
+            artifact_name="XNET-Stable-$version_name-unsigned-pr"
+          else
+            src="app/build/outputs/apk/release/app-release.apk"
+            apk_name="XNET-Stable-$version_name.apk"
+            artifact_name="XNET-Stable-$version_name"
+          fi
+          test -s "$src"
+          cp "$src" "app/build/outputs/apk/release/$apk_name"
           echo "apk_name=$apk_name" >> "$GITHUB_OUTPUT"
-          echo "artifact_name=XNET-Stable-$version_name" >> "$GITHUB_OUTPUT"
-
-      - name: Publish stable APK to GitHub Releases
-        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/xnet-independent-backend-preserve-admin'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
-          version_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -n1)"
-          apk_path="app/build/outputs/apk/release/XNET-Stable-$version_name.apk"
-          test -s "$apk_path"
-          sha256sum "$apk_path" > "$apk_path.sha256"
-          tag="v$version_name"
-
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-            echo "ERROR: refusing to replace existing tag $tag"
-            exit 1
-          fi
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "ERROR: refusing to replace existing release $tag"
-            exit 1
-          fi
-
-          gh release create "$tag" "$apk_path" "$apk_path.sha256" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "XNET Stable $version_name" \
-            --notes "$(printf 'XNET Android stable release %s (versionCode %s).\nCommit: %s' "$version_name" "$version_code" "$GITHUB_SHA")"
-
-          expected_assets="$(printf '%s\n' "$(basename "$apk_path")" "$(basename "$apk_path").sha256" | LC_ALL=C sort)"
-          actual_assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
-          test "$actual_assets" = "$expected_assets"
-
-      - name: Publish signed pull-request APK as a test prerelease
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
-          version_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -n1)"
-          test -n "$version_name"
-          apk_path="app/build/outputs/apk/release/XNET-Stable-$version_name.apk"
-          test -s "$apk_path"
-          sha256sum "$apk_path" > "$apk_path.sha256"
-          tag="test-v$version_name-pr12-$GITHUB_SHA"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "ERROR: Test release already exists: $tag"
-            exit 1
-          fi
-          gh release create "$tag" "$apk_path" "$apk_path.sha256" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "XNET $version_name - Test build" \
-            --prerelease \
-            --notes "$(printf 'Signed test APK for PR #12.\nVersion code: %s\nCommit: %s\nThis is a test build, not a production release.' "$version_code" "$GITHUB_SHA")"
+          echo "artifact_name=$artifact_name" >> "$GITHUB_OUTPUT"
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
 
       - name: Upload pull-request APK artifact (best effort)
         if: github.event_name == 'pull_request'
@@ -164,3 +151,56 @@ jobs:
           path: android/app/build/outputs/apk/release/${{ steps.rename_apk.outputs.apk_name }}
           if-no-files-found: error
           retention-days: 7
+
+      # Hand the signed APK to the publish job (which alone has write access).
+      - name: Upload release handoff artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/xnet-independent-backend-preserve-admin'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.rename_apk.outputs.artifact_name }}-release-handoff
+          path: android/app/build/outputs/apk/release/${{ steps.rename_apk.outputs.apk_name }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/xnet-independent-backend-preserve-admin'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed APK
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}-release-handoff
+          path: release-apk
+
+      - name: Publish stable APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+          APK_NAME: ${{ needs.build.outputs.apk_name }}
+        run: |
+          apk_path="release-apk/$APK_NAME"
+          test -s "$apk_path"
+          sha256sum "$apk_path" > "$apk_path.sha256"
+          tag="v$VERSION_NAME"
+
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "ERROR: refusing to replace existing tag $tag"
+            exit 1
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "ERROR: refusing to replace existing release $tag"
+            exit 1
+          fi
+
+          gh release create "$tag" "$apk_path" "$apk_path.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "XNET Stable $VERSION_NAME" \
+            --notes "$(printf 'XNET Android stable release %s (versionCode %s).\nCommit: %s' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SHA")"
+
+          expected_assets="$(printf '%s\n' "$(basename "$apk_path")" "$(basename "$apk_path").sha256" | LC_ALL=C sort)"
+          actual_assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
+          test "$actual_assets" = "$expected_assets"

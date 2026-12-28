@@ -51,4 +51,27 @@ class ShareLinkParserTest {
         assertThrows(IllegalArgumentException::class.java) { ShareLinkParser.parse("https://example.com") }
         assertThrows(IllegalArgumentException::class.java) { ShareLinkParser.parse("vless://bad@1.2.3.4:443?security=none") }
     }
+
+    @Test fun stripsAllowInsecureFromLinks() {
+        val trojan = ShareLinkParser.parse("trojan://secret@tr.example.com:443?security=tls&allowInsecure=1&sni=tr.example.com#TR")
+        val tls = JSONObject(trojan.outbound).getJSONObject("streamSettings").getJSONObject("tlsSettings")
+        assertEquals(false, tls.getBoolean("allowInsecure"))
+        val json = """{"v":"2","ps":"FR","add":"fr.example.com","port":"8443","id":"c3482e88-686a-4a58-8126-99c9df64b7bf","aid":"0","net":"tcp","type":"none","tls":"tls","sni":"fr.example.com","allowInsecure":true}"""
+        val vmess = ShareLinkParser.parse("vmess://" + Base64.getEncoder().encodeToString(json.toByteArray()))
+        val vtls = JSONObject(vmess.outbound).getJSONObject("streamSettings").getJSONObject("tlsSettings")
+        assertEquals(false, vtls.getBoolean("allowInsecure"))
+    }
+
+    @Test fun rejectsPlaintextConfigs() {
+        val plainSs = Base64.getUrlEncoder().withoutPadding().encodeToString("plain:sspass".toByteArray())
+        assertThrows(IllegalArgumentException::class.java) { ShareLinkParser.parse("ss://$plainSs@9.9.9.9:8388#SS") }
+        val noneSs = Base64.getUrlEncoder().withoutPadding().encodeToString("none:sspass".toByteArray())
+        assertThrows(IllegalArgumentException::class.java) { ShareLinkParser.parse("ss://$noneSs@9.9.9.9:8388#SS") }
+        val json = """{"v":"2","ps":"FR","add":"fr.example.com","port":"8443","id":"c3482e88-686a-4a58-8126-99c9df64b7bf","aid":"0","net":"tcp","type":"none","tls":"none","scy":"none"}"""
+        val vmess = "vmess://" + Base64.getEncoder().encodeToString(json.toByteArray())
+        assertThrows(IllegalArgumentException::class.java) { ShareLinkParser.parse(vmess) }
+        assertThrows(IllegalArgumentException::class.java) {
+            ShareLinkParser.parse("trojan://secret@tr.example.com:443?security=none#TR")
+        }
+    }
 }

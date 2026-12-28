@@ -13,8 +13,11 @@ object ShareLinkParser {
     private val ssMethods = setOf(
         "aes-128-gcm", "aes-256-gcm", "chacha20-poly1305", "chacha20-ietf-poly1305",
         "xchacha20-poly1305", "xchacha20-ietf-poly1305",
-        "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305", "none", "plain"
+        "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305",
+        // "none"/"plain" Shadowsocks methods are unencrypted: never accepted.
     )
+    // VMess user ciphers that actually encrypt; "none"/"zero" are plaintext.
+    private val vmessCiphers = setOf("auto", "aes-128-gcm", "chacha20-poly1305")
     private fun decode(s: String): String = URLDecoder.decode(s.replace("+", "%2B"), "UTF-8")
     private fun fragment(s: String?): String = s?.let { runCatching { decode(it) }.getOrDefault(it) }.orEmpty()
     private fun b64(s: String): String {
@@ -61,8 +64,10 @@ object ShareLinkParser {
             }
         }
         if (security == "tls") {
+            // Certificate verification is never disabled by a share link:
+            // any allowInsecure=1 in the link is stripped, not honoured.
             val tls = JSONObject().put("serverName", q["sni"] ?: host)
-                .put("allowInsecure", q["allowInsecure"] == "1" || q["allowInsecure"] == "true")
+                .put("allowInsecure", false)
             q["fp"]?.let { tls.put("fingerprint", it) }
             q["alpn"]?.let { a -> tls.put("alpn", JSONArray(a.split(',').map { it.trim() }.filter { it.isNotEmpty() })) }
             s.put("tlsSettings", tls)
@@ -136,9 +141,10 @@ object ShareLinkParser {
                     "alpn" to j.optString("alpn"), "fp" to j.optString("fp"),
                     "headerType" to j.optString("type"), "serviceName" to if (j.optString("net") == "grpc") j.optString("path") else "",
                     "mode" to if (j.optString("type") == "multi") "multi" else "",
-                    "allowInsecure" to if (j.optBoolean("allowInsecure")) "1" else "0"
                 )
-                val user = JSONObject().put("id", id).put("alterId", j.optInt("aid", 0)).put("security", j.optString("scy", "auto"))
+                val cipher = j.optString("scy", "auto").ifBlank { "auto" }.lowercase()
+                require(cipher in vmessCiphers) { "رمزنگاری VMess بدون رمز (none/zero) پشتیبانی نمی‌شود" }
+                val user = JSONObject().put("id", id).put("alterId", j.optInt("aid", 0)).put("security", cipher)
                 val vnext = JSONArray().put(JSONObject().put("address", address).put("port", port).put("users", JSONArray().put(user)))
                 out = outbound("vmess", JSONObject().put("vnext", vnext), stream(q)); name = j.optString("ps")
             }
@@ -148,6 +154,9 @@ object ShareLinkParser {
                 require(password.isNotBlank()) { "رمز Trojan خالی است" }
                 address = hostPort(u.host, u.port).first; port = u.port
                 val srv = JSONObject().put("address", address).put("port", port).put("password", password)
+                // Trojan without TLS sends its password in plaintext: reject
+                // an explicit security=none instead of silently downgrading.
+                require(!q["security"].equals("none", ignoreCase = true)) { "Trojan بدون TLS پشتیبانی نمی‌شود" }
                 val tq = q.toMutableMap().apply { if (this["security"].isNullOrBlank()) this["security"] = "tls" }
                 out = outbound("trojan", JSONObject().put("servers", JSONArray().put(srv)), stream(tq)); name = fragment(u.rawFragment)
             }

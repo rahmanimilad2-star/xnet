@@ -44,14 +44,17 @@ internal val SteelDeep = Color(0xFF262626)
 internal val Ok = Color(0xFF12B76A)
 internal val OkDeep = Color(0xFF0E9F6E)
 internal val Warn = Color(0xFFF59E0B)
+internal val WarnDeep = Color(0xFFEA580C)
 internal val Bad = Color(0xFFEF4444)
+internal val BadDeep = Color(0xFFB91C1C)
+/** Logo artwork sits on black in both themes. */
+internal val XnetLogoBackground = Color.Black
 
 // Shared visual constants used by the redesigned presentation layer.
 internal val XnetSurface = Color(0xFF1C1C1E)
 internal val XnetSurfaceSecondary = Color(0xFF2C2C2E)
 internal val XnetPrimaryText = Color(0xFFF5F5F5)
 internal val XnetMutedText = Color(0xFFA3A3A3)
-internal val XnetCardShape = RoundedCornerShape(28.dp)
 internal val XnetPillShape = RoundedCornerShape(percent = 50)
 
 /** Shared responsive breakpoint for every app screen. Typography remains accessible. */
@@ -70,6 +73,8 @@ internal val RadiusSm: Dp = 18.dp
 internal val RadiusMd: Dp = 24.dp
 internal val RadiusLg: Dp = 28.dp
 internal val RadiusXl: Dp = 32.dp
+internal val Radius2xl: Dp = 36.dp
+internal val XnetCardShape = RoundedCornerShape(RadiusLg)
 internal val SpaceXs: Dp = 4.dp
 internal val SpaceSm: Dp = 8.dp
 internal val SpaceMd: Dp = 10.dp
@@ -81,18 +86,36 @@ internal val SpaceXl: Dp = 20.dp
 @Composable internal fun warnText() = if (isDarkTheme()) Color(0xFFFBBF24) else Color(0xFF92400E)
 @Composable internal fun badText() = if (isDarkTheme()) Color(0xFFFFB4B4) else Color(0xFFB91C1C)
 internal val XnetFontFamily = FontFamily(
+    // Map every weight the UI asks for onto the two bundled faces, so no style
+    // ever falls back to a different (system) font family.
+    Font(R.font.noto_sans_arabic_regular, FontWeight.Thin),
+    Font(R.font.noto_sans_arabic_regular, FontWeight.ExtraLight),
+    Font(R.font.noto_sans_arabic_regular, FontWeight.Light),
     Font(R.font.noto_sans_arabic_regular, FontWeight.Normal),
+    Font(R.font.noto_sans_arabic_regular, FontWeight.Medium),
+    Font(R.font.noto_sans_arabic_bold, FontWeight.SemiBold),
     Font(R.font.noto_sans_arabic_bold, FontWeight.Bold),
     Font(R.font.noto_sans_arabic_bold, FontWeight.ExtraBold),
+    Font(R.font.noto_sans_arabic_bold, FontWeight.Black),
 )
+// Every Material style uses XnetFontFamily; previously-undefined styles keep
+// their Material default size/weight, only the family changes.
 internal val XnetTypography = Typography(
+    displayLarge = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 57.sp, lineHeight = 64.sp),
+    displayMedium = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 45.sp, lineHeight = 52.sp),
     displaySmall = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 33.sp),
+    headlineLarge = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 40.sp),
+    headlineMedium = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp, lineHeight = 36.sp),
     headlineSmall = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, lineHeight = 25.sp),
+    titleLarge = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
     titleMedium = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, lineHeight = 21.sp),
+    titleSmall = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp),
     bodyLarge = TextStyle(fontFamily = XnetFontFamily, fontSize = 14.sp, lineHeight = 21.sp),
     bodyMedium = TextStyle(fontFamily = XnetFontFamily, fontSize = 12.5.sp, lineHeight = 19.sp),
     bodySmall = TextStyle(fontFamily = XnetFontFamily, fontSize = 11.sp, lineHeight = 17.sp),
     labelLarge = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 19.sp),
+    labelMedium = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp),
+    labelSmall = TextStyle(fontFamily = XnetFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 16.sp),
 )
 
 internal fun isCompactLayout(widthDp: Int, heightDp: Int, fontScale: Float): Boolean =
@@ -166,9 +189,9 @@ private val XnetLight = lightColorScheme(
 internal val XnetShapes = Shapes(
     extraSmall = RoundedCornerShape(percent = 50),
     small = RoundedCornerShape(percent = 50),
-    medium = RoundedCornerShape(28.dp),
-    large = RoundedCornerShape(32.dp),
-    extraLarge = RoundedCornerShape(36.dp),
+    medium = RoundedCornerShape(RadiusLg),
+    large = RoundedCornerShape(RadiusXl),
+    extraLarge = RoundedCornerShape(Radius2xl),
 )
 @Composable
 fun AppTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {

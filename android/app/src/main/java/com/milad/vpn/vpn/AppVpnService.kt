@@ -697,6 +697,9 @@ class AppVpnService : VpnService() {
                     ),
                 )
                 if (!isCurrent(generation)) return@synchronized false
+                // Build/sanitize the Xray config first: an invalid or plaintext
+                // outbound fails here, before any TUN device exists.
+                val xrayConfig = XrayConfigBuilder.build(cfg.outbound)
                 val fd = b.establish() ?: throw IllegalStateException("مجوز VPN داده نشده است")
                 if (!isCurrent(generation)) {
                     runCatching { fd.close() }
@@ -704,7 +707,7 @@ class AppVpnService : VpnService() {
                 }
                 tun = fd
                 try {
-                    XrayCore.start(XrayConfigBuilder.build(cfg.outbound), fd.fd)
+                    XrayCore.start(xrayConfig, fd.fd)
                     // startLoop() is synchronous but ownership can change while it runs.
                     if (!isCurrent(generation)) {
                         XrayCore.stop()

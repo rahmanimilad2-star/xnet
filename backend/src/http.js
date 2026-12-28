@@ -25,7 +25,10 @@ class Router {
       pathMatched = true;
       if (r.method !== method) continue;
       const params = {};
-      r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
+      r.keys.forEach((k, i) => {
+        try { params[k] = decodeURIComponent(m[i + 1]); }
+        catch { throw new HttpError(400, 'BAD_PATH', 'مسیر درخواست نامعتبر است'); }
+      });
       return { handlers: r.handlers, params };
     }
     return pathMatched ? 'METHOD' : null;
@@ -91,7 +94,12 @@ function parseCookies(req) {
   const out = {};
   for (const part of String(req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    const raw = part.slice(i + 1).trim();
+    // A malformed %-escape must not 500: keep the raw value so auth simply
+    // fails verification and the caller gets 401.
+    try { out[part.slice(0, i).trim()] = decodeURIComponent(raw); }
+    catch { out[part.slice(0, i).trim()] = raw; }
   }
   return out;
 }

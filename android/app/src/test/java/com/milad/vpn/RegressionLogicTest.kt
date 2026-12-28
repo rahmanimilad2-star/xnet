@@ -2,7 +2,13 @@ package com.milad.vpn
 
 import com.milad.vpn.data.PurchaseMath
 import com.milad.vpn.data.sanitizeDiagnostic
+import com.milad.vpn.data.VpnConfig
+import com.milad.vpn.ui.cleanServerCountry
 import com.milad.vpn.ui.cleanServerDisplayName
+import com.milad.vpn.ui.isValidCardNumber
+import com.milad.vpn.ui.normalizedCardDigits
+import com.milad.vpn.ui.serverKey
+import com.milad.vpn.ui.validSupportHandle
 import com.milad.vpn.vpn.ServerSelector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,6 +41,67 @@ class RegressionLogicTest {
         assertEquals("سرور XNET", cleanServerDisplayName("حجم باقی‌مانده: 14.69 GB subscription · VLESS"))
         assertEquals("سرور XNET", cleanServerDisplayName("USERNAME : xnetfree"))
         assertEquals("سرور XNET", cleanServerDisplayName("91.18 GB | 92 DAY"))
+    }
+
+    @Test fun serverDisplayNameStripsSensitiveUpstreamText() {
+        // Persian digits: quota/days written in Persian script are still stripped.
+        assertEquals("سرور XNET", cleanServerDisplayName("حجم باقی‌مانده: ۱۴.۶۹ گیگ · ۹۲ روز"))
+        assertEquals("Germany", cleanServerDisplayName("Germany ۱۴۰۳/۰۱/۰۱"))
+        // Email, UUID, IP, dates and tokens never survive into a display name.
+        assertEquals("Frankfurt", cleanServerDisplayName("Frankfurt user@example.com"))
+        assertEquals(
+            "Amsterdam",
+            cleanServerDisplayName("Amsterdam 123e4567-e89b-12d3-a456-426614174000"),
+        )
+        assertEquals("Helsinki", cleanServerDisplayName("Helsinki 185.10.20.30:443"))
+        assertEquals("London", cleanServerDisplayName("London [2001:db8::1]:8443"))
+        assertEquals("Paris", cleanServerDisplayName("Paris expires 2027-01-15"))
+        assertEquals("Toronto", cleanServerDisplayName("Toronto 15/01/2027"))
+        assertEquals(
+            "Zurich",
+            cleanServerDisplayName("Zurich token=abcdef0123456789abcdef0123456789"),
+        )
+        assertEquals(
+            "Istanbul",
+            cleanServerDisplayName("Istanbul eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart"),
+        )
+        assertEquals("سرور XNET", cleanServerDisplayName("user@example.com 10.0.0.1"))
+    }
+
+    @Test fun serverCountryIsSanitized() {
+        assertEquals("Germany", cleanServerCountry("Germany"))
+        assertEquals("DE", cleanServerCountry("DE"))
+        assertEquals("آلمان", cleanServerCountry("آلمان"))
+        assertEquals("", cleanServerCountry("user@example.com"))
+        assertEquals("", cleanServerCountry("185.10.20.30"))
+        assertEquals("", cleanServerCountry("123e4567-e89b-12d3-a456-426614174000"))
+        assertEquals("", cleanServerCountry("2027-01-15"))
+        assertEquals("", cleanServerCountry("token=abcdef0123456789abcdef"))
+        assertEquals("", cleanServerCountry("۱۴.۶۹ گیگ"))
+    }
+
+    @Test fun serverKeyIsStableAndLeaksNothing() {
+        val a = VpnConfig(7, "A", "DE", "vless", 1, "{\"id\":\"secret-uuid-value\"}")
+        val same = VpnConfig(7, "renamed", "NL", "vless", 9, "{\"id\":\"secret-uuid-value\"}")
+        val other = VpnConfig(7, "A", "DE", "vless", 1, "{\"id\":\"different-value\"}")
+        assertEquals(serverKey(a), serverKey(same))
+        assertFalse(serverKey(a) == serverKey(other))
+        assertFalse(serverKey(a).contains("secret"))
+        assertTrue(serverKey(a).startsWith("7:"))
+    }
+
+    @Test fun purchaseCardAndSupportValidation() {
+        assertTrue(isValidCardNumber("4242 4242 4242 4242"))
+        assertTrue(isValidCardNumber("۴۲۴۲-۴۲۴۲-۴۲۴۲-۴۲۴۲"))
+        assertEquals("4242424242424242", normalizedCardDigits("۴۲۴۲ ۴۲۴۲ 4242 4242"))
+        assertFalse(isValidCardNumber("4242 4242 4242 4241"))
+        assertFalse(isValidCardNumber("1234"))
+        assertFalse(isValidCardNumber(""))
+        assertEquals("rahmani208", validSupportHandle("@rahmani208"))
+        assertEquals("some_user1", validSupportHandle("some_user1"))
+        assertEquals("rahmani208", validSupportHandle("https://evil.example/x"))
+        assertEquals("rahmani208", validSupportHandle("../../etc"))
+        assertEquals("rahmani208", validSupportHandle(""))
     }
 
     @Test fun diagnosticsRedactLongSecrets() {

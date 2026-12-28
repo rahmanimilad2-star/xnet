@@ -30,6 +30,23 @@ const BOOLEAN_KEYS = new Set([
   'free_registration_enabled',
 ]);
 
+// Settings that must be whole numbers (e.g. a price in Toman): a fractional
+// value would produce fractional order amounts downstream.
+const INTEGER_KEYS = new Set(['price_per_gb_toman']);
+
+// 16-digit card number with a valid Luhn check digit.
+function isValidCardNumber(digits) {
+  const s = String(digits ?? '');
+  if (!/^\d{16}$/.test(s)) return false;
+  let sum = 0;
+  for (let i = 0; i < s.length; i++) {
+    let d = s.charCodeAt(s.length - 1 - i) - 48;
+    if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
 const NUMBER_RULES = {
   user_token_ttl_hours: [1, 87600],
   admin_token_ttl_hours: [1, 87600],
@@ -102,6 +119,10 @@ function validate(key, value) {
     if (!Number.isFinite(n) || n < min || n > max) {
       throw new Error(`Invalid numeric setting: ${key}`);
     }
+    if (INTEGER_KEYS.has(key) &&
+        ((typeof value !== 'number' && typeof value !== 'string') || !Number.isInteger(n))) {
+      throw new Error('قیمت هر گیگ باید عدد صحیح تومان باشد');
+    }
     return n;
   }
 
@@ -119,7 +140,7 @@ function validate(key, value) {
       .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
       .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
       .replace(/[\s-]/g, '');
-    if (digits && !/^\d{16}$/.test(digits)) throw new Error('شماره کارت باید ۱۶ رقم باشد');
+    if (digits && !isValidCardNumber(digits)) throw new Error('شماره کارت نامعتبر است؛ باید ۱۶ رقم با رقم کنترلی صحیح باشد');
     return digits;
   }
   if (key === 'payment_card_holder') {
@@ -170,4 +191,5 @@ module.exports = {
   get,
   getAll,
   update,
+  isValidCardNumber,
 };

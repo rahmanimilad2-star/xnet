@@ -58,7 +58,9 @@ android {
 
 dependencies {
     // هسته Xray: فایل libv2ray.aar از پروژه AndroidLibXrayLite را در app/libs قرار دهید (راهنما: app/libs/README.md)
-    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
+    // Explicit single file, never a wildcard: a stray .aar/.jar dropped into
+    // libs/ must not silently enter the APK. CI pins its SHA-256.
+    implementation(files("libs/libv2ray.aar"))
 
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")

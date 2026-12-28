@@ -2,6 +2,14 @@
 
 const settings = require('./settings');
 const { getDb } = require('./db');
+const { HttpError } = require('./http');
+
+// Order-intent abuse guard: at most this many distinct pending intents per
+// user inside the window. Repeating the identical intent inside the window
+// returns the existing pending order instead of creating a new row
+// (idempotent-ish: double-taps/retries do not pile up orders or hit the cap).
+const ORDER_INTENT_PENDING_LIMIT = 3;
+const ORDER_INTENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 // Owner pricing: 15,000 Toman per GB. Unlimited is modelled for later but
 // stays disabled/hidden until the owner sets its price.
@@ -14,7 +22,9 @@ const PLANS = Object.freeze([
 
 function pricePerGb() {
   const n = Number(settings.get('price_per_gb_toman'));
-  return Number.isFinite(n) && n > 0 ? n : 15000;
+  // Whole Toman only; a legacy fractional stored value falls back to the
+  // default instead of producing fractional order amounts.
+  return Number.isInteger(n) && n > 0 ? n : 15000;
 }
 
 function planView(plan, perGb = pricePerGb()) {
@@ -46,7 +56,7 @@ function paymentView() {
     card_number: card,
     card_holder: holder,
     support_telegram: support.startsWith('@') ? support : `@${support}`,
-    configured: /^\d{16}$/.test(card) && holder.trim().length > 0,
+    configured: settings.isValidCardNumber(card) && holder.trim().length > 0,
     activation: 'manual_support',
     instructions_fa: 'مبلغ را کارت‌به‌کارت کنید و رسید را برای پشتیبانی بفرستید؛ فعال‌سازی پس از تأیید پشتیبانی انجام می‌شود.',
   };
@@ -96,6 +106,7 @@ function ensureOrdersTable(db = getDb()) {
   const cols = new Set(db.prepare('PRAGMA table_info(order_intents)').all().map((c) => c.name));
   if (!cols.has('quota_gb')) db.exec('ALTER TABLE order_intents ADD COLUMN quota_gb INTEGER');
   if (!cols.has('duration_days')) db.exec('ALTER TABLE order_intents ADD COLUMN duration_days INTEGER');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_order_intents_user_pending ON order_intents(user_id,status,created_at)');
 }
 
 function createOrderIntent(userId, planId, custom = null) {
@@ -108,13 +119,49 @@ function createOrderIntent(userId, planId, custom = null) {
     if (!plan) return null;
     view = planView(plan);
   }
+  const db = getDb();
+  const user = db.prepare('SELECT status FROM users WHERE id=?').get(userId);
+  if (user && user.status === 'blocked') {
+    throw new HttpError(403, 'BLOCKED', 'حساب شما مسدود شده است. با پشتیبانی تماس بگیرید.');
+  }
+  const payment = paymentView();
+  if (!payment.configured) {
+    throw new HttpError(503, 'PAYMENT_NOT_CONFIGURED', 'پرداخت در حال حاضر فعال نیست؛ کمی بعد دوباره تلاش کنید یا با پشتیبانی تماس بگیرید');
+  }
   ensureOrdersTable();
   const amount = view.price_toman;
   const now = Date.now();
-  const info = getDb().prepare(
-    'INSERT INTO order_intents(user_id,plan_id,amount_toman,status,created_at,quota_gb,duration_days) VALUES (?,?,?,?,?,?,?)'
-  ).run(userId, view.id, amount, 'pending_receipt', now, view.quota_gb, view.duration_days);
-  return { id: Number(info.lastInsertRowid), plan: view, amount_toman: amount, status: 'pending_receipt', created_at: now, payment: paymentView() };
+  const since = now - ORDER_INTENT_WINDOW_MS;
+  // Check-and-insert atomically so concurrent requests cannot bypass the cap.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const existing = db.prepare(
+      `SELECT id,created_at FROM order_intents
+       WHERE user_id=? AND status='pending_receipt' AND created_at>=?
+         AND plan_id=? AND amount_toman=? AND quota_gb IS ? AND duration_days IS ?
+       ORDER BY id DESC LIMIT 1`
+    ).get(userId, since, view.id, amount, view.quota_gb, view.duration_days);
+    if (existing) {
+      db.exec('COMMIT');
+      return { id: Number(existing.id), plan: view, amount_toman: amount, status: 'pending_receipt', created_at: existing.created_at, payment, reused: true };
+    }
+    const pending = db.prepare(
+      `SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM order_intents
+       WHERE user_id=? AND status='pending_receipt' AND created_at>=?`
+    ).get(userId, since);
+    if (pending.n >= ORDER_INTENT_PENDING_LIMIT) {
+      const retryAfter = Math.max(1, Math.ceil((pending.oldest + ORDER_INTENT_WINDOW_MS - now) / 1000));
+      throw new HttpError(429, 'TOO_MANY_PENDING_ORDERS', 'سفارش در انتظار پرداخت زیاد دارید؛ ابتدا یکی از آن‌ها را تکمیل کنید یا بعداً تلاش کنید', { retry_after: retryAfter });
+    }
+    const info = db.prepare(
+      'INSERT INTO order_intents(user_id,plan_id,amount_toman,status,created_at,quota_gb,duration_days) VALUES (?,?,?,?,?,?,?)'
+    ).run(userId, view.id, amount, 'pending_receipt', now, view.quota_gb, view.duration_days);
+    db.exec('COMMIT');
+    return { id: Number(info.lastInsertRowid), plan: view, amount_toman: amount, status: 'pending_receipt', created_at: now, payment, reused: false };
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* already committed/rolled back */ }
+    throw e;
+  }
 }
 
 function recentOrderIntents(limit = 50) {
@@ -123,4 +170,4 @@ function recentOrderIntents(limit = 50) {
     FROM order_intents o JOIN users u ON u.id=o.user_id ORDER BY o.id DESC LIMIT ?`).all(limit);
 }
 
-module.exports = { PLANS, CUSTOM_PLAN, pricePerGb, planView, visiblePlans, findPlan, customPlanView, validateCustomPlan, paymentView, publicPlans, ensureOrdersTable, createOrderIntent, recentOrderIntents };
+module.exports = { PLANS, CUSTOM_PLAN, ORDER_INTENT_PENDING_LIMIT, ORDER_INTENT_WINDOW_MS, pricePerGb, planView, visiblePlans, findPlan, customPlanView, validateCustomPlan, paymentView, publicPlans, ensureOrdersTable, createOrderIntent, recentOrderIntents };

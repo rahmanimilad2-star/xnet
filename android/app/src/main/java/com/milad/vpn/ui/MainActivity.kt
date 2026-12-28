@@ -28,7 +28,8 @@ import androidx.core.content.ContextCompat
 import com.milad.vpn.vpn.AppVpnService
 
 class MainActivity : ComponentActivity() {
-    companion object { const val EXTRA_TOGGLE_VPN = "toggle_vpn" }
+    // Exported (launcher): never trust intent extras. Tile toggles arrive via
+    // the non-exported ToggleVpnActivity's in-process one-shot flag.
     private var autoConnectHandled = false
     private var notificationPermissionRequested = false
 
@@ -114,13 +115,16 @@ class MainActivity : ComponentActivity() {
               }
             }
         }
+        // Consume unconditionally so a request can never go stale and fire
+        // on a later, unrelated launch.
+        val wantsToggle = ToggleVpnActivity.consumeToggleRequest()
         if (savedInstanceState == null && !autoConnectHandled) {
             autoConnectHandled = true
-            val wantsToggle = intent?.getBooleanExtra(EXTRA_TOGGLE_VPN, false) == true
-            if (wantsToggle || com.milad.vpn.data.Repository.session.autoConnectOnLaunch) {
-                if (com.milad.vpn.vpn.VpnState.status.value.phase == com.milad.vpn.vpn.Phase.DISCONNECTED) {
-                    vm.toggle(::startVpn)
-                }
+            if (wantsToggle) {
+                vm.toggle(::startVpn)
+            } else if (com.milad.vpn.data.Repository.session.autoConnectOnLaunch &&
+                com.milad.vpn.vpn.VpnState.status.value.phase == com.milad.vpn.vpn.Phase.DISCONNECTED) {
+                vm.toggle(::startVpn)
             }
         }
     }
@@ -128,7 +132,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_TOGGLE_VPN, false)) vm.toggle(::startVpn)
+        if (ToggleVpnActivity.consumeToggleRequest()) vm.toggle(::startVpn)
     }
 
     private fun startVpn() {
