@@ -1702,10 +1702,25 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
                 center = center,
             )
             // Single quiet track; no competing decorative orb rings.
-            drawCircle(trackColor.copy(alpha = if (connected) 0.55f else 0.8f), ring, center, style = Stroke(2f))
+            drawCircle(
+                color = trackColor.copy(alpha = if (connected) 0.55f else 0.8f),
+                radius = ring,
+                center = center,
+                style = Stroke(2f),
+            )
             if (connected) {
-                drawCircle(accent.copy(alpha = 0.28f), ring, center, style = Stroke(9f))
-                drawCircle(accent, ring, center, style = Stroke(3f))
+                drawCircle(
+                    color = accent.copy(alpha = 0.28f),
+                    radius = ring,
+                    center = center,
+                    style = Stroke(9f),
+                )
+                drawCircle(
+                    color = accent,
+                    radius = ring,
+                    center = center,
+                    style = Stroke(3f),
+                )
             } else if (busy) {
                 drawArc(
                     color = accent,
@@ -1717,7 +1732,12 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
                     style = Stroke(4f, cap = StrokeCap.Round),
                 )
             } else {
-                drawCircle(ringColor.copy(alpha = 0.65f), ring, center, style = Stroke(2f))
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.65f),
+                    radius = ring,
+                    center = center,
+                    style = Stroke(2f),
+                )
             }
         }
 
@@ -1739,7 +1759,7 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
         ) {
             AnimatedXMark(
                 color = xColor,
-                alpha = xAlpha,
+                markAlpha = xAlpha,
                 connected = connected,
                 busy = busy,
                 modifier = Modifier
@@ -1793,7 +1813,7 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
 @Composable
 private fun AnimatedXMark(
     color: Color,
-    alpha: Float,
+    markAlpha: Float,
     connected: Boolean,
     busy: Boolean,
     modifier: Modifier = Modifier,
@@ -1813,28 +1833,52 @@ private fun AnimatedXMark(
 
         if (connected || busy) {
             val glowAlpha = if (connected) 0.30f else 0.16f
-            drawLine(color.copy(alpha = glowAlpha * alpha), topLeft, bottomRight, mainStroke * 1.72f, StrokeCap.Round)
-            drawLine(color.copy(alpha = glowAlpha * alpha), topRight, bottomLeft, crossStroke * 1.72f, StrokeCap.Round)
+            drawLine(
+                color = color.copy(alpha = glowAlpha * markAlpha),
+                start = topLeft,
+                end = bottomRight,
+                strokeWidth = mainStroke * 1.72f,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = color.copy(alpha = glowAlpha * markAlpha),
+                start = topRight,
+                end = bottomLeft,
+                strokeWidth = crossStroke * 1.72f,
+                cap = StrokeCap.Round,
+            )
         }
 
         val mainBrush = Brush.linearGradient(
             colors = listOf(
-                color.copy(alpha = alpha),
-                color.copy(alpha = alpha * 0.78f),
+                color.copy(alpha = markAlpha),
+                color.copy(alpha = markAlpha * 0.78f),
             ),
             start = topLeft,
             end = bottomRight,
         )
         val crossBrush = Brush.linearGradient(
             colors = listOf(
-                color.copy(alpha = alpha * 0.92f),
-                color.copy(alpha = alpha * 0.68f),
+                color.copy(alpha = markAlpha * 0.92f),
+                color.copy(alpha = markAlpha * 0.68f),
             ),
             start = topRight,
             end = bottomLeft,
         )
-        drawLine(mainBrush, topLeft, bottomRight, mainStroke, StrokeCap.Round)
-        drawLine(crossBrush, topRight, bottomLeft, crossStroke, StrokeCap.Round)
+        drawLine(
+            brush = mainBrush,
+            start = topLeft,
+            end = bottomRight,
+            strokeWidth = mainStroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            brush = crossBrush,
+            start = topRight,
+            end = bottomLeft,
+            strokeWidth = crossStroke,
+            cap = StrokeCap.Round,
+        )
 
         // A restrained highlight on the upper-left arm gives the X a polished,
         // dimensional edge without adding another symbol or decoration.

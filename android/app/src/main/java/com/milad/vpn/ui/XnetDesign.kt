@@ -286,14 +286,14 @@ internal fun HomeBackdrop(accent: Color, strength: Float) {
     val halo = accent.copy(alpha = (if (dark) 0.055f else 0.035f) * strength.coerceIn(0f, 1f))
     Canvas(Modifier.fillMaxSize()) {
         drawRect(
-            Brush.radialGradient(
+            brush = Brush.radialGradient(
                 listOf(lift, Color.Transparent),
                 center = Offset(size.width / 2f, -size.height * 0.08f),
                 radius = size.width * 1.05f,
             ),
         )
         drawRect(
-            Brush.radialGradient(
+            brush = Brush.radialGradient(
                 listOf(halo, Color.Transparent),
                 center = Offset(size.width / 2f, size.height * 0.38f),
                 radius = size.width * 0.72f,
