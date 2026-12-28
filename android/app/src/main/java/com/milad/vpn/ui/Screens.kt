@@ -2927,11 +2927,11 @@ fun ServerRow(
                     .selectable(
                         selected = selected,
                         role = Role.RadioButton,
-                        onClickLabel = if (english) "Select $title" else "انتخاب $title",
-                    ) {
-                        if (swipeOffset < -revealPx * 0.25f) settleSwipe(0f)
-                        else { vibrate(context); onClick() }
-                    }
+                        onClick = {
+                            if (swipeOffset < -revealPx * 0.25f) settleSwipe(0f)
+                            else { vibrate(context); onClick() }
+                        },
+                    )
                     .padding(start = if (onToggleFavorite != null) 52.dp else 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
