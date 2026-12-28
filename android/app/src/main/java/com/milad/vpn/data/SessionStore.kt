@@ -106,7 +106,7 @@ internal fun accountCachePreferenceKey(namespace: String, username: String): Str
  * reconnect works even if the backend is briefly unreachable.
  */
 internal fun sanitizeDiagnostic(event: String): String =
-    event.replace(Regex("[A-Za-z0-9_\-]{24,}"), "[redacted]").take(160)
+    event.replace(Regex("[A-Za-z0-9_-]{24,}"), "[redacted]").take(160)
 
 class SessionStore(context: Context) {
     private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
