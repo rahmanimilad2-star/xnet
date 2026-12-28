@@ -1,5 +1,5 @@
 'use strict';
-// Subscription URL = a remote list of share links (3X-UI "sub" server, etc.).
+// Subscription URL = a remote list of share links (remote subscription source).
 // The backend fetches it, validates every link and stores them as normal configs.
 // The app never sees the subscription URL and never contacts it: it only receives
 // ready configs from our own API.
@@ -7,10 +7,9 @@ const http = require('node:http');
 const https = require('node:https');
 const dns = require('node:dns').promises;
 const net = require('node:net');
-const crypto = require('node:crypto');
 const { getDb, tx } = require('./db');
 const { config } = require('./config');
-const { parseLink } = require('./links');
+const { parseLink, encodeXrayOutbound } = require('./links');
 const { audit } = require('./services');
 const settings = require('./settings');
 
@@ -94,8 +93,8 @@ function fetchText(urlStr, redirects = 3, withHeaders = false, fromHttps = false
     const lib = u.protocol === 'https:' ? https : http;
     const req = lib.get(u, {
       timeout: 15000,
-      headers: { 'User-Agent': 'XNET-Subscription/1.0', Accept: '*/*' },
-      rejectUnauthorized: true,
+      headers: { 'User-Agent': 'v2rayNG/1.9.0', Accept: '*/*' },
+      rejectUnauthorized: !settings.get('subscription_allow_insecure_tls'),
       lookup: (_hostname, options, callback) => {
         if (options && options.all) callback(null, [resolved]);
         else callback(null, resolved.address, resolved.family);
@@ -110,9 +109,7 @@ function fetchText(urlStr, redirects = 3, withHeaders = false, fromHttps = false
       }
       if (res.statusCode !== 200) { res.resume(); return reject(new Error(`HTTP ${res.statusCode}`)); }
       const chunks = []; let size = 0;
-      res.on('data', (c) => { size += c.length; if (size > MAX_BYTES) { req.destroy(new Error('پاسخ بیش از حد بزرگ است')); return; } chunks.push(c); });
-      res.on('error', reject);
-      res.on('aborted', () => reject(new Error('پاسخ Subscription ناقص است')));
+      res.on('data', (c) => { size += c.length; if (size > MAX_BYTES) { req.destroy(new Error('حجم Subscription بیش از حد مجاز است')); } else chunks.push(c); });
       res.on('end', () => {
         const body = Buffer.concat(chunks).toString('utf8');
         resolve(withHeaders ? { body, userinfo: res.headers['subscription-userinfo'] } : body);
@@ -124,14 +121,6 @@ function fetchText(urlStr, redirects = 3, withHeaders = false, fromHttps = false
 }
 
 /** Subscription body is either plain links (one per line) or base64 of that. */
-function sortKeys(value) {
-  if (Array.isArray(value)) return value.map(sortKeys);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortKeys(value[key])]));
-  }
-  return value;
-}
-
 function decodeBody(body) {
   const t = String(body || '').trim();
   if (/^[a-z0-9]+:\/\//im.test(t)) return t;
@@ -144,14 +133,121 @@ function decodeBody(body) {
 }
 
 function parseBody(body) {
-  const links = []; const errors = [];
-  decodeBody(body).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).forEach((line, i) => {
-    try { links.push({ link: line, parsed: parseLink(line) }); } catch (e) { errors.push({ line: i + 1, link: line.slice(0, 60), error: e.message }); }
+  const links = [];
+  const errors = [];
+  const decoded = decodeBody(body).trim();
+
+  // JSON subscriptions: import only the outbound explicitly tagged "proxy".
+  if (decoded.startsWith('[') || decoded.startsWith('{')) {
+    let document;
+    try {
+      document = JSON.parse(decoded);
+    } catch {
+      return { links, errors: [{ line: 1, link: 'JSON subscription', error: 'ساختار JSON نامعتبر است' }] };
+    }
+
+    const configs = Array.isArray(document)
+      ? document
+      : (document && Array.isArray(document.outbounds) ? [document] : null);
+
+    if (!configs) {
+      return { links, errors: [{ line: 1, link: 'JSON subscription', error: 'انتظار آرایه کانفیگ‌های JSON می‌رفت' }] };
+    }
+
+    configs.forEach((item, i) => {
+      try {
+        if (!item || typeof item !== 'object' || Array.isArray(item) ||
+            !Array.isArray(item.outbounds)) {
+          throw new Error('ساختار کانفیگ JSON نامعتبر است');
+        }
+        const proxy = item.outbounds.find((o) => o && o.tag === 'proxy');
+        if (!proxy) throw new Error('outbound با tag برابر proxy پیدا نشد');
+
+        const link = encodeXrayOutbound(item.remarks || item.name || '', proxy);
+        const parsed = parseLink(link);
+        links.push({ link, parsed });
+      } catch (e) {
+        // Do not expose raw JSON or credentials in error details.
+        errors.push({
+          line: i + 1,
+          link: `JSON config ${i + 1}`,
+          error: e.message || 'کانفیگ JSON نامعتبر است',
+        });
+      }
+    });
+    return { links, errors };
+  }
+
+  // Existing plain-text and base64 share-link subscriptions remain supported.
+  decoded.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).forEach((line, i) => {
+    try {
+      links.push({ link: line, parsed: parseLink(line) });
+    } catch (e) {
+      errors.push({ line: i + 1, link: line.slice(0, 60), error: e.message });
+    }
   });
   return { links, errors };
 }
 
 const arr = (j) => { try { const a = JSON.parse(j || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+
+
+/** Apply a previously fetched and parsed subscription inside the caller's transaction.
+ * Keeping this operation synchronous lets multi-subscription refreshes commit atomically.
+ */
+function applyParsedSubscription(db, sub, parsedResult, now = Date.now()) {
+  const { links, errors } = parsedResult;
+  if (!Array.isArray(links) || links.length === 0) {
+    throw new Error('Subscription معتبر و غیرخالی نیست');
+  }
+  const existing = db.prepare('SELECT id, link FROM configs WHERE subscription_id=?').all(sub.id);
+  // Index existing links once. The former Array.find loop was O(existing × incoming).
+  const byLink = new Map();
+  for (const row of existing) {
+    const bucket = byLink.get(row.link) || { rows: [], index: 0 };
+    bucket.rows.push(row);
+    byLink.set(row.link, bucket);
+  }
+  const keep = new Set();
+  const userIds = arr(sub.user_ids);
+  const groupIds = arr(sub.group_ids);
+  const updateConfig = db.prepare('UPDATE configs SET priority=?, scope=?, country=? WHERE id=?');
+  const insertConfig = db.prepare(`INSERT INTO configs(name,country,link,protocol,enabled,priority,scope,subscription_id,source,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,'subscription',?,?)`);
+  const deleteUsers = db.prepare('DELETE FROM config_users WHERE config_id=?');
+  const deleteGroups = db.prepare('DELETE FROM config_groups WHERE config_id=?');
+  const addUser = db.prepare('INSERT OR IGNORE INTO config_users(config_id,user_id) SELECT ?, id FROM users WHERE id=?');
+  const addGroup = db.prepare('INSERT OR IGNORE INTO config_groups(config_id,group_id) SELECT ?, id FROM groups WHERE id=?');
+  let added = 0;
+
+  links.forEach(({ link, parsed }, i) => {
+    const bucket = byLink.get(link);
+    const hit = bucket && bucket.index < bucket.rows.length ? bucket.rows[bucket.index++] : null;
+    let id;
+    if (hit) {
+      id = hit.id;
+      keep.add(id);
+      updateConfig.run(sub.priority + i, sub.scope, sub.country || '', id);
+    } else {
+      const result = insertConfig.run(parsed.name || `${sub.name} ${i + 1}`, sub.country || '', link,
+        parsed.protocol, sub.enabled ? 1 : 0, sub.priority + i, sub.scope, sub.id, now, now);
+      id = Number(result.lastInsertRowid);
+      keep.add(id);
+      added++;
+    }
+    deleteUsers.run(id);
+    deleteGroups.run(id);
+    for (const userId of userIds) addUser.run(id, userId);
+    for (const groupId of groupIds) addGroup.run(id, groupId);
+  });
+
+  const removedRows = existing.filter((row) => !keep.has(row.id));
+  const deleteConfig = db.prepare('DELETE FROM configs WHERE id=?');
+  for (const row of removedRows) deleteConfig.run(row.id);
+  db.prepare('UPDATE subscriptions SET last_fetch_at=?, last_error=NULL, last_invalid_count=?, last_count=? WHERE id=?')
+    .run(now, errors.length, links.length, sub.id);
+  return { total: links.length, added, removed: removedRows.length, invalid: errors.length };
+}
 
 /**
  * Fetch and apply one subscription. Existing configs whose link is unchanged keep their id
@@ -163,87 +259,59 @@ async function refreshSubscription(sub, fetcher = fetchText) {
     const { links, errors } = parseBody(await fetcher(sub.url));
     if (!links.length) throw new Error(errors.length ? `هیچ لینک معتبری نبود (${errors[0].error})` : 'Subscription خالی است');
     const now = Date.now();
-    const result = tx(() => {
-      const existing = db.prepare('SELECT id, link FROM configs WHERE subscription_id=?').all(sub.id);
-      const fingerprint = (parsed) => crypto.createHash('sha256').update(JSON.stringify(sortKeys(parsed.outbound))).digest('hex');
-      const existingFingerprints = new Map(existing.map((c) => {
-        try { return [c.id, fingerprint(parseLink(c.link))]; } catch { return [c.id, `raw:${c.link}`]; }
-      }));
-      const keep = new Set();
-      const seen = new Set();
-      const uniqueLinks = [];
-      let duplicates = 0;
-      for (const item of links) {
-        const fp = fingerprint(item.parsed);
-        if (seen.has(fp)) { duplicates++; continue; }
-        seen.add(fp);
-        uniqueLinks.push({ ...item, fingerprint: fp });
-      }
-      let added = 0;
-      uniqueLinks.forEach(({ link, parsed, fingerprint: fp }, i) => {
-        const hit = existing.find((c) => existingFingerprints.get(c.id) === fp && !keep.has(c.id));
-        const userIds = arr(sub.user_ids); const groupIds = arr(sub.group_ids);
-        let id;
-        if (hit) {
-          id = hit.id; keep.add(id);
-          db.prepare('UPDATE configs SET priority=?, scope=?, country=? WHERE id=?').run(sub.priority + i, sub.scope, sub.country || '', id);
-        } else {
-          const r = db.prepare(`INSERT INTO configs(name,country,link,protocol,enabled,priority,scope,subscription_id,source,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,'subscription',?,?)`).run(parsed.name || `${sub.name} ${i + 1}`, sub.country || '', link, parsed.protocol, sub.enabled ? 1 : 0, sub.priority + i, sub.scope, sub.id, now, now);
-          id = Number(r.lastInsertRowid); keep.add(id); added++;
-        }
-        db.prepare('DELETE FROM config_users WHERE config_id=?').run(id);
-        db.prepare('DELETE FROM config_groups WHERE config_id=?').run(id);
-        for (const u of userIds) db.prepare('INSERT OR IGNORE INTO config_users(config_id,user_id) SELECT ?, id FROM users WHERE id=?').run(id, u);
-        for (const g of groupIds) db.prepare('INSERT OR IGNORE INTO config_groups(config_id,group_id) SELECT ?, id FROM groups WHERE id=?').run(id, g);
-      });
-      const removed = existing.filter((c) => !keep.has(c.id));
-      for (const c of removed) db.prepare('DELETE FROM configs WHERE id=?').run(c.id);
-      db.prepare('UPDATE subscriptions SET last_fetch_at=?, last_error=?, last_count=? WHERE id=?')
-        .run(now, errors.length ? `${errors.length} لینک نامعتبر رد شد` : null, uniqueLinks.length, sub.id);
-      return { total: uniqueLinks.length, added, removed: removed.length, invalid: errors.length, duplicates };
-    });
+    const result = tx(() => applyParsedSubscription(db, sub, { links, errors }, now));
     return { ok: true, ...result, errors };
   } catch (e) {
-    db.prepare('UPDATE subscriptions SET last_fetch_at=?, last_error=? WHERE id=?').run(Date.now(), e.message, sub.id);
+    db.prepare('UPDATE subscriptions SET last_fetch_at=?, last_error=?, last_invalid_count=0 WHERE id=?').run(Date.now(), e.message, sub.id);
     return { ok: false, error: e.message };
   }
 }
 
 async function refreshAll(log = console.log) {
-  const rows = getDb().prepare('SELECT * FROM subscriptions WHERE enabled=1').all();
-  const assigned = new Map();
+  const subs = getDb().prepare('SELECT * FROM subscriptions WHERE enabled=1').all();
+  const userGroups = new Map();
+  const genericSubs = [];
 
-  // Single-user subscriptions also carry private Subscription-Userinfo headers.
-  // Refresh them through the user-aware path so configs and usage metadata are
-  // fetched from the same upstream response. Shared subscriptions remain generic.
-  for (const s of rows) {
+  for (const s of subs) {
     let ids = [];
-    try { ids = JSON.parse(s.user_ids || '[]'); } catch { /* malformed assignment: generic refresh below */ }
-    const userId = Array.isArray(ids) && ids.length === 1 ? Number(ids[0]) : 0;
-    if (s.scope === 'users' && Number.isSafeInteger(userId) && userId > 0) {
-      if (!assigned.has(userId)) assigned.set(userId, []);
-      assigned.get(userId).push(s);
-      continue;
-    }
+    try {
+      ids = s.scope === 'users' ? JSON.parse(s.user_ids || '[]') : [];
+    } catch {}
 
-    const r = await refreshSubscription(s);
-    if (!r.ok) log(`[subscription] ${s.name}: ${r.error}`);
-    else if (r.added || r.removed) audit('system', 'subscription.refresh', `subscription:${s.id}`, { added: r.added, removed: r.removed });
+    if (Array.isArray(ids) && ids.length === 1 &&
+        Number.isSafeInteger(Number(ids[0])) && Number(ids[0]) > 0) {
+      const userId = Number(ids[0]);
+      if (!userGroups.has(userId)) userGroups.set(userId, []);
+      userGroups.get(userId).push(s);
+    } else {
+      genericSubs.push(s);
+    }
   }
 
-  // Runs server-side without requiring an app login. If upstream omits or sends
-  // invalid Userinfo, preserve the previous usage values but still refresh configs.
+  const refreshGeneric = async (s) => {
+    const r = await refreshSubscription(s);
+    if (!r.ok) log(`[subscription] ${s.name}: ${r.error}`);
+    else if (r.added || r.removed) {
+      audit('system', 'subscription.refresh', `subscription:${s.id}`, {
+        added: r.added, removed: r.removed
+      });
+    }
+  };
+
+  for (const s of genericSubs) {
+    await refreshGeneric(s);
+  }
+
   const userSubs = require('./user-subscription-refresh');
-  for (const [userId, userSubscriptions] of assigned) {
+
+  for (const [userId, group] of userGroups) {
     try {
       await userSubs.refreshUser(userId);
+      log(`[subscription] user:${userId} private usage refreshed`);
     } catch (e) {
-      log(`[subscription-userinfo] user ${userId}: ${e.message}`);
-      for (const s of userSubscriptions) {
-        const r = await refreshSubscription(s);
-        if (!r.ok) log(`[subscription] ${s.name}: ${r.error}`);
-        else if (r.added || r.removed) audit('system', 'subscription.refresh', `subscription:${s.id}`, { added: r.added, removed: r.removed });
+      log(`[subscription] user:${userId} private refresh failed; using generic refresh: ${e.message}`);
+      for (const s of group) {
+        await refreshGeneric(s);
       }
     }
   }
@@ -284,4 +352,4 @@ function startSubscriptionRefresher(log = console.log) {
   };
 }
 
-module.exports = { refreshSubscription, refreshAll, startSubscriptionRefresher, parseBody, decodeBody, fetchText, isPublicAddress, resolveSubscriptionHost };
+module.exports = { refreshSubscription, refreshAll, startSubscriptionRefresher, parseBody, decodeBody, fetchText, applyParsedSubscription, isPublicAddress, resolveSubscriptionHost };

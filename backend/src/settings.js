@@ -8,23 +8,19 @@ const DEFAULTS = Object.freeze({
   admin_token_ttl_hours: 12,
   login_max_attempts: 5,
   login_window_minutes: 15,
-  stats_interval_seconds: 30,
   subscription_refresh_minutes: 60,
-  enforce_on_xui: true,
-  xui_allow_insecure_tls: false,
+  subscription_allow_insecure_tls: false,
   public_url: config.publicUrl || '',
   default_quota_gb: 0,
   default_subscription_days: 0,
   sync_enabled: true,
-  support_telegram: '@Xnetservice2',
   free_registration_enabled: false,
   free_access_quota_gb: 5,
   free_access_days: 7,
 });
 
 const BOOLEAN_KEYS = new Set([
-  'enforce_on_xui',
-  'xui_allow_insecure_tls',
+  'subscription_allow_insecure_tls',
   'sync_enabled',
   'free_registration_enabled',
 ]);
@@ -34,7 +30,6 @@ const NUMBER_RULES = {
   admin_token_ttl_hours: [1, 87600],
   login_max_attempts: [1, 1000],
   login_window_minutes: [1, 1440],
-  stats_interval_seconds: [5, 86400],
   subscription_refresh_minutes: [1, 43200],
   default_quota_gb: [0, 1000000],
   default_subscription_days: [0, 36500],
@@ -110,13 +105,6 @@ function validate(key, value) {
       throw new Error('public_url must be a valid http/https URL');
     }
     return s.replace(/\/+$/, '');
-  }
-
-  if (key === 'support_telegram') {
-    const s = String(value ?? '').trim();
-    if (s.length > 128) throw new Error('support_telegram is too long');
-    if (!s) throw new Error('support_telegram cannot be empty');
-    return s.startsWith('@') ? s : `@${s}`;
   }
 
   throw new Error(`Unsupported setting: ${key}`);

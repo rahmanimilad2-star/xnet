@@ -59,30 +59,32 @@ async function refreshUser(userId, reauthorize = () => {}) {
       let info;
       try { info = parseUserinfo(response.userinfo); }
       catch { throw new HttpError(502, 'SUBSCRIPTION_USERINFO_INVALID', 'اطلاعات مصرف اشتراک موجود نیست یا ناقص است.'); }
-      if (!subs.parseBody(response.body).links.length) {
+      const parsed = subs.parseBody(response.body);
+      if (!parsed.links.length) {
         throw new HttpError(502, 'SUBSCRIPTION_REFRESH_FAILED', 'پاسخ اشتراک کانفیگ معتبری ندارد.');
       }
-      return { s, response, info };
+      return { s, response, info, parsed };
     }));
     reauthorize(); // logout/reset during upstream HTTP must not authorize a late write
     const stillOwned = owned(userId);
     if (selected.some((s) => !stillOwned.some((n) => n.id === s.id && n.url === s.url && n.user_ids === s.user_ids))) {
       throw new HttpError(409, 'SUBSCRIPTION_CHANGED', 'اشتراک تغییر کرده است؛ دوباره تلاش کنید.');
     }
-    // Reuse the existing config refresh, with the already fetched body (no second upstream request).
-    for (const { s, response } of fetched) {
-      const result = await subs.refreshSubscription(s, async () => response.body);
-      if (!result.ok) throw new HttpError(502, 'SUBSCRIPTION_REFRESH_FAILED', 'بروزرسانی اشتراک انجام نشد؛ دوباره تلاش کنید.');
-    }
+    // Apply every config set and its private usage header in one transaction.
+    // A failure in any subscription therefore leaves all previously stored data intact.
     reauthorize();
     tx((db) => {
+      const now = Date.now();
+      for (const { s, parsed } of fetched) {
+        subs.applyParsedSubscription(db, s, parsed, now);
+      }
       const save = db.prepare(`INSERT INTO subscription_userinfo
         (subscription_id,user_id,upload_bytes,download_bytes,total_bytes,expire_at,updated_at)
         VALUES (?,?,?,?,?,?,?) ON CONFLICT(subscription_id) DO UPDATE SET
         user_id=excluded.user_id,
         upload_bytes=excluded.upload_bytes,download_bytes=excluded.download_bytes,
         total_bytes=excluded.total_bytes,expire_at=excluded.expire_at,updated_at=excluded.updated_at`);
-      for (const { s, info } of fetched) save.run(s.id, userId, info.upload, info.download, info.total, info.expire * 1000, Date.now());
+      for (const { s, info } of fetched) save.run(s.id, userId, info.upload, info.download, info.total, info.expire * 1000, now);
     });
     return { ok: true };
   } finally { inFlight.delete(userId); }

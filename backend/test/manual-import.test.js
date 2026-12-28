@@ -12,7 +12,6 @@ const { openDb, getDb } = require('../src/db');
 openDb(':memory:');
 const { hashPassword } = require('../src/security');
 const { createServer } = require('../src/app');
-const { syncAll } = require('../src/stats');
 
 const UUID = 'a3482e88-686a-4a58-8126-99c9df64b7bf';
 const VLESS = `vless://${UUID}@1.2.3.4:443?type=tcp&security=reality&pbk=Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw&sni=www.speedtest.net&fp=chrome&sid=6ba8&flow=xtls-rprx-vision#Third%20Party%20NL`;
@@ -43,7 +42,7 @@ test.before(async () => {
   });
   await new Promise((r) => subSrv.listen(0, '127.0.0.1', r));
   cookie = (await call('POST', '/api/admin/login', { body: { username: 'admin', password: 'AdminPass123!' } })).headers.get('set-cookie').split(';')[0];
-  // a user with a quota but NO 3X-UI at all (no servers, no client email)
+  // a user with a quota and no external server mapping
   userId = (await call('POST', '/api/admin/users', { body: { username: 'reza', password: 'rezapass1', quota_gb: 10, days: 30 } })).body.user.id;
 });
 test.after(() => { app.close(); subSrv.close(); });
@@ -88,7 +87,7 @@ test('nothing valid -> clear error, nothing saved', async () => {
   assert.equal(getDb().prepare('SELECT COUNT(*) n FROM configs').get().n, before);
 });
 
-test('app: login + configs work without any 3X-UI; usage is «unknown» and connecting stays allowed', async () => {
+test('app: login + configs work without an external panel; usage is «unknown» and connecting stays allowed', async () => {
   token = (await call('POST', '/api/v1/auth/login', { body: { username: 'reza', password: 'rezapass1' } })).body.token;
   let r = await call('GET', '/api/v1/account', { auth: token });
   assert.equal(r.body.account.status, 'ACTIVE');
@@ -106,20 +105,11 @@ test('app: login + configs work without any 3X-UI; usage is «unknown» and conn
   assert.equal(tr.settings.servers[0].address, 'tr.example.org'); assert.equal(tr.settings.servers[0].password, 'secretpass');
 });
 
-test('connect/disconnect cycle: zero requests to any panel or subscription; stats sync skips manual configs', async () => {
+test('connect/disconnect cycle: app endpoints do not fetch external subscriptions or panels', async () => {
   outboundHits = 0;
   for (const [m, p, b] of [['GET', '/api/v1/configs'], ['POST', '/api/v1/events', { type: 'connected' }], ['GET', '/api/v1/account'], ['POST', '/api/v1/events', { type: 'disconnected' }]]) {
     assert.ok((await call(m, p, { body: b, auth: token })).status < 400);
   }
-  const s = await syncAll(() => {});
-  assert.deepEqual(s, {
-    skipped: false,
-    providers: {
-      guard: { configured: false, synced: 0, missing: 0, skipped: true },
-      pasarguard: { configured: false, synced: 0, missing: 0, skipped: true },
-    },
-    errors: [],
-  });
   assert.equal(outboundHits, 0);
 });
 

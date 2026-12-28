@@ -13,6 +13,14 @@
   };
   const fmtSpeed = (bps) => `${fmtBytes(bps || 0)}/s`;
   const fb = (b) => `<bdi>${fmtBytes(b)}</bdi>`; // traffic value isolated for correct RTL order
+  const directMsg = (d) => {
+    if (!d || (!d.configs && !d.subscriptions && (!d.errors || !d.errors.length))) return '';
+    const parts = [];
+    if (d.configs) parts.push(`${fa(d.configs)} کانفیگ`);
+    if (d.subscriptions) parts.push(`${fa(d.subscriptions)} سابسکریپشن`);
+    if (d.errors?.length) parts.push(`${fa(d.errors.length)} خطا: ${d.errors[0]}`);
+    return ' · ' + parts.join(' · ');
+  };
   const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
   const fmtDay = (ms) => (ms ? new Date(ms).toLocaleDateString('fa-IR') : 'نامحدود');
   const toDateInput = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
@@ -26,12 +34,11 @@
   };
   /** Shorten long URLs/tokens in the middle so both ends stay recognisable. */
   const truncMid = (s, max = 42) => { s = String(s || ''); return s.length <= max ? s : `${s.slice(0, max - 10)}…${s.slice(-8)}`; };
-  const hostOf = (url) => { try { return new URL(url).host; } catch { return url || ''; } };
   const initial = (name) => esc(String(name || '?').trim().charAt(0) || '?');
   const STATUS = { ACTIVE: ['فعال', 'ok'], BLOCKED: ['مسدود', 'bad'], EXPIRED: ['منقضی', 'warn'], QUOTA_EXCEEDED: ['اتمام حجم', 'warn'] };
-  const SOURCE = { manual: 'دستی', subscription: 'Subscription', xui: 'قدیمی' };
+  const SOURCE = { manual: 'دستی', subscription: 'Subscription', legacy: 'واردشده (قدیمی)' };
   const SCOPE = { all: 'همه کاربران', groups: 'گروه‌ها', users: 'کاربران خاص' };
-  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', providers: 'پنل‌های خارجی', configs: 'لینک‌ها و کانفیگ‌ها', announcements: 'اطلاعیه‌ها', 'free-access': 'دسترسی رایگان', groups: 'گروه‌ها', audit: 'رویدادها', settings: 'تنظیمات' };
+  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', 'free-access': 'دسترسی رایگان', configs: 'لینک‌ها و کانفیگ‌ها', groups: 'گروه‌ها', announcements: 'اطلاعیه‌ها', audit: 'رویدادها', settings: 'تنظیمات', pasarguard: 'PasarGuard', guard: 'Guard', monitoring: 'مانیتورینگ VPS' };
 
   // Small stroke icon set (inline SVG; no external assets, CSP-safe).
   const P = {
@@ -56,9 +63,9 @@
   const copyField = (value, label = 'کپی') => `<div class="copy-field"><bdi class="mono" title="${esc(value)}">${esc(truncMid(value, 64))}</bdi><button type="button" class="btn sm" data-copy="${esc(value)}">${ic('copy')}${esc(label)}</button></div>`;
   /** Widths are applied through the CSSOM (inline style attributes are blocked by the CSP). */
   const paint = (root = document) => $$('[data-pct]', root).forEach((el) => { el.style.width = `${Math.max(0, Math.min(100, +el.dataset.pct || 0))}%`; });
-  const usagePct = (u) => (!u.usage_known || u.unlimited || !u.quota_bytes ? null : Math.min(100, (u.used_bytes / u.quota_bytes) * 100));
+  const usagePct = (u) => (u.unlimited || !u.quota_bytes ? 0 : Math.min(100, (u.used_bytes / u.quota_bytes) * 100));
   const usageBar = (u, cls = '') => {
-    if (!u.usage_known || u.unlimited) return '';
+    if (u.unlimited) return '';
     const p = usagePct(u);
     return `<div class="bar ${cls} ${p >= 100 ? 'full' : p >= 80 ? 'warn' : ''}"><i data-pct="${p}"></i></div>`;
   };
@@ -131,8 +138,8 @@
     $('#top-avatar').textContent = String(name || 'A').charAt(0);
     $('#side-avatar').textContent = String(name || 'A').charAt(0);
     $('#login-view').classList.add('hidden'); $('#app-view').classList.remove('hidden');
-    go(location.hash.slice(1) || 'dashboard');
-    refreshStatus();
+    const initialPage = location.hash.slice(1) || 'dashboard';
+    go(initialPage);
   }
   $('#login-form').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target; $('#login-error').textContent = '';
@@ -147,16 +154,6 @@
   $('#sidebar-backdrop').addEventListener('click', () => setMenu(false));
   $$('#sidebar a').forEach((a) => a.addEventListener('click', () => { go(a.dataset.page); setMenu(false); }));
 
-  /** Header status chip: derived only from real server sync data. */
-  async function refreshStatus() {
-    const el = $('#sys-status');
-    try {
-      const [g, p] = await Promise.all([api('GET', '/api/admin/guard/status'), api('GET', '/api/admin/pasarguard/status')]);
-      const count = Number(!!g.configured) + Number(!!p.configured);
-      el.className = count === 2 ? 'badge ok' : count === 1 ? 'badge warn' : 'badge';
-      el.textContent = count ? `${fa(count)} پنل خارجی تنظیم شده` : 'پنل خارجی تنظیم نشده';
-    } catch { el.className = 'badge'; el.textContent = 'وضعیت پنل‌ها نامشخص'; }
-  }
 
   const pages = {};
   let current = 'dashboard';
@@ -172,56 +169,39 @@
 
   // ---------------------------------------------------------- dashboard
   const ACTIONS = {
-    'user.create': 'ساخت کاربر', 'user.update': 'ویرایش کاربر', 'user.delete': 'حذف کاربر', 'user.renew': 'تمدید کاربر', 'user.provision': 'Provisioning کاربر',
-    'announcement.create': 'ایجاد اطلاعیه', 'announcement.update': 'ویرایش اطلاعیه', 'announcement.delete': 'حذف اطلاعیه',
+    'user.create': 'ساخت کاربر', 'user.update': 'ویرایش کاربر', 'user.delete': 'حذف کاربر', 'user.renew': 'تمدید کاربر',
     'config.create': 'افزودن کانفیگ', 'config.update': 'ویرایش کانفیگ', 'config.delete': 'حذف کانفیگ', 'config.bulk_create': 'افزودن گروهی کانفیگ', 'config.import': 'وارد کردن کانفیگ',
     'subscription.create': 'افزودن Subscription', 'subscription.update': 'ویرایش Subscription', 'subscription.delete': 'حذف Subscription', 'subscription.refresh': 'به‌روزرسانی Subscription',
-    'server.create': 'افزودن سرور', 'server.update': 'ویرایش سرور', 'server.delete': 'حذف سرور', 'admin.login': 'ورود مدیر', 'admin.logout': 'خروج مدیر', 'user.release_device': 'آزادسازی دستگاه کاربر',
-    'xui.provision': 'ساخت کلاینت 3X-UI', 'xui.disable_client': 'قطع کلاینت 3X-UI', 'xui.enable_client': 'فعال‌سازی کلاینت 3X-UI', 'vpn.connect_failed': 'خطای اتصال کاربر',
-  };
-  const serverState = (s) => {
-    if (!s.enabled) return ['غیرفعال', ''];
-    if (s.last_sync_error) return ['خطا در اتصال', 'bad'];
-    if (s.last_sync_at) return ['متصل', 'ok'];
-    return ['بررسی نشده', 'warn'];
+'admin.login': 'ورود مدیر', 'admin.logout': 'خروج مدیر', 'user.release_device': 'آزادسازی دستگاه کاربر',
+'vpn.connect_failed': 'خطای اتصال کاربر',
   };
 
   pages.dashboard = async () => {
     const [d, ur, ar] = await Promise.all([
       api('GET', '/api/admin/dashboard'),
-      api('GET', '/api/admin/users').catch(() => ({ users: [] })),
+      api('GET', '/api/admin/users?limit=6').catch(() => ({ users: [] })),
       api('GET', '/api/admin/audit?limit=8').catch(() => ({ logs: [] })),
     ]);
     const stat = (label, value, sub, icon, cls = '') => `<div class="card stat"><div class="stat-top"><span class="l">${esc(label)}</span><span class="stat-ic ${cls}">${ic(icon)}</span></div><div><div class="n">${value}</div><div class="s">${sub}</div></div></div>`;
-    const recentUsers = ur.users.slice(0, 6).map((u) => `<div class="list-row"><div class="main"><span class="avatar">${initial(u.username)}</span><div><strong>${esc(u.username)}</strong><small>${!u.usage_known ? 'مصرف نامشخص' : u.unlimited ? 'نامحدود' : `${fb(u.used_bytes)} از ${fb(u.quota_bytes)}`} · ${fmtDay(u.expires_at)}</small></div></div>${statusBadge(u.status)}</div>`).join('') || '<div class="list-empty">هنوز کاربری ساخته نشده</div>';
+    const recentUsers = ur.users.slice(0, 6).map((u) => `<div class="list-row"><div class="main"><span class="avatar">${initial(u.username)}</span><div><strong>${esc(u.username)}</strong><small>${u.unlimited ? 'نامحدود' : `${fb(u.used_bytes)} از ${fb(u.quota_bytes)}`} · ${fmtDay(u.expires_at)}</small></div></div>${statusBadge(u.status)}</div>`).join('') || '<div class="list-empty">هنوز کاربری ساخته نشده</div>';
     const activity = ar.logs.map((l) => `<div class="list-row"><div class="main"><span class="act-ic">${ic('activity')}</span><div><strong>${esc(ACTIONS[l.action] || l.action)}</strong><small><bdi class="mono">${esc(l.actor)}</bdi>${l.target ? ` · <bdi class="mono">${esc(l.target)}</bdi>` : ''}</small></div></div><span class="muted">${ago(l.created_at)}</span></div>`).join('') || '<div class="list-empty">رویدادی ثبت نشده</div>';
     $('#page').innerHTML = `
-      ${pageHead('داشبورد', 'نمای کلی کاربران، اشتراک‌ها و پنل‌های خارجی', `<button class="btn" id="sync-btn">${ic('refresh')}همگام‌سازی آمار</button>`)}
+      ${pageHead('داشبورد', 'نمای کلی کاربران، اشتراک‌ها و کانفیگ‌ها')}
       <div class="stats">
         ${stat('کاربران', fa(d.users.total), `${fa(d.users.online)} آنلاین · ${fa(d.users.connected_24h)} متصل در ۲۴ ساعت`, 'users')}
         ${stat('اشتراک‌های فعال', fa(d.users.ACTIVE), `${fa(d.users.EXPIRED)} منقضی · ${fa(d.users.QUOTA_EXCEEDED)} اتمام حجم`, 'check', 'ok')}
-        ${stat('پنل‌های خارجی', 'Guard · PG', 'مدیریت اتصال و آمار در بخش پنل‌ها', 'plug', 'info')}
-        ${stat('کانفیگ‌ها', fa(d.configs.enabled), `فعال از ${fa(d.configs.total)} · مصرف کل ${fb(d.total_traffic_bytes)}`, 'link', 'warn')}
+        ${stat('کانفیگ‌های فعال', fa(d.configs.enabled), `از ${fa(d.configs.total)} کانفیگ ثبت‌شده`, 'link', 'info')}
+        ${stat('مصرف ثبت‌شده', fb(d.total_traffic_bytes), 'مجموع مصرف ثبت‌شده کاربران', 'activity', 'warn')}
       </div>
-      <div class="grid-2 section">
-        <div class="card">
-          <div class="card-head"><h3>پنل‌های خارجی</h3><span class="muted">همگام‌سازی فقط خواندنی</span></div><div class="list-row"><div class="main"><span class="act-ic">${ic('plug')}</span><div><strong>Guard و PasarGuard</strong><small>اتصال و نگاشت حساب‌ها از بخش پنل‌های خارجی مدیریت می‌شود.</small></div></div><button class="btn sm" data-goto="providers">مدیریت پنل‌ها</button></div></div>
-        <div class="card">
-          <div class="card-head"><h3>وضعیت اشتراک‌ها</h3><span class="muted">بر اساس داده واقعی کاربران</span></div>
-          <div class="mini-stats"><div><span>آنلاین (۱۰ دقیقه)</span><strong>${fa(d.users.online)}</strong></div><div><span>مسدود</span><strong>${fa(d.users.BLOCKED)}</strong></div><div><span>کل مصرف</span><strong>${fb(d.total_traffic_bytes)}</strong></div></div>
-        </div>
+      <div class="card card-pad section dashboard-note">
+        <div class="section-head"><div><h3 class="m0">وضعیت سرویس</h3><div class="hint">مدیریت کاربران و کانفیگ‌ها مستقل از پنل‌های جانبی انجام می‌شود.</div></div>${badge('هسته مستقل', 'ok')}</div>
+        <div class="mini-stats"><div><span>آنلاین در ۱۰ دقیقه</span><strong>${fa(d.users.online)}</strong></div><div><span>مسدود</span><strong>${fa(d.users.BLOCKED)}</strong></div><div><span>اتصال در ۲۴ ساعت</span><strong>${fa(d.users.connected_24h)}</strong></div></div>
       </div>
       <div class="grid-2 even section">
         <div class="card"><div class="card-head"><h3>آخرین کاربران</h3><button class="btn ghost sm" data-goto="users">مشاهده همه</button></div>${recentUsers}</div>
         <div class="card"><div class="card-head"><h3>آخرین فعالیت‌ها</h3><button class="btn ghost sm" data-goto="audit">مشاهده همه</button></div>${activity}</div>
       </div>`;
     $$('#page [data-goto]').forEach((b) => b.addEventListener('click', () => go(b.dataset.goto)));
-    $('#sync-btn').addEventListener('click', guard(async () => {
-      const r = await api('POST', '/api/admin/stats/sync');
-      const total = Number(r.providers?.guard?.synced || 0) + Number(r.providers?.pasarguard?.synced || 0);
-      toast(r.skipped ? 'همگام‌سازی در حال اجراست' : `همگام‌سازی انجام شد · ${fa(total)} حساب`, r.errors?.length);
-      refreshStatus(); reload();
-    }));
   };
 
   // -------------------------------------------------------------- users
@@ -230,8 +210,8 @@
     const [g, c, sub] = await Promise.all([api('GET', '/api/admin/groups'), api('GET', '/api/admin/configs'), api('GET', '/api/admin/subscriptions')]);
     cache.groups = g.groups; cache.configs = c.configs; cache.subs = sub.subscriptions;
   }
-  const groupOptions = (sel) => `<option value="">— بدون گروه —</option>${cache.groups.map((g) => `<option value="${g.id}" ${g.id === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}`;
-  const configChecklist = (selected = []) => `<div class="checklist">${cache.configs.filter((c) => c.scope === 'users' && c.source === 'manual' && !c.subscription_id).map((c) => `
+  const groupOptions = (sel) => `<option value="">— بدون گروه —</option>${(Array.isArray(cache.groups) ? cache.groups : []).map((g) => `<option value="${g.id}" ${g.id === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}`;
+  const configChecklist = (selected = []) => `<div class="checklist">${(Array.isArray(cache.configs) ? cache.configs : []).filter((c) => c.scope === 'users').map((c) => `
       <label><input type="checkbox" name="config_ids" value="${c.id}" ${selected.includes(c.id) ? 'checked' : ''}> ${esc(c.name)} <span class="muted">${esc(c.country)} · ${esc(c.protocol)}${c.enabled ? '' : ' · غیرفعال'}</span></label>`).join('') || '<span class="muted">کانفیگی با دامنه «کاربران خاص» وجود ندارد</span>'}</div>`;
   const groupName = (id) => cache.groups.find((g) => g.id === id)?.name;
 
@@ -240,7 +220,7 @@
     const { users } = await api('GET', '/api/admin/users');
     cache.users = users;
     $('#page').innerHTML = `
-      ${pageHead('کاربران', 'مدیریت حساب‌ها، اعتبار و دسترسی کانفیگ‌ها', `<button class="btn primary" id="add-user">${ic('plus')}افزودن کاربر</button>`)}
+      ${pageHead('کاربران', 'مدیریت حساب‌ها، اشتراک‌ها و دسترسی به کانفیگ‌ها', `<button class="btn primary" id="add-user">${ic('plus')}افزودن کاربر</button>`)}
       <div class="toolbar">
         <div class="search">${ic('search')}<input id="user-q" placeholder="جستجوی نام کاربری یا یادداشت…"></div>
         <span class="spacer"></span><span class="muted" id="user-count"></span>
@@ -253,9 +233,9 @@
       $('#users-body').innerHTML = list.map((u) => `<tr>
           <td><div class="user-cell"><span class="avatar">${initial(u.username)}</span><div class="meta"><strong>${esc(u.username)}</strong>${u.note ? `<span class="sub-line trunc">${esc(u.note)}</span>` : `<span class="sub-line">آخرین اتصال: ${ago(u.last_connect_at)}</span>`}</div></div></td>
           <td class="num"><bdi>${u.unlimited ? 'نامحدود' : fmtBytes(u.quota_bytes)}</bdi><span class="sub-line">${esc(groupName(u.group_id) || 'بدون گروه')} · ${fa(u.allowed_config_count)} کانفیگ</span></td>
-          <td class="num"><bdi>${u.usage_known ? fmtBytes(u.used_bytes) : 'نامشخص'}</bdi> <span class="muted">از</span> <bdi>${u.unlimited ? 'نامحدود' : fmtBytes(u.quota_bytes)}</bdi>${usageBar(u)}</td>
+          <td class="num"><bdi>${fmtBytes(u.used_bytes)}</bdi> <span class="muted">از</span> <bdi>${u.unlimited ? 'نامحدود' : fmtBytes(u.quota_bytes)}</bdi>${usageBar(u)}</td>
           <td class="num">${fmtDay(u.expires_at)}${u.days_left != null ? `<span class="sub-line">${fa(u.days_left)} روز مانده</span>` : ''}</td>
-          <td><div class="badges">${statusBadge(u.status)}${u.online ? badge('آنلاین', 'info') : ''}${u.free_access ? badge('Free Access', 'info') : ''}</div></td>
+          <td><div class="badges">${statusBadge(u.status)}${u.online ? badge('آنلاین', 'info') : ''}</div></td>
           <td class="actions"><div class="btn-group">
             <button class="btn sm primary-soft" data-act="detail" data-id="${u.id}">${ic('eye')}مشاهده</button>
             <button class="btn sm ghost" data-act="edit" data-id="${u.id}">ویرایش</button>
@@ -288,18 +268,18 @@
       toast(released ? 'Session ریست شد؛ کاربر می‌تواند دوباره وارد شود' : 'این کاربر Session فعالی نداشت', false);
       reload();
     }
-    if (act === 'del' && confirmBox(`کاربر «${u.username}» حذف شود؟`)) { await api('DELETE', `/api/admin/users/${u.id}`); closeModal(); toast('کاربر حذف شد'); reload(); }
+    if (act === 'del' && confirmBox(`کاربر «${u.username}» حذف شود؟ این عملیات قابل بازگشت نیست.`)) { await api('DELETE', `/api/admin/users/${u.id}`); closeModal(); toast('کاربر حذف شد'); reload(); }
   }
 
   function userDetail(u) {
-    const remaining = !u.usage_known ? 'نامشخص' : u.unlimited ? 'نامحدود' : fmtBytes(Math.max(0, u.quota_bytes - u.used_bytes));
+    const remaining = u.unlimited ? 'نامحدود' : fmtBytes(Math.max(0, u.quota_bytes - u.used_bytes));
     const configs = (u.config_ids || []).map((id) => cache.configs.find((c) => c.id === id)).filter(Boolean);
     const subs = u.subscriptions || [];
     const section = (title, meta, body) => `<section class="ud-section"><header><h3>${esc(title)}</h3><span class="muted">${meta}</span></header>${body}</section>`;
     openModal(`کاربر ${u.username}`, `
       <div class="ud-head">
         <div class="ud-id"><span class="avatar lg">${initial(u.username)}</span><div><h2>${esc(u.username)}</h2>
-          <div class="badges">${statusBadge(u.status)}${u.online ? badge('آنلاین', 'info') : badge('آفلاین')}${u.free_access ? badge('Free Access', 'info') : ''}</div></div></div>
+          <div class="badges">${statusBadge(u.status)}${u.online ? badge('آنلاین', 'info') : badge('آفلاین')}</div></div></div>
         <div class="btn-group">
           <button class="btn sm" data-uact="edit">ویرایش</button>
           <button class="btn sm" data-uact="renew">تمدید / حجم</button>
@@ -309,15 +289,15 @@
         </div>
       </div>
       <div class="ud-stats">
-        <div class="ud-stat"><span>مصرف‌شده</span><strong><bdi>${u.usage_known ? fmtBytes(u.used_bytes) : 'نامشخص'}</bdi></strong><small>از ${u.unlimited ? 'نامحدود' : fb(u.quota_bytes)}</small></div>
-        <div class="ud-stat"><span>باقی‌مانده</span><strong><bdi>${remaining}</bdi></strong><small>${!u.usage_known ? 'آمار مصرف هنوز دریافت نشده' : u.unlimited ? 'بدون سقف حجم' : `${fa(Math.round(100 - usagePct(u)))}٪ از سهمیه`}</small></div>
+        <div class="ud-stat"><span>مصرف‌شده</span><strong><bdi>${fmtBytes(u.used_bytes)}</bdi></strong><small>از ${u.unlimited ? 'نامحدود' : fb(u.quota_bytes)}</small></div>
+        <div class="ud-stat"><span>باقی‌مانده</span><strong><bdi>${remaining}</bdi></strong><small>${u.unlimited ? 'بدون سقف حجم' : `${fa(Math.round(100 - usagePct(u)))}٪ از سهمیه`}</small></div>
         <div class="ud-stat"><span>انقضا</span><strong>${fmtDay(u.expires_at)}</strong><small>${u.days_left != null ? `${fa(u.days_left)} روز مانده` : 'بدون تاریخ انقضا'}</small></div>
         <div class="ud-stat"><span>اتصال</span><strong>${u.online ? 'آنلاین' : 'آفلاین'}</strong><small>آخرین اتصال: ${ago(u.last_connect_at)}</small></div>
       </div>
       ${usageBar(u, 'lg')}
-      ${section('Subscription', `${fa(subs.length)} مورد`, subs.length ? subs.map((s) => `<div class="list-row"><div class="main"><div><strong>${esc(s.name)}</strong><small>${fa(s.last_count)} کانفیگ · ${s.last_error ? 'خطا در آخرین دریافت' : s.enabled ? 'فعال' : 'غیرفعال'}</small></div></div></div><div class="list-row">${copyField(s.url, 'کپی Subscription')}</div>`).join('') : '<div class="list-empty">Subscription اختصاصی برای این کاربر ثبت نشده است</div>')}
+      ${section('Subscription', `${fa(subs.length)} مورد`, subs.length ? subs.map((s) => `<div class="list-row"><div class="main"><div><strong>${esc(s.name)}</strong><small>${fa(s.last_count)} کانفیگ · ${!s.enabled ? 'غیرفعال' : s.last_error ? 'خطا در آخرین دریافت' : s.last_invalid_count ? `فعال · ${fa(s.last_invalid_count)} لینک نامعتبر` : 'فعال'}</small></div></div></div><div class="list-row">${copyField(s.url, 'کپی Subscription')}</div>`).join('') : '<div class="list-empty">Subscription اختصاصی برای این کاربر ثبت نشده است</div>')}
       ${section('کانفیگ‌ها', `${fa(configs.length)} کانفیگ اختصاصی · ${fa(u.allowed_config_count)} در دسترس`, configs.length ? configs.map((c) => `<div class="list-row"><div class="main"><span class="act-ic">${ic('link')}</span><div><strong>${esc(c.name)}</strong><small><bdi class="mono">${esc(c.protocol)}</bdi> · <bdi class="mono">${esc(c.endpoint)}</bdi>${c.country ? ` · ${esc(c.country)}` : ''}</small></div></div><div class="btn-group">${c.enabled ? '' : badge('غیرفعال')}<button class="btn sm" data-copy="${esc(c.link || '')}">${ic('copy')}کپی کانفیگ</button></div></div>`).join('') : '<div class="list-empty">کانفیگ اختصاصی ندارد؛ کانفیگ‌های عمومی/گروهی همچنان در دسترس‌اند</div>')}
-      <div class="ud-meta"><span>ساخته‌شده: ${fmtDate(u.created_at)}</span><span>آخرین ورود به اپ: ${fmtDate(u.last_login_at)}</span>${u.note ? `<span>یادداشت: ${esc(u.note)}</span>` : ''}${u.free_access ? `<span>تخصیص دسترسی رایگان: ${fmtDate(u.free_access.assigned_at)}</span>` : ''}</div>
+      <div class="ud-meta"><span>ساخته‌شده: ${fmtDate(u.created_at)}</span><span>آخرین ورود به اپ: ${fmtDate(u.last_login_at)}</span>${u.note ? `<span>یادداشت: ${esc(u.note)}</span>` : ''}</div>
     `, null, { wide: true, noFocus: true });
     $$('#modal-body [data-uact]').forEach((b) => b.addEventListener('click', guard(async () => {
       const act = b.dataset.uact;
@@ -333,13 +313,18 @@
       <form class="grid2" novalidate>
         <div class="form-section">حساب کاربری</div>
         <label>نام کاربری<input name="username" class="ltr" value="${esc(u?.username)}" required pattern="[a-zA-Z0-9._\\-]{3,32}" title="۳ تا ۳۲ کاراکتر انگلیسی، عدد، . _ -"><span class="hint">۳ تا ۳۲ کاراکتر انگلیسی، عدد، . _ -</span></label>
-        <label>رمز عبور ${edit ? '<span class="muted">(خالی = بدون تغییر)</span>' : ''}<input name="password" class="ltr" type="text" minlength="6" ${edit ? '' : 'required'} autocomplete="new-password"><span class="hint">حداقل ۶ کاراکتر؛ برای ورود به اپ</span></label>
+        <label>رمز عبور ${edit ? '<span class="muted">(خالی = بدون تغییر)</span>' : ''}<input name="password" class="ltr" type="password" minlength="6" ${edit ? '' : 'required'} autocomplete="new-password"><span class="hint">حداقل ۶ کاراکتر؛ برای ورود به اپ</span></label>
         <div class="form-section">اشتراک</div>
         <label>حجم کل (GB) <input name="quota_gb" type="number" step="0.01" min="0" value="${u ? +(u.quota_bytes / GB).toFixed(2) : 50}"><span class="hint">۰ = نامحدود</span></label>
         ${edit ? `<label>تاریخ انقضا (میلادی)<input name="expires" type="date" class="ltr" value="${toDateInput(u.expires_at)}"><span class="hint">خالی = بدون انقضا</span></label>`
               : '<label>مدت اعتبار (روز)<input name="days" type="number" min="0" value="30"><span class="hint">۰ = بدون انقضا</span></label>'}
         <label>گروه<select name="group_id">${groupOptions(u?.group_id)}</select></label>
         <label>یادداشت<input name="note" value="${esc(u?.note)}" placeholder="اختیاری"></label>
+
+        <label class="full">لینک کانفیگ یا آدرس Subscription <span class="muted">(اختیاری — هر مورد در یک خط)</span>
+          <textarea name="direct_links" class="ltr" placeholder="https://...&#10;vless://..."></textarea>
+          <span class="hint">می‌توانید مستقیم لینک Subscription یا کانفیگ را اینجا وارد کنید تا همزمان به همین کاربر اختصاص داده شود.</span>
+        </label>
         <div class="form-section">پیشرفته</div>
         <div class="full"><div class="sub">کانفیگ‌های اختصاصی</div>${configChecklist(u?.config_ids)}</div>
         <p class="error full"></p>
@@ -355,6 +340,7 @@
         username, quota_gb: quota,
         group_id: f.group_id.value ? +f.group_id.value : null, note: f.note.value,
         config_ids: $$('input[name=config_ids]:checked', f).map((x) => +x.value),
+        direct_links: f.direct_links ? f.direct_links.value.trim() : '',
       };
       if (f.password.value) body.password = f.password.value;
       if (edit) body.expires_at = f.expires.value ? new Date(`${f.expires.value}T23:59:59`).getTime() : null;
@@ -364,7 +350,8 @@
         body.days = days;
       }
       const r = await api(edit ? 'PUT' : 'POST', edit ? `/api/admin/users/${u.id}` : '/api/admin/users', body);
-      closeModal(); toast(edit ? 'تغییرات ذخیره شد' : 'کاربر ایجاد شد'); reload();
+      const bad = !!r.direct_links?.errors?.length;
+      closeModal(); toast(`${edit ? 'تغییرات ذخیره شد' : 'کاربر ایجاد شد'}${directMsg(r.direct_links)}`, bad); reload();
     });
 
   }
@@ -374,7 +361,7 @@
         <div class="callout full">${ic('info')}<span>انقضای فعلی: <strong>${fmtDay(u.expires_at)}</strong> · حجم فعلی: <strong><bdi>${u.unlimited ? 'نامحدود' : fmtBytes(u.quota_bytes)}</bdi></strong> · مصرف: <strong><bdi>${fmtBytes(u.used_bytes)}</bdi></strong></span></div>
         <label>افزودن روز<input name="add_days" type="number" min="0" value="30"></label>
         <label>افزودن حجم (GB)<input name="add_gb" type="number" min="0" step="0.01" value="0"></label>
-        <label class="switch full"><input type="checkbox" name="reset_usage"> صفر کردن مصرف ثبت‌شده (شروع دوره جدید)</label>
+        <label class="switch full"><input type="checkbox" name="reset_usage"> صفر کردن مصرف (شروع دوره جدید)</label>
         <p class="error full"></p>
         <div class="form-actions full"><button class="btn primary" type="submit">اعمال</button></div>
       </form>`, async (f) => {
@@ -387,9 +374,9 @@
   // Presentation-only grouping. Every config stays an independent record in the backend;
   // the page just shows them under the thing that really owns them:
   //   1. configs with subscription_id        -> grouped under that Subscription
-  //   2. Legacy user-scoped configs -> grouped under that user (no subscription link)
+  //   2. Legacy imported configs assigned to exactly one user -> grouped under that user
   //   3. everything else (manual, shared)    -> listed individually
-  const subHealth = (x) => (!x.enabled ? badge('غیرفعال') : x.last_error ? `<span class="badge warn" title="${esc(x.last_error)}">خطا</span>` : x.last_fetch_at ? badge('فعال', 'ok') : badge('دریافت نشده', 'warn'));
+  const subHealth = (x) => (!x.enabled ? badge('غیرفعال') : x.last_error ? `<span class="badge warn" title="${esc(x.last_error)}">خطا</span>` : x.last_fetch_at ? `${badge('فعال', 'ok')}${x.last_invalid_count ? `<span class="badge warn" title="${fa(x.last_invalid_count)} لینک نامعتبر رد شد">${fa(x.last_invalid_count)} نامعتبر</span>` : ''}` : badge('دریافت نشده', 'warn'));
   const regionName = (() => { try { const d = new Intl.DisplayNames(['fa'], { type: 'region' }); return (cc) => { try { return d.of(cc); } catch { return cc; } }; } catch { return (cc) => cc; } })();
   /** Location label of one config, read from its own data: flag emoji in the name, then its country field, then its name. */
   function locationOf(c) {
@@ -420,7 +407,7 @@
     const groups = [];
     const used = new Set();
     for (const s of cache.subs) {
-      const configs = cache.configs.filter((c) => c.subscription_id === s.id);
+      const configs = (Array.isArray(cache.configs) ? cache.configs : []).filter((c) => c.subscription_id === s.id);
       configs.forEach((c) => used.add(c.id));
       const owners = s.scope === 'users' ? usernames(s.user_ids) : [];
       groups.push({ key: `s${s.id}`, kind: 'sub', sub: s, configs,
@@ -430,7 +417,7 @@
     }
     const byUser = new Map();
     for (const c of cache.configs) {
-      if (used.has(c.id) || c.source !== 'xui' || c.scope !== 'users' || c.user_ids.length !== 1) continue;
+      if (used.has(c.id) || c.source !== 'legacy' || c.scope !== 'users' || c.user_ids.length !== 1) continue;
       const uid = c.user_ids[0];
       if (!byUser.has(uid)) byUser.set(uid, []);
       byUser.get(uid).push(c); used.add(c.id);
@@ -439,7 +426,7 @@
       const user = cache.users.find((u) => u.id === uid);
       groups.push({ key: `u${uid}`, kind: 'user', user, configs, title: user?.username || `کاربر #${uid}`, subtitle: '', scope: 'کاربر خاص · ۱ کاربر', url: '' });
     }
-    const standalone = cache.configs.filter((c) => !used.has(c.id));
+    const standalone = (Array.isArray(cache.configs) ? cache.configs : []).filter((c) => !used.has(c.id));
     return { groups, standalone };
   }
   const groupStatus = (g) => {
@@ -472,16 +459,13 @@
     </div>`;
   }
   /** One config inside a group's detail view, with its own actions. */
-  const configRow = (c) => {
-    const l = locationOf(c), derived = c.source === 'subscription' || !!c.subscription_id;
-    return `<div class="list-row cfg-row" data-cid="${c.id}">
+  const configRow = (c) => { const l = locationOf(c); return `<div class="list-row cfg-row" data-cid="${c.id}">
       <div class="main"><span class="loc-flag">${l.flag || ic('link')}</span><div><strong>${esc(l.label)}</strong><small><bdi class="mono">${esc(c.protocol)}</bdi> · <bdi class="mono">${esc(c.endpoint)}</bdi> · اولویت ${fa(c.priority)}${l.label !== c.name ? ` · ${esc(c.name)}` : ''}</small></div></div>
-      <div class="btn-group">${derived ? badge('مشتق‌شده از Subscription') : c.enabled ? badge('فعال', 'ok') : badge('غیرفعال')}
+      <div class="btn-group">${c.enabled ? badge('فعال', 'ok') : badge('غیرفعال')}
         <button class="btn sm ghost" data-copy="${esc(c.link || '')}">کپی</button>
-        ${derived ? '' : `<button class="btn sm ghost" data-cact="edit">ویرایش</button>
+        <button class="btn sm ghost" data-cact="edit">ویرایش</button>
         <button class="btn sm ghost" data-cact="toggle">${c.enabled ? 'غیرفعال' : 'فعال'}</button>
-        <button class="btn sm ghost" data-cact="del">حذف</button>`}</div></div>`;
-  };
+        <button class="btn sm ghost" data-cact="del">حذف</button></div></div>`; };
 
   async function configAction(act, c) {
     if (act === 'edit') { closeModal(); configForm(c); return false; }
@@ -517,7 +501,7 @@
         <div class="section-head"><div><h2>کانفیگ‌های مستقل</h2><p>کانفیگ‌های دستی یا اشتراکی که به Subscription یا کاربر مشخصی تعلق ندارند</p></div><span class="badge plain">${fa(standalone.length)} کانفیگ</span></div>
         <div class="table-wrap"><table class="compact"><thead><tr><th>نام</th><th>منبع</th><th>پروتکل</th><th>سرور</th><th>تخصیص</th><th>اولویت</th><th>وضعیت</th><th class="actions">عملیات</th></tr></thead><tbody id="cfg-body">
         ${standalone.map((c) => `<tr><td><strong>${esc(c.name)}</strong>${c.country ? `<span class="sub-line">${esc(c.country)}</span>` : ''}</td>
-          <td><span class="badge plain ${c.source === 'xui' ? 'brand' : c.source === 'subscription' ? 'info' : ''}">${SOURCE[c.source] || 'دستی'}</span></td>
+          <td><span class="badge plain ${c.source === 'legacy' ? 'brand' : c.source === 'subscription' ? 'info' : ''}">${SOURCE[c.source] || 'دستی'}</span></td>
           <td><bdi class="mono">${esc(c.protocol)}</bdi></td><td class="cell-trunc"><bdi class="mono trunc" title="${esc(c.endpoint)}">${esc(c.endpoint)}</bdi></td>
           <td>${SCOPE[c.scope]}<span class="sub-line">${esc(target(c))}</span></td>
           <td class="num">${fa(c.priority)}</td>
@@ -554,13 +538,13 @@
     const s = g.sub;
     openModal(g.kind === 'sub' ? `Subscription · ${g.title}` : `کانفیگ‌های ${g.title}`, `
       <div class="ud-stats">
-        <div class="ud-stat"><span>وضعیت</span><strong>${s ? (s.enabled ? (s.last_error ? 'خطا' : 'فعال') : 'غیرفعال') : `${fa(g.configs.filter((c) => c.enabled).length)} فعال`}</strong><small class="trunc">${esc(s?.last_error || (s ? `آخرین دریافت: ${fa(s.last_count)} کانفیگ` : 'کانفیگ دستی'))}</small></div>
+        <div class="ud-stat"><span>وضعیت</span><strong>${s ? (!s.enabled ? 'غیرفعال' : s.last_error ? 'خطا' : 'فعال') : `${fa(g.configs.filter((c) => c.enabled).length)} فعال`}</strong><small class="trunc">${esc(s?.last_error || (s?.last_invalid_count ? `${fa(s.last_invalid_count)} لینک نامعتبر در آخرین دریافت` : s ? `آخرین دریافت: ${fa(s.last_count)} کانفیگ` : 'کانفیگ دستی'))}</small></div>
         <div class="ud-stat"><span>کانفیگ‌ها</span><strong>${fa(g.configs.length)}</strong><small>${fa(g.configs.filter((c) => !c.enabled).length)} غیرفعال</small></div>
-        <div class="ud-stat"><span>آخرین به‌روزرسانی</span><strong>${s ? ago(s.last_fetch_at) : '—'}</strong><small>${s ? fmtDate(s.last_fetch_at) : 'کانفیگ اختصاصی کاربر'}</small></div>
+        <div class="ud-stat"><span>آخرین به‌روزرسانی</span><strong>${s ? ago(s.last_fetch_at) : '—'}</strong><small>${s ? fmtDate(s.last_fetch_at) : 'کانفیگ واردشده'}</small></div>
         <div class="ud-stat"><span>تخصیص</span><strong class="trunc">${esc(g.scope.split(' · ')[0])}</strong><small class="trunc">${esc(s && s.scope === 'users' ? usernames(s.user_ids).join('، ') || '—' : g.scope.split(' · ')[1] || g.title)}</small></div>
       </div>
       ${g.url ? `<section class="ud-section"><header><h3>لینک Subscription</h3><span class="muted">آدرس واقعی ذخیره‌شده</span></header><div class="list-row">${copyField(g.url, 'کپی لینک')}</div></section>` : ''}
-      <section class="ud-section"><header><h3>کانفیگ‌ها</h3><span class="muted">${fa(g.configs.length)} مورد · کانفیگ‌های Subscription از منبع اصلی مدیریت می‌شوند</span></header>
+      <section class="ud-section"><header><h3>کانفیگ‌ها</h3><span class="muted">${fa(g.configs.length)} مورد · هر کدام جدا قابل مدیریت</span></header>
         <div id="group-configs">${g.configs.map(configRow).join('') || '<div class="list-empty">کانفیگی در این گروه نیست</div>'}</div>
       </section>
       ${s ? `<div class="form-actions"><button class="btn primary" id="sub-refresh">${ic('refresh')}به‌روزرسانی الان</button><button class="btn" id="sub-edit">ویرایش Subscription</button><span class="spacer"></span><button class="btn danger" id="sub-del">حذف</button></div>` : ''}
@@ -585,7 +569,7 @@
     <div class="form-section">تخصیص</div>
     <label>دامنه تخصیص<select name="scope">${Object.entries(SCOPE).map(([k, v]) => `<option value="${k}" ${(c?.scope || 'users') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <div class="full" data-scope="users"><div class="sub">کاربران</div><div class="checklist">${cache.users.map((u) => `<label><input type="checkbox" name="user_ids" value="${u.id}" ${c?.user_ids?.includes(u.id) ? 'checked' : ''}> ${esc(u.username)}</label>`).join('') || '<span class="muted">کاربری نیست</span>'}</div></div>
-    <div class="full" data-scope="groups"><div class="sub">گروه‌ها</div><div class="checklist">${cache.groups.map((g) => `<label><input type="checkbox" name="group_ids" value="${g.id}" ${c?.group_ids?.includes(g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('') || '<span class="muted">گروهی نیست</span>'}</div></div>`;
+    <div class="full" data-scope="groups"><div class="sub">گروه‌ها</div><div class="checklist">${(Array.isArray(cache.groups) ? cache.groups : []).map((g) => `<label><input type="checkbox" name="group_ids" value="${g.id}" ${c?.group_ids?.includes(g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('') || '<span class="muted">گروهی نیست</span>'}</div></div>`;
   function bindScope(f) {
     const upd = () => $$('[data-scope]', f).forEach((el) => el.classList.toggle('hidden', el.dataset.scope !== f.scope.value));
     f.scope.addEventListener('change', upd); upd();
@@ -663,6 +647,7 @@
   }
   const importBody = (f) => {
     const b = { text: f.text.value, country: f.country.value.trim(), priority: +f.priority.value || 0, enabled: f.enabled.checked, ...assignBody(f) };
+    delete b.server_id;
     if (f.name.value.trim()) b.name = f.name.value.trim();
     return b;
   };
@@ -692,6 +677,7 @@
         <div class="form-actions full"><button class="btn primary" type="submit">${edit ? 'ذخیره و به‌روزرسانی' : 'افزودن و دریافت'}</button></div>
       </form>`, async (f) => {
       const body = { name: f.name.value.trim(), country: f.country.value.trim(), url: f.url.value.trim(), priority: +f.priority.value || 0, enabled: f.enabled.checked, ...assignBody(f) };
+      delete body.server_id;
       const r = await api(edit ? 'PUT' : 'POST', edit ? `/api/admin/subscriptions/${x.id}` : '/api/admin/subscriptions', body);
       closeModal(); toast(subMsg(r.refresh), !r.refresh.ok); reload();
     });
@@ -743,232 +729,70 @@
     }));
   };
 
-  // ---------------------------------------------------------- providers
-  pages.providers = async () => {
-    const [usersRes, guardStatus, pgStatus, guardMaps, pgMaps] = await Promise.all([
-      api('GET', '/api/admin/users'),
-      api('GET', '/api/admin/guard/status'),
-      api('GET', '/api/admin/pasarguard/status'),
-      api('GET', '/api/admin/guard/mappings'),
-      api('GET', '/api/admin/pasarguard/mappings'),
-    ]);
-    const users = usersRes.users || [];
-    const loadExternal = async (provider, configured) => {
-      if (!configured) return [];
-      try { return (await api('GET', `/api/admin/${provider}/users`)).users || []; }
-      catch (e) { return { error: e.message }; }
-    };
-    const [guardUsers, pgUsers] = await Promise.all([
-      loadExternal('guard', guardStatus.configured),
-      loadExternal('pasarguard', pgStatus.configured),
-    ]);
-    const maps = { guard: guardMaps.mappings || [], pasarguard: pgMaps.mappings || [] };
-    const ext = { guard: Array.isArray(guardUsers) ? guardUsers : [], pasarguard: Array.isArray(pgUsers) ? pgUsers : [] };
-    const errors = { guard: guardUsers.error || '', pasarguard: pgUsers.error || '' };
-    const statuses = { guard: guardStatus, pasarguard: pgStatus };
-    const providerCard = (key, title, description, status, rows) => {
-      const isGuard = key === 'guard';
-      const idField = isGuard ? 'guard_subscription_id' : 'pasarguard_user_id';
-      const inputField = isGuard ? 'guard_subscription_id' : 'pasarguard_user_id';
-      const statusText = status.configured ? 'تنظیم شده' : 'تنظیم نشده';
-      const table = users.map((u) => {
-        const m = maps[key].find((x) => Number(x.user_id) === Number(u.id));
-        const selected = m ? String(m[idField]) : '';
-        const options = ext[key].map((x) => {
-          const id = String(x.id);
-          const label = isGuard ? (x.username || id) : id;
-          const meta = isGuard ? (x.enabled ? 'فعال' : 'غیرفعال') : (x.status || '');
-          return `<option value="${esc(id)}" ${id === selected ? 'selected' : ''}>${esc(label)} · ${esc(meta)}</option>`;
-        }).join('');
-        let usageInfo = '—';
-        if (m && !m.synced_at) usageInfo = 'در انتظار همگام‌سازی';
-        else if (m && isGuard) usageInfo = `عدد گزارش‌شده API: ${fa(m.traffic_usage_raw ?? m.total_usage_raw ?? 0)} · ۷ روز`;
-        else if (m) usageInfo = `مصرف: ${fmtBytes(m.used_traffic_bytes || 0)} · سقف: ${m.data_limit_bytes ? fmtBytes(m.data_limit_bytes) : 'نامحدود'}`;
-        const expiry = !m ? '' : isGuard ? (m.expired_at || '—') : (m.expire_at ? fmtDay(m.expire_at) : 'بدون انقضا');
-        return `<tr>
-          <td><strong>${esc(u.username)}</strong><small class="sub-line">#${fa(u.id)}</small></td>
-          <td><select class="provider-map-select" data-provider="${key}" data-user="${u.id}" ${!status.configured || errors[key] ? 'disabled' : ''}>
-            <option value="">— انتخاب حساب خارجی —</option>${options}
-          </select></td>
-          <td>${m ? badge('متصل', 'ok') : badge('بدون نگاشت')}</td>
-          <td><small>${esc(usageInfo)}</small>${expiry ? `<small class="sub-line">انقضا: ${esc(expiry)}</small>` : ''}</td>
-          <td>${m ? `<button class="btn sm ghost" data-unmap-provider="${key}" data-user="${u.id}">حذف نگاشت</button>` : ''}</td>
-        </tr>`;
-      }).join('');
-      return `<section class="card card-pad">
-        <div class="section-head"><div><h3 class="m0">${title}</h3><div class="hint">${description}</div></div>${badge(statusText, status.configured ? 'ok' : 'warn')}</div>
-        <form class="provider-settings-form" data-provider="${key}">
-          <div class="form-grid">
-            <label class="full">آدرس پایه HTTPS<input name="base_url" class="ltr" type="url" required placeholder="https://panel.example.com" value="${esc(status.base_url || '')}"></label>
-            <label class="full">کلید API<input name="api_key" class="ltr" type="password" autocomplete="new-password" placeholder="${status.configured ? 'برای حفظ کلید فعلی خالی بگذارید' : 'کلید API'}" ${status.configured ? '' : 'required'}></label>
-          </div>
-          <div class="form-actions"><button class="btn primary" type="submit">ذخیره و بررسی اتصال</button><button class="btn" type="button" data-provider-sync="${key}" ${!status.configured ? 'disabled' : ''}>همگام‌سازی آمار</button></div>
-          <p class="hint">آخرین همگام‌سازی: ${status.last_sync_at ? fmtDate(status.last_sync_at < 1e12 ? status.last_sync_at * 1000 : status.last_sync_at) : 'هنوز انجام نشده'} · تعداد نگاشت: ${fa(status.mapping_count || 0)}</p>
-          ${errors[key] ? `<p class="error">${esc(errors[key])}</p>` : ''}
-        </form>
-        <div class="table-wrap section"><table class="compact"><thead><tr><th>کاربر XNET</th><th>حساب پنل</th><th>وضعیت</th><th>مصرف / انقضا</th><th></th></tr></thead><tbody>${table || '<tr><td colspan="5" class="empty">کاربری ثبت نشده است</td></tr>'}</tbody></table></div>
-        ${status.configured && !ext[key].length && !errors[key] ? '<p class="hint">حسابی از پنل خارجی دریافت نشد.</p>' : ''}
-      </section>`;
-    };
-    $('#page').innerHTML = `${pageHead('پنل‌های خارجی', 'اتصال مستقل Guard و PasarGuard برای مشاهده و همگام‌سازی آمار؛ این ارتباط‌ها فقط خواندنی هستند.')}
-      <div class="settings-grid">
-        ${providerCard('guard', 'Guard', 'دریافت اشتراک‌ها و آمار مصرف کاربران', statuses.guard, maps.guard)}
-        ${providerCard('pasarguard', 'PasarGuard', 'دریافت کاربران و آمار ترافیک', statuses.pasarguard, maps.pasarguard)}
-      </div>`;
-    $$('#page .provider-settings-form').forEach((form) => form.addEventListener('submit', guard(async (e) => {
-      e.preventDefault();
-      const key = form.dataset.provider, data = new FormData(form);
-      await api('PUT', `/api/admin/${key}/settings`, { base_url: data.get('base_url').trim(), api_key: data.get('api_key').trim() });
-      toast('اتصال با موفقیت بررسی و ذخیره شد'); reload();
-    })));
-    $('#page').addEventListener('click', guard(async (e) => {
-      const sync = e.target.closest('[data-provider-sync]');
-      if (sync) {
-        const key = sync.dataset.providerSync;
-        const r = await api('POST', `/api/admin/${key}/sync`);
-        toast(`همگام‌سازی انجام شد · ${fa(r.synced || 0)} موفق · ${fa(r.missing || 0)} پیدا نشد`);
-        reload(); return;
-      }
-      const unmap = e.target.closest('[data-unmap-provider]');
-      if (unmap) {
-        await api('DELETE', `/api/admin/${unmap.dataset.unmapProvider}/mappings/${unmap.dataset.user}`);
-        toast('نگاشت حذف شد'); reload();
-      }
-    }));
-    $('#page').addEventListener('change', guard(async (e) => {
-      const select = e.target.closest('.provider-map-select');
-      if (!select || !select.value) return;
-      const key = select.dataset.provider, userId = select.dataset.user;
-      const field = key === 'guard' ? 'guard_subscription_id' : 'pasarguard_user_id';
-      await api('PUT', `/api/admin/${key}/mappings/${userId}`, { [field]: select.value });
-      toast('نگاشت کاربر ذخیره شد'); reload();
-    }));
-  };
-
-  // -------------------------------------------------------- free access
-  pages['free-access'] = async () => {
-    const [{ configs }, free] = await Promise.all([
-      api('GET', '/api/admin/configs'),
-      api('GET', '/api/admin/free-access'),
-    ]);
-    const poolIds = new Set(free.configs.map((x) => x.config_id));
-    const available = configs.filter((x) => !poolIds.has(x.id) && x.source === 'manual' && !x.subscription_id && x.scope === 'users');
-    $('#page').innerHTML = `
-      ${pageHead('دسترسی رایگان', 'مدیریت ثبت‌نام آزاد و تخصیص خودکار کانفیگ به کاربران جدید')}
-      <div class="card free-access-card">
-        <form id="free-settings" class="grid2">
-          <div class="form-section">تنظیمات ثبت‌نام</div>
-          <label class="switch full"><input type="checkbox" name="enabled" ${free.enabled ? 'checked' : ''}> فعال‌سازی ثبت‌نام رایگان در اپ</label>
-          <label>حجم اولیه هر حساب (GB)<input name="quota" type="number" min="0" max="1000000" step="0.1" value="${free.quota_gb}"><span class="hint">۰ = بدون محدودیت حجم</span></label>
-          <label>مدت اعتبار (روز)<input name="days" type="number" min="1" max="36500" step="1" value="${free.days}"></label>
-          <div class="form-actions full"><button class="btn primary" type="submit">ذخیره تنظیمات</button></div>
-        </form>
-      </div>
-      <div class="section-head"><div><h2>مخزن کانفیگ‌های رایگان</h2><p>هر حساب جدید فقط یک کانفیگ از این فهرست دریافت می‌کند؛ تخصیص برای همان حساب ثابت می‌ماند.</p></div></div>
-      <div class="card free-access-card">
-        <form id="free-add" class="grid2">
-          <label class="full">انتخاب کانفیگ
-            <select name="config_id" required>
-              <option value="">انتخاب کنید…</option>
-              ${available.map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(x.protocol)} · ${esc(x.endpoint)}</option>`).join('')}
-            </select>
-          </label>
-          <label>حداکثر تعداد تخصیص<input name="capacity" type="number" min="1" max="1000000" value="100" required></label>
-          <div class="form-actions"><button class="btn primary" type="submit" ${available.length ? '' : 'disabled'}>${ic('plus')}افزودن به مخزن</button></div>
-        </form>
-      </div>
-      <div class="table-wrap"><table class="compact"><thead><tr><th>کانفیگ</th><th>پروتکل</th><th>تخصیص</th><th>ظرفیت</th><th>وضعیت</th><th class="actions">عملیات</th></tr></thead><tbody>
-        ${free.configs.map((x) => `<tr>
-          <td><strong>${esc(x.name)}</strong><small class="sub-line">${esc(x.country || x.config_id)}</small></td>
-          <td><bdi>${esc(x.protocol)}</bdi></td>
-          <td class="num">${fa(x.assigned)}<span class="sub-line">${fa(x.active_assigned)} فعال</span></td>
-          <td><input class="free-capacity" data-id="${x.config_id}" type="number" min="1" max="1000000" value="${x.capacity}"></td>
-          <td>${x.enabled && x.config_enabled ? badge('فعال','ok') : badge('غیرفعال')}</td>
-          <td class="actions"><div class="btn-group">
-            <button class="btn sm ghost" data-free-act="save" data-id="${x.config_id}">ذخیره</button>
-            <button class="btn sm ghost" data-free-act="toggle" data-id="${x.config_id}" data-enabled="${x.enabled ? '1':'0'}">${x.enabled ? 'خاموش‌کردن' : 'فعال‌کردن'}</button>
-            <button class="btn sm danger" data-free-act="del" data-id="${x.config_id}" ${x.assigned ? 'disabled title="به کاربران تخصیص داده شده"' : ''}>حذف</button>
-          </div></td>
-        </tr>`).join('') || '<tr><td colspan="6" class="empty">هنوز کانفیگی به مخزن رایگان اضافه نشده است</td></tr>'}
-      </tbody></table></div>
-      <p class="hint">ثبت‌نام به‌صورت پیش‌فرض خاموش است. ابتدا کانفیگ‌های مناسب را اضافه و محدودیت‌ها را تنظیم کن، سپس ثبت‌نام را فعال کن.</p>`;
-    $('#free-settings').addEventListener('submit', guard(async (e) => {
-      e.preventDefault(); const form = e.currentTarget;
-      const quota = Number(form.quota.value), days = Number(form.days.value);
-      if (!Number.isFinite(quota) || quota < 0 || !Number.isInteger(days) || days < 1) throw new Error('حجم یا مدت اعتبار نامعتبر است');
-      await api('PUT','/api/admin/settings',{free_registration_enabled:form.enabled.checked,free_access_quota_gb:quota,free_access_days:days});
-      toast('تنظیمات دسترسی رایگان ذخیره شد'); reload();
-    }));
-    $('#free-add').addEventListener('submit', guard(async (e) => {
-      e.preventDefault(); const form = e.currentTarget;
-      await api('POST','/api/admin/free-access/configs',{config_id:+form.config_id.value,capacity:+form.capacity.value});
-      toast('کانفیگ به مخزن رایگان اضافه شد'); reload();
-    }));
-    $('#page').addEventListener('click', guard(async (e) => {
-      const b = e.target.closest('[data-free-act]'); if (!b) return;
-      const id = +b.dataset.id, act = b.dataset.freeAct;
-      if (act === 'save') {
-        const capacity = +$('.free-capacity[data-id="' + id + '"]').value;
-        await api('PUT',`/api/admin/free-access/configs/${id}`,{capacity});
-      } else if (act === 'toggle') {
-        await api('PUT',`/api/admin/free-access/configs/${id}`,{enabled:b.dataset.enabled !== '1'});
-      } else if (act === 'del') {
-        if (!confirmBox('این کانفیگ از مخزن رایگان حذف شود؟')) return;
-        await api('DELETE',`/api/admin/free-access/configs/${id}`);
-      }
-      toast('تغییرات ذخیره شد'); reload();
-    }));
-  };
-
-  // ------------------------------------------------------ announcements
   pages.announcements = async () => {
-    const { announcements } = await api('GET', '/api/admin/announcements');
-    const kinds = { info: 'اطلاع‌رسانی', update: 'به‌روزرسانی', offer: 'پیشنهاد ویژه', urgent: 'فوری' };
-    const state = (x) => x.enabled ? badge('فعال', 'ok') : badge('غیرفعال');
-    $('#page').innerHTML = `
-      ${pageHead('اطلاعیه‌ها', 'مدیریت پیام‌هایی که در صفحه اصلی اپ XNET نمایش داده می‌شوند', `<button class="btn primary" id="add-announcement">${ic('plus')}اطلاعیه جدید</button>`)}
-      <div class="table-wrap"><table class="compact"><thead><tr><th>عنوان</th><th>نوع</th><th>وضعیت</th><th>انتشار</th><th>انقضا</th><th class="actions">عملیات</th></tr></thead><tbody id="ann-body">
-      ${announcements.map((x) => `<tr>
-        <td><strong>${esc(x.title)}</strong><small class="sub-line">${esc(x.body.slice(0, 110))}${x.body.length > 110 ? '…' : ''}</small></td>
-        <td>${esc(kinds[x.kind] || x.kind)}</td><td>${state(x)}</td>
-        <td class="num">${x.starts_at ? fmtDate(x.starts_at) : 'بلافاصله'}</td>
-        <td class="num">${x.ends_at ? fmtDate(x.ends_at) : 'بدون انقضا'}</td>
-        <td class="actions"><div class="btn-group"><button class="btn sm ghost" data-act="edit" data-id="${x.id}">ویرایش</button><button class="btn sm ghost" data-act="del" data-id="${x.id}">حذف</button></div></td>
-      </tr>`).join('') || '<tr><td colspan="6" class="empty">هنوز اطلاعیه‌ای ثبت نشده است</td></tr>'}
-      </tbody></table></div>`;
-    const form = (x) => openModal(x ? 'ویرایش اطلاعیه' : 'اطلاعیه جدید', `
+    const [{ announcements }, { users }] = await Promise.all([
+      api('GET', '/api/admin/announcements'),
+      api('GET', '/api/admin/users')
+    ]);
+    const form = (a = {}) => `
       <form>
-        <div class="form-grid">
-          <label class="full">عنوان<input name="title" maxlength="100" required value="${esc(x?.title || '')}" placeholder="مثلاً به‌روزرسانی زیرساخت"></label>
-          <label class="full">متن اطلاعیه<textarea name="body" rows="5" maxlength="4000" required>${esc(x?.body || '')}</textarea></label>
-          <label>نوع اطلاعیه<select name="kind">
-            <option value="info" ${x?.kind === 'info' ? 'selected' : ''}>اطلاع‌رسانی</option>
-            <option value="update" ${x?.kind === 'update' ? 'selected' : ''}>به‌روزرسانی</option>
-            <option value="offer" ${x?.kind === 'offer' ? 'selected' : ''}>پیشنهاد ویژه</option>
-            <option value="urgent" ${x?.kind === 'urgent' ? 'selected' : ''}>فوری</option>
-          </select></label>
-          <label>تاریخ شروع (اختیاری)<input name="starts_at" type="date" value="${x?.starts_at ? toDateInput(x.starts_at) : ''}"></label>
-          <label>تاریخ انقضا (اختیاری)<input name="ends_at" type="date" value="${x?.ends_at ? toDateInput(x.ends_at) : ''}"></label>
-          <label class="toggle-row"><input name="enabled" type="checkbox" ${x?.enabled === false ? '' : 'checked'}><span>انتشار فعال باشد</span></label>
-        </div>
-        <p class="hint">اطلاعیه فوری می‌تواند هنگام ورود کاربر به اپ به‌صورت برجسته نمایش داده شود. تاریخ‌ها بر اساس ساعت محلی پنل تفسیر می‌شوند.</p>
-        <p class="error"></p><div class="form-actions"><button class="btn primary" type="submit">ذخیره اطلاعیه</button></div>
-      </form>`, async (f) => {
-        const stamp = (v) => v ? new Date(v + 'T00:00:00').getTime() : null;
-        const payload = { title: f.title.value.trim(), body: f.body.value.trim(), kind: f.kind.value,
-          enabled: f.enabled.checked, starts_at: stamp(f.starts_at.value), ends_at: stamp(f.ends_at.value) };
-        await api(x ? 'PUT' : 'POST', x ? `/api/admin/announcements/${x.id}` : '/api/admin/announcements', payload);
-        closeModal(); reload();
-      }, { wide: true });
-    $('#add-announcement').addEventListener('click', () => form(null));
-    $('#ann-body').addEventListener('click', guard(async (e) => {
-      const b = e.target.closest('button[data-act]'); if (!b) return;
-      const x = announcements.find((n) => n.id === +b.dataset.id); if (!x) return;
-      if (b.dataset.act === 'edit') form(x);
-      if (b.dataset.act === 'del' && confirmBox(`اطلاعیه «${x.title}» حذف شود؟`)) {
-        await api('DELETE', `/api/admin/announcements/${x.id}`); reload();
+        <label>عنوان</label>
+        <input name="title" maxlength="160" required value="${esc(a.title || '')}">
+        <label>متن اطلاعیه</label>
+        <textarea name="body" maxlength="5000" required rows="5">${esc(a.body || '')}</textarea>
+        <label>مخاطبان</label>
+        <select name="scope">
+          <option value="all" ${a.scope !== 'users' ? 'selected' : ''}>همه کاربران</option>
+          <option value="users" ${a.scope === 'users' ? 'selected' : ''}>کاربران انتخابی</option>
+        </select>
+        <div class="checklist">${users.map(u => `
+          <label><input type="checkbox" name="user_ids" value="${u.id}" ${(a.user_ids || []).some(id => +id === +u.id) ? 'checked' : ''}>
+          <span>${esc(u.username)}</span></label>`).join('')}</div>
+        <label><input type="checkbox" name="enabled" ${Number(a.enabled) === 0 ? '' : 'checked'}> فعال باشد</label>
+        <p class="error"></p>
+        <div class="form-actions"><button class="btn primary" type="submit">ذخیره</button></div>
+      </form>`;
+    const edit = (a) => openModal(a ? 'ویرایش اطلاعیه' : 'اطلاعیه جدید', form(a), async f => {
+      const scope = f.elements.scope.value;
+      const user_ids = $$('input[name="user_ids"]:checked', f).map(x => +x.value);
+      if (scope === 'users' && !user_ids.length) throw Error('حداقل یک کاربر انتخاب کنید');
+      const data = {
+        title: f.elements.title.value.trim(),
+        body: f.elements.body.value.trim(),
+        scope, user_ids, enabled: f.elements.enabled.checked
+      };
+      if (!data.title || !data.body) throw Error('عنوان و متن الزامی است');
+      await api(a ? 'PUT' : 'POST', a ? `/api/admin/announcements/${a.id}` : '/api/admin/announcements', data);
+      closeModal(); toast('اطلاعیه ذخیره شد'); reload();
+    }, { wide: true });
+    $('#page').innerHTML = `${pageHead('اطلاعیه‌ها', 'مدیریت اطلاعیه‌های عمومی و اختصاصی')}
+      <div class="toolbar"><button class="btn primary" id="add-ann">اطلاعیه جدید</button></div>
+      <div class="table-wrap"><table class="compact"><thead><tr><th>عنوان</th><th>مخاطب</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
+      ${announcements.map(a => `<tr>
+        <td><strong>${esc(a.title)}</strong><div class="sub-line">${esc(a.body)}</div></td>
+        <td>${a.scope === 'all' ? 'همه کاربران' : 'کاربران انتخابی'}</td>
+        <td>${a.enabled ? 'فعال' : 'غیرفعال'}</td>
+        <td class="ann-actions-cell"><div class="ann-actions">
+          <button type="button" class="btn ann-btn" data-edit="${a.id}">ویرایش</button>
+          <button type="button" class="btn ann-btn" data-toggle="${a.id}">${a.enabled ? 'غیرفعال‌کردن' : 'فعال‌کردن'}</button>
+          <button type="button" class="btn danger ann-btn" data-del="${a.id}">حذف</button>
+        </div></td>
+      </tr>`).join('') || '<tr><td colspan="4" class="empty">اطلاعیه‌ای ثبت نشده</td></tr>'}
+      </tbody></table></div>`;
+    $('#add-ann').onclick = () => edit();
+    $$('[data-edit]', $('#page')).forEach(b => b.onclick = () => edit(announcements.find(a => a.id === +b.dataset.edit)));
+    $$('[data-toggle]', $('#page')).forEach(b => b.onclick = async () => {
+      const a = announcements.find(x => x.id === +b.dataset.toggle);
+      await api('PUT', `/api/admin/announcements/${a.id}`, { enabled: !a.enabled });
+      toast('وضعیت تغییر کرد'); reload();
+    });
+    $$('[data-del]', $('#page')).forEach(b => b.onclick = async () => {
+      const a = announcements.find(x => x.id === +b.dataset.del);
+      if (confirmBox(`اطلاعیه «${a.title}» حذف شود؟`)) {
+        await api('DELETE', `/api/admin/announcements/${a.id}`);
+        toast('اطلاعیه حذف شد'); reload();
       }
-    }));
+    });
   };
 
   // -------------------------------------------------------------- audit
@@ -981,14 +805,121 @@
   };
 
   // ----------------------------------------------------------- settings
+  // ---------------------------------------------------------- Free Access
+  pages['free-access'] = async () => {
+    const r = await api('GET', '/api/admin/free-access');
+    const s = r.settings || {};
+    $('#page').innerHTML = `
+      ${pageHead('دسترسی رایگان', 'مدیریت لینک اشتراک و ثبت‌نام خودکار')}
+      <div class="card card-pad section">
+        <div class="section-head"><div><h3 class="m0">تنظیمات ثبت‌نام</h3><div class="hint">ثبت‌نام عمومی تا زمان آماده‌بودن مخزن خاموش بماند.</div></div>${badge(s.enabled ? 'ثبت‌نام فعال' : 'ثبت‌نام غیرفعال', s.enabled ? 'ok' : 'warn')}</div>
+        <form id="fa-settings" class="form-grid">
+          <label class="check-row"><input type="checkbox" name="enabled" ${s.enabled ? 'checked' : ''}> فعال‌سازی ثبت‌نام عمومی رایگان</label>
+          <label>مدت اعتبار (روز)<input type="number" name="days" min="1" max="36500" value="${esc(s.days ?? 7)}" required></label>
+          <label>حجم هدف (GB)<input type="number" name="quota_gb" min="0" max="1000000" step="0.1" value="${esc(s.quota_gb ?? 5)}" required></label>
+          <div class="hint fa-full">توجه: لینک‌های مستقل فعلاً مصرف را به XNET گزارش نمی‌کنند؛ بنابراین مدت اعتبار اعمال می‌شود، اما حجم تا اتصال منبع آمار، قطع خودکار ندارد.</div>
+          <div class="form-actions fa-full"><button class="btn primary" type="submit">ذخیره تنظیمات</button></div>
+          <p class="error fa-full" id="fa-settings-error"></p>
+        </form>
+      </div>
+      <div class="card card-pad section">
+        <div class="section-head"><div><h3 class="m0">منابع اشتراک رایگان</h3><div class="hint">فقط لینک Subscription مدیریت می‌شود؛ کانفیگ‌های معتبر آن خودکار دریافت و هر ۳۰ دقیقه همگام‌سازی می‌شوند.</div></div></div>
+        <form id="fa-source-add" class="form-grid">
+          <label>نام منبع<input name="name" maxlength="100" placeholder="مثلاً Free Subscription" required></label>
+          <label class="fa-full">لینک اشتراک HTTPS<input name="url" type="url" maxlength="2048" placeholder="https://example.com/sub/..." required></label>
+          <div class="form-actions"><button class="btn primary" type="submit">افزودن و دریافت اشتراک</button></div>
+          <p class="error fa-full" id="fa-source-error"></p>
+        </form>
+        <div id="fa-source-body" class="fa-source-list"><div class="fa-source-empty">در حال دریافت منابع…</div></div>
+      </div>
+      <div class="card card-pad section">
+        <div class="section-head"><div><h3 class="m0">کاربران ثبت‌نام‌شده رایگان</h3><div class="hint">حداکثر ۵۰۰ تخصیص اخیر؛ حذف کانفیگ از مخزن، لینک کاربران قبلی را حذف نمی‌کند.</div></div><span class="muted">${fa((r.users || []).length)} کاربر</span></div>
+        <div class="table-wrap"><table class="compact"><thead><tr><th>کاربر</th><th>کانفیگ تخصیص‌یافته</th><th>تاریخ ثبت‌نام</th><th>انقضا</th><th>وضعیت</th></tr></thead><tbody>
+          ${(r.users || []).map(u => `<tr><td><strong>${esc(u.username)}</strong><span class="sub-line">#${u.id}</span></td><td>${esc(u.config_name)} <span class="sub-line">#${u.config_id}</span></td><td>${fmtDay(u.assigned_at)}</td><td>${fmtDay(u.expires_at)}</td><td>${u.status === 'blocked' ? badge('مسدود','warn') : (u.expires_at <= Date.now() ? badge('منقضی','') : badge('فعال','ok'))}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">هنوز کاربری از مسیر رایگان ثبت‌نام نکرده است.</td></tr>'}
+        </tbody></table></div>
+      </div>`;
+
+    $('#fa-settings').addEventListener('submit', guard(async (e) => {
+      e.preventDefault(); const f=e.currentTarget;
+      try { await api('PUT','/api/admin/free-access/settings',{enabled:f.enabled.checked,days:Number(f.days.value),quota_gb:Number(f.quota_gb.value)}); toast('تنظیمات ذخیره شد'); reload(); }
+      catch(err) { $('#fa-settings-error').textContent=err.message; }
+    }));
+    const sourceData = await api('GET','/api/admin/free-access/sources');
+    const sources = sourceData.sources || [];
+    $('#fa-source-add').hidden = sources.length > 0;
+    $('#fa-source-body').innerHTML = sources.map(x => `
+      <article class="fa-source-card" data-id="${x.id}">
+        <div class="fa-source-card-head">
+          <div class="fa-source-name"><strong>${esc(x.name)}</strong><span>شناسه منبع #${x.id}</span></div>
+          ${badge(x.enabled ? 'فعال' : 'غیرفعال', x.enabled ? 'ok' : 'warn')}
+        </div>
+        ${x.last_error ? `<div class="fa-source-error">${esc(x.last_error)}</div>` : ''}
+        <label class="fa-source-link">لینک Subscription
+          <input class="fa-source-url ltr" type="url" value="${esc(x.url || '')}" maxlength="2048" aria-label="لینک Subscription">
+        </label>
+        <div class="fa-source-meta">
+          <div><span>کانفیگ معتبر</span><strong>${fa(x.config_count)}</strong></div>
+          <div><span>آخرین بررسی</span><strong>${x.last_sync_at ? fmtDate(x.last_sync_at) : '—'}</strong></div>
+          <div><span>آخرین همگام‌سازی موفق</span><strong>${x.last_success_at ? fmtDate(x.last_success_at) : '—'}</strong></div>
+        </div>
+        <div class="fa-source-actions">
+          <button type="button" class="btn sm primary-soft" data-source-act="save">ذخیره لینک</button>
+          <button type="button" class="btn sm ghost" data-source-act="sync">همگام‌سازی</button>
+          <button type="button" class="btn sm ghost" data-source-act="toggle" data-enabled="${x.enabled ? '0':'1'}">${x.enabled ? 'توقف منبع' : 'فعال‌سازی'}</button>
+          <button type="button" class="btn sm danger" data-source-act="delete">حذف منبع</button>
+        </div>
+      </article>`).join('') || '<div class="fa-source-empty">هنوز منبع اشتراکی ثبت نشده است.</div>';
+    $('#fa-source-add').addEventListener('submit', guard(async e => {
+      e.preventDefault(); const f=e.currentTarget;
+      try { const result=await api('POST','/api/admin/free-access/sources',{name:f.name.value.trim(),url:f.url.value.trim()}); toast(`اشتراک دریافت شد؛ ${result.count} کانفیگ استخراج شد`); reload(); }
+      catch(err) { $('#fa-source-error').textContent=err.message; }
+    }));
+    $('#fa-source-body').addEventListener('click',guard(async e=>{
+      const b=e.target.closest('button[data-source-act]'); if(!b) return;
+      const tr=b.closest('[data-id]'), id=Number(tr.dataset.id), act=b.dataset.sourceAct;
+      if(act==='save') {
+        const url = tr.querySelector('.fa-source-url').value.trim();
+        await api('PUT',`/api/admin/free-access/sources/${id}`,{url});
+        toast('لینک ذخیره شد و اشتراک همگام‌سازی شد');
+      }
+      if(act==='sync') { const r=await api('POST',`/api/admin/free-access/sources/${id}/sync`,{}); toast(`${r.count} کانفیگ معتبر همگام شد`); }
+      if(act==='toggle') await api('PUT',`/api/admin/free-access/sources/${id}`,{enabled:b.dataset.enabled==='1'});
+      if(act==='delete') {
+        if(!confirm('منبع اشتراک حذف شود؟')) return;
+        await api('DELETE',`/api/admin/free-access/sources/${id}`,{});
+        toast('منبع حذف شد');
+      }
+      reload();
+    }));
+  };
+
   pages.settings = async () => {
     const r = await api('GET', '/api/admin/settings');
     const s = r.settings || {};
 
     const checked = (v) => v ? 'checked' : '';
 
-    $('#page').innerHTML = `${pageHead('تنظیمات', 'مدیریت کامل تنظیمات سیستم')}
-
+    $('#page').innerHTML = `${pageHead('تنظیمات', 'مدیریت ساده و یکپارچه تنظیمات XNET')}
+      <section class="settings-tools card card-pad">
+        <div class="settings-tools-top">
+          <div><strong>تنظیمات را سریع پیدا کن</strong><p class="hint">نام گزینه یا موضوع موردنظر را جست‌وجو کن.</p></div>
+          <input id="settings-search" type="search" placeholder="جست‌وجو در تنظیمات…" aria-label="جست‌وجو در تنظیمات">
+        </div>
+        <div class="settings-shortcuts">
+          <button class="btn sm" type="button" data-settings-jump="runtime-settings-form">امنیت و ورود</button>
+          <button class="btn sm" type="button" data-settings-jump="subscription-settings-form">اشتراک‌ها</button>
+          <button class="btn sm" type="button" data-settings-jump="sync-settings-form">به‌روزرسانی اشتراک‌ها</button>
+          <button class="btn sm" type="button" data-settings-jump="system-settings-form">سیستم</button>
+          <button class="btn sm" type="button" data-settings-jump="pw-form">حساب مدیر</button>
+        </div>
+        <div class="settings-integrations">
+          <span class="hint">مدیریت اتصال پنل‌ها:</span>
+          <button class="btn sm" type="button" data-open-page="pasarguard">PasarGuard</button>
+          <button class="btn sm" type="button" data-open-page="guard">Guard</button>
+          <button class="btn sm" type="button" data-open-page="monitoring">مانیتورینگ VPS</button>
+        </div>
+      </section>
+      <p id="settings-no-results" class="hint hidden">موردی با این عبارت پیدا نشد.</p>
       <div class="settings-grid">
 
         <form class="card card-pad" id="runtime-settings-form">
@@ -1054,26 +985,20 @@
         <form class="card card-pad" id="sync-settings-form">
           <div class="section-head">
             <div>
-              <h3 class="m0">همگام‌سازی</h3>
-              <div class="hint">کنترل Sync آمار و بروزرسانی اشتراک‌ها</div>
+              <h3 class="m0">به‌روزرسانی اشتراک‌ها</h3>
+              <div class="hint">کنترل به‌روزرسانی خودکار لینک‌های Subscription</div>
             </div>
           </div>
 
           <label class="toggle-row">
             <input name="sync_enabled" type="checkbox" ${checked(s.sync_enabled)}>
             <span>
-              <strong>فعال بودن همگام‌سازی</strong>
-              <small>Sync آمار پنل‌های خارجی و Refresh اشتراک‌ها</small>
+              <strong>فعال بودن به‌روزرسانی خودکار</strong>
+              <small>به‌روزرسانی خودکار اشتراک‌های ثبت‌شده</small>
             </span>
           </label>
 
           <div class="form-grid">
-            <label>
-              فاصله Sync آمار (ثانیه)
-              <input name="stats_interval_seconds" type="number" min="5" max="86400"
-                value="${esc(s.stats_interval_seconds)}" required>
-            </label>
-
             <label>
               Refresh اشتراک‌ها (دقیقه)
               <input name="subscription_refresh_minutes" type="number" min="1" max="43200"
@@ -1098,6 +1023,7 @@
             <span class="hint">برای ساخت لینک عمومی اشتراک‌ها استفاده می‌شود.</span>
           </label>
         </form>
+
 
         <form class="card card-pad" id="pw-form">
           <div class="section-head">
@@ -1133,6 +1059,26 @@
         <button class="btn primary" id="save-settings" type="button">ذخیره تنظیمات</button>
       </div>`;
 
+    const settingsSearch = $('#settings-search');
+    settingsSearch?.addEventListener('input', () => {
+      const query = settingsSearch.value.trim().toLocaleLowerCase();
+      let visible = 0;
+      $$('.settings-grid > form').forEach((card) => {
+        const haystack = `${card.innerText} ${[...card.querySelectorAll('input[name]')].map((x) => x.name).join(' ')}`.toLocaleLowerCase();
+        card.hidden = !!query && !haystack.includes(query);
+        if (!card.hidden) visible++;
+      });
+      $('#settings-no-results').classList.toggle('hidden', visible > 0);
+    });
+    $$('[data-settings-jump]').forEach((button) => button.addEventListener('click', () => {
+      const target = document.getElementById(button.dataset.settingsJump);
+      if (target?.hidden) { settingsSearch.value = ''; settingsSearch.dispatchEvent(new Event('input')); }
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target?.classList.add('settings-focus');
+      window.setTimeout(() => target?.classList.remove('settings-focus'), 900);
+    }));
+    $$('[data-open-page]').forEach((button) => button.addEventListener('click', () => go(button.dataset.openPage)));
+
     const forms = [
       '#runtime-settings-form',
       '#subscription-settings-form',
@@ -1162,16 +1108,27 @@
     };
 
     $('#save-settings').addEventListener('click', async () => {
+      const saveButton = $('#save-settings');
       const error = $('#settings-error');
       error.textContent = '';
 
       try {
+        saveButton.disabled = true;
+        saveButton.textContent = 'در حال ذخیره…';
         await api('PUT', '/api/admin/settings', collect());
         toast('تنظیمات با موفقیت ذخیره شد');
+        saveButton.textContent = 'ذخیره شد ✓';
       } catch (err) {
         error.textContent = err.message;
+        saveButton.textContent = 'ذخیره تنظیمات';
+      } finally {
+        saveButton.disabled = false;
+        if (saveButton.textContent === 'ذخیره شد ✓') {
+          window.setTimeout(() => { if (saveButton.isConnected) saveButton.textContent = 'ذخیره تنظیمات'; }, 1800);
+        }
       }
     });
+
 
     $('#pw-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1190,11 +1147,711 @@
       }
     });
   };
+  // --------------------------------------------------------- PasarGuard
+  pages.pasarguard = async () => {
+    $('#page').innerHTML = `${pageHead('PasarGuard', 'مدیریت منبع آمار و نگاشت دستی حساب‌ها')}
+        <section class="card card-pad" id="pasarguard-settings-form">
+          <div class="section-head">
+            <div>
+              <h3 class="m0">PasarGuard</h3>
+              <div class="hint">دریافت آمار فقط برای حساب‌هایی که دستی نگاشت می‌شوند؛ بدون تغییر اتصال VPN</div>
+            </div>
+            <button class="btn" id="pg-refresh" type="button">بروزرسانی</button>
+          </div>
+          <div id="pg-status" class="hint">در حال بررسی وضعیت...</div>
+          <form id="pg-config-form">
+            <label>آدرس پایه PasarGuard
+              <input name="base_url" class="ltr" type="url"
+                placeholder="https://example.com" required>
+            </label>
+            <label>کلید API
+              <input name="api_key" class="ltr" type="password"
+                autocomplete="new-password" placeholder="برای حفظ کلید فعلی خالی بگذارید">
+              <span class="hint">کلید ذخیره‌شده نمایش داده نمی‌شود. کلید جدید فقط در صورت نیاز وارد شود.</span>
+            </label>
+            <p class="error" id="pg-config-error"></p>
+            <div class="form-actions">
+              <button class="btn primary" type="submit">بررسی اتصال و ذخیره</button>
+            </div>
+          </form>
+          <div class="divider"></div>
+          <h3>نگاشت دستی حساب‌ها</h3>
+          <p class="hint">هیچ حسابی خودکار متصل نمی‌شود. قبل از ذخیره، نام کاربر XNET و شناسه حساب خارجی را دقیق بررسی کنید.</p>
+          <div class="form-grid">
+            <label>کاربر XNET
+              <select id="pg-local-user" required>
+                <option value="">ابتدا فهرست را بارگذاری کنید</option>
+              </select>
+            </label>
+            <label>حساب PasarGuard
+              <select id="pg-external-user" required>
+                <option value="">ابتدا اتصال را ذخیره کنید</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button class="btn" id="pg-map-save" type="button">ذخیره نگاشت انتخاب‌شده</button>
+            <button class="btn" id="pg-sync" type="button">همگام‌سازی آمار</button>
+          </div>
+          <p class="error" id="pg-action-error"></p>
+          <div id="pg-mappings" class="hint">هنوز فهرست نگاشت‌ها بارگذاری نشده است.</div>
+          <div id="pg-users" class="hint"></div>
+        </section>`;
+    const pgStatus = $('#pg-status');
+    const pgConfigError = $('#pg-config-error');
+    const pgActionError = $('#pg-action-error');
+    const pgLocalSelect = $('#pg-local-user');
+    const pgExternalSelect = $('#pg-external-user');
+    const pgMappings = $('#pg-mappings');
+    const pgUsersSummary = $('#pg-users');
+    const pgEsc = (v) => esc(String(v ?? ''));
+    const pgBytes = (v) => {
+      if (v === null || v === undefined) return 'نامشخص';
+      const n = Number(v);
+      if (!Number.isFinite(n)) return 'نامشخص';
+      if (n === 0) return '۰ بایت';
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let x = n, i = 0;
+      while (Math.abs(x) >= 1024 && i < units.length - 1) { x /= 1024; i++; }
+      return `${x.toLocaleString('fa-IR', {maximumFractionDigits: 2})} ${units[i]}`;
+    };
+    const pgDate = (v) => {
+      if (!v) return 'بدون تاریخ / نامشخص';
+      const n = Number(v);
+      const d = new Date(Number.isFinite(n) && n > 0 ? (n < 1e12 ? n * 1000 : n) : v);
+      return Number.isNaN(d.getTime()) ? 'نامشخص' : d.toLocaleString('fa-IR');
+    };
+    let pgExternalUsers = [];
+
+    async function pgLoad() {
+      pgActionError.textContent = '';
+      const status = await api('GET', '/api/admin/pasarguard/status');
+      pgStatus.textContent = status.configured
+        ? `اتصال تنظیم شده: ${status.base_url} | تعداد نگاشت‌ها: ${status.mapping_count} | آخرین همگام‌سازی: ${pgDate(status.last_sync_at)}`
+        : 'اتصال هنوز تنظیم نشده است.';
+      const base = $('#pg-config-form [name="base_url"]');
+      if (status.base_url && !base.value) base.value = status.base_url;
+
+      const localResult = await api('GET', '/api/admin/users');
+      const localUsers = localResult.users || [];
+      pgLocalSelect.innerHTML = '<option value="">انتخاب کاربر XNET</option>' +
+        localUsers.map(u => `<option value="${pgEsc(u.id)}">${pgEsc(u.username)} (ID: ${pgEsc(u.id)})</option>`).join('');
+
+      const mapResult = await api('GET', '/api/admin/pasarguard/mappings');
+      const mappings = mapResult.mappings || [];
+      pgMappings.innerHTML = mappings.length
+        ? `<div class="table-wrap"><table><thead><tr><th>کاربر XNET</th><th>شناسه PasarGuard</th><th>مصرف / حجم</th><th>انقضا</th><th>عملیات</th></tr></thead><tbody>${
+            mappings.map(m => `<tr>
+              <td>${pgEsc(m.username)} (ID: ${pgEsc(m.user_id)})</td>
+              <td class="ltr">${pgEsc(m.pasarguard_user_id)}</td>
+              <td>${m.used_traffic_bytes == null ? 'نامشخص' : pgBytes(m.used_traffic_bytes)} / ${m.data_limit_bytes == null ? 'نامشخص' : (Number(m.data_limit_bytes) === 0 ? 'نامحدود' : pgBytes(m.data_limit_bytes))}</td>
+              <td>${pgEsc(pgDate(m.expire_at))}</td>
+              <td><button class="btn" type="button" data-pg-unmap="${pgEsc(m.user_id)}">حذف نگاشت</button></td>
+            </tr>`).join('')
+          }</tbody></table></div>`
+        : 'هیچ نگاشتی ثبت نشده است.';
+      pgMappings.querySelectorAll('[data-pg-unmap]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          if (!confirm('نگاشت این کاربر حذف شود؟ این کار حساب PasarGuard یا اشتراک VPN را حذف نمی‌کند.')) return;
+          try {
+            await api('DELETE', `/api/admin/pasarguard/mappings/${encodeURIComponent(btn.dataset.pgUnmap)}`);
+            toast('نگاشت حذف شد');
+            await pgLoad();
+          } catch (e) { pgActionError.textContent = e.message; }
+        });
+      });
+
+      pgExternalSelect.innerHTML = '<option value="">انتخاب حساب PasarGuard</option>';
+      pgExternalUsers = [];
+      pgUsersSummary.textContent = '';
+      if (status.configured) {
+        const result = await api('GET', '/api/admin/pasarguard/users');
+        pgExternalUsers = result.users || [];
+        pgExternalSelect.innerHTML += pgExternalUsers.map(u => {
+          const label = u.username || u.name || `حساب ${u.id}`;
+          return `<option value="${pgEsc(u.id)}">${pgEsc(label)} (ID: ${pgEsc(u.id)}) — ${pgEsc(u.status ?? 'نامشخص')}</option>`;
+        }).join('');
+        pgUsersSummary.textContent = `حساب‌های قابل مشاهده در PasarGuard: ${pgExternalUsers.length}`;
+      }
+    }
+
+    $('#pg-config-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      pgConfigError.textContent = '';
+      const f = e.currentTarget;
+      const button = f.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        const result = await api('PUT', '/api/admin/pasarguard/settings', {
+          base_url: f.base_url.value.trim(),
+          api_key: f.api_key.value
+        });
+        f.api_key.value = '';
+        toast('اتصال بررسی و تنظیمات ذخیره شد');
+        await pgLoad();
+      } catch (err) {
+        pgConfigError.textContent = err.message;
+      } finally { button.disabled = false; }
+    });
+
+    $('#pg-refresh').addEventListener('click', async () => {
+      try { await pgLoad(); toast('اطلاعات بروزرسانی شد'); }
+      catch (e) { pgActionError.textContent = e.message; }
+    });
+
+    $('#pg-map-save').addEventListener('click', async () => {
+      pgActionError.textContent = '';
+      const localId = pgLocalSelect.value;
+      const externalId = pgExternalSelect.value;
+      if (!localId || !externalId) {
+        pgActionError.textContent = 'یک کاربر از هر دو فهرست انتخاب کنید.';
+        return;
+      }
+      const localName = pgLocalSelect.selectedOptions[0].textContent;
+      const externalName = pgExternalSelect.selectedOptions[0].textContent;
+      if (!confirm(`این نگاشت را تأیید می‌کنید؟\nXNET: ${localName}\nPasarGuard: ${externalName}\n\nنگاشت اشتباه باعث نمایش آمار حساب دیگری می‌شود.`)) return;
+      try {
+        await api('PUT', `/api/admin/pasarguard/mappings/${encodeURIComponent(localId)}`, {
+          pasarguard_user_id: externalId
+        });
+        toast('نگاشت ذخیره شد');
+        await pgLoad();
+      } catch (e) { pgActionError.textContent = e.message; }
+    });
+
+    $('#pg-sync').addEventListener('click', async () => {
+      pgActionError.textContent = '';
+      const button = $('#pg-sync');
+      button.disabled = true;
+      try {
+        const result = await api('POST', '/api/admin/pasarguard/sync', {});
+        toast(`همگام‌سازی تمام شد؛ ${result.synced ?? 0} حساب بروزرسانی شد`);
+        await pgLoad();
+      } catch (e) { pgActionError.textContent = e.message; }
+      finally { button.disabled = false; }
+    });
+
+    pgLoad().catch(e => {
+      pgStatus.textContent = 'بارگذاری بخش PasarGuard ناموفق بود.';
+      pgActionError.textContent = e.message;
+    });
+  };
+
+  // ---- Guard: independent manual mapping and read-only usage
+  pages.guard = async () => {
+    $('#page').innerHTML = `${pageHead('Guard', 'مدیریت مستقل آمار و نگاشت دستی اشتراک‌ها')}
+      <section class="card card-pad" id="guard-settings-form">
+        <div class="section-head">
+          <div>
+            <h3 class="m0">اتصال Guard</h3>
+            <div class="hint">فقط دریافت اطلاعات؛ بدون تغییر اشتراک یا اتصال VPN</div>
+          </div>
+          <button class="btn" id="guard-refresh" type="button">بروزرسانی</button>
+        </div>
+        <div id="guard-status" class="hint">در حال بررسی وضعیت...</div>
+        <form id="guard-config-form">
+          <label>آدرس پایه Guard
+            <input name="base_url" class="ltr" type="url" placeholder="https://example.com" required>
+          </label>
+          <label>کلید API
+            <input name="api_key" class="ltr" type="password" autocomplete="new-password"
+              placeholder="برای حفظ کلید فعلی خالی بگذارید">
+            <span class="hint">کلید ذخیره‌شده نمایش داده نمی‌شود.</span>
+          </label>
+          <p class="error" id="guard-config-error"></p>
+          <div class="form-actions">
+            <button class="btn primary" type="submit">بررسی اتصال و ذخیره</button>
+          </div>
+        </form>
+        <div class="divider"></div>
+        <h3>نگاشت دستی اشتراک‌ها</h3>
+        <p class="hint">اتصال خودکار وجود ندارد؛ هر اشتراک Guard فقط به یک کاربر XNET متصل می‌شود.</p>
+        <div class="form-grid">
+          <label>کاربر XNET
+            <select id="guard-local-user" required><option value="">در حال بارگذاری...</option></select>
+          </label>
+          <label>اشتراک Guard
+            <select id="guard-external-user" required><option value="">ابتدا اتصال را تنظیم کنید</option></select>
+          </label>
+        </div>
+        <div class="form-actions">
+          <button class="btn" id="guard-map-save" type="button">ذخیره نگاشت</button>
+          <button class="btn" id="guard-sync" type="button">همگام‌سازی آمار</button>
+        </div>
+        <p class="error" id="guard-action-error"></p>
+        <div id="guard-mappings" class="hint">در حال بارگذاری نگاشت‌ها...</div>
+        <div id="guard-users-summary" class="hint"></div>
+      </section>`;
+
+    const statusEl = $('#guard-status');
+    const configError = $('#guard-config-error');
+    const actionError = $('#guard-action-error');
+    const localSelect = $('#guard-local-user');
+    const externalSelect = $('#guard-external-user');
+    const mappingsEl = $('#guard-mappings');
+    const summaryEl = $('#guard-users-summary');
+    const safe = (v) => esc(String(v ?? '—'));
+    let externalUsers = [];
+
+    async function loadGuard() {
+      actionError.textContent = '';
+      const status = await api('GET', '/api/admin/guard/status');
+      statusEl.textContent = status.configured
+        ? `اتصال فعال: ${status.base_url} | نگاشت‌ها: ${fa(status.mapping_count)} | آخرین همگام‌سازی: ${status.last_sync_at ? new Date(Number(status.last_sync_at) * 1000).toLocaleString('fa-IR') : 'هنوز انجام نشده'}`
+        : 'اتصال Guard هنوز تنظیم نشده است.';
+
+      const base = $('#guard-config-form [name="base_url"]');
+      if (status.base_url && !base.value) base.value = status.base_url;
+
+      const localResult = await api('GET', '/api/admin/users');
+      localSelect.innerHTML = '<option value="">انتخاب کاربر XNET</option>' +
+        (localResult.users || []).map(u =>
+          `<option value="${safe(u.id)}">${safe(u.username)} (ID: ${safe(u.id)})</option>`
+        ).join('');
+
+      const mapResult = await api('GET', '/api/admin/guard/mappings');
+      const mappings = mapResult.mappings || [];
+      mappingsEl.innerHTML = mappings.length
+        ? `<div class="table-wrap"><table><thead><tr>
+            <th>کاربر XNET</th><th>اشتراک Guard</th><th>وضعیت</th>
+            <th>مصرف ۷ روز (خام)</th><th>مصرف کل (خام)</th><th>سقف (خام)</th><th>آخرین اتصال</th><th>عملیات</th>
+          </tr></thead><tbody>${mappings.map(m => `<tr>
+            <td>${safe(m.username)} (ID: ${safe(m.user_id)})</td>
+            <td class="ltr">${safe(m.guard_username)} (${safe(m.guard_subscription_id)})</td>
+            <td>${m.enabled == null ? 'بدون آمار' : (m.enabled ? 'فعال' : 'غیرفعال')} / ${m.activated == null ? '—' : (m.activated ? 'فعال‌سازی‌شده' : 'فعال‌نشده')}</td>
+            <td>${safe(m.traffic_usage_raw)}</td>
+            <td>${safe(m.total_usage_raw)}</td>
+            <td>${safe(m.limit_usage_raw)}</td>
+            <td>${safe(m.last_online_at)}</td>
+            <td><button class="btn" type="button" data-guard-unmap="${safe(m.user_id)}">حذف نگاشت</button></td>
+          </tr>`).join('')}</tbody></table></div>`
+        : 'هیچ نگاشت دستی ثبت نشده است.';
+
+      mappingsEl.querySelectorAll('[data-guard-unmap]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          if (!confirm('نگاشت Guard حذف شود؟ این کار اشتراک Guard یا VPN را حذف نمی‌کند.')) return;
+          try {
+            await api('DELETE', `/api/admin/guard/mappings/${encodeURIComponent(btn.dataset.guardUnmap)}`);
+            toast('نگاشت Guard حذف شد');
+            await loadGuard();
+          } catch (e) { actionError.textContent = e.message; }
+        });
+      });
+
+      externalSelect.innerHTML = '<option value="">انتخاب اشتراک Guard</option>';
+      externalUsers = [];
+      summaryEl.textContent = '';
+      if (status.configured) {
+        try {
+          const result = await api('GET', '/api/admin/guard/users');
+          externalUsers = result.users || [];
+          externalSelect.innerHTML += externalUsers.map(u =>
+            `<option value="${safe(u.id)}">${safe(u.username || 'بدون نام')} (ID: ${safe(u.id)})</option>`
+          ).join('');
+          summaryEl.textContent = `اشتراک‌های قابل مشاهده در Guard: ${fa(externalUsers.length)}`;
+        } catch (e) {
+          summaryEl.textContent = e.message;
+        }
+      }
+    }
+
+    $('#guard-config-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      configError.textContent = '';
+      const f = e.currentTarget;
+      const button = f.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        await api('PUT', '/api/admin/guard/settings', {
+          base_url: f.base_url.value.trim(),
+          api_key: f.api_key.value
+        });
+        f.api_key.value = '';
+        toast('اتصال Guard تأیید و ذخیره شد');
+        await loadGuard();
+      } catch (err) {
+        configError.textContent = err.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    $('#guard-refresh').addEventListener('click', async () => {
+      try {
+        await loadGuard();
+        toast('اطلاعات Guard بروزرسانی شد');
+      } catch (e) { actionError.textContent = e.message; }
+    });
+
+    $('#guard-map-save').addEventListener('click', async () => {
+      actionError.textContent = '';
+      const localId = localSelect.value;
+      const externalId = externalSelect.value;
+      if (!localId || !externalId) {
+        actionError.textContent = 'یک کاربر از هر دو فهرست انتخاب کنید.';
+        return;
+      }
+      const localName = localSelect.selectedOptions[0].textContent;
+      const externalName = externalSelect.selectedOptions[0].textContent;
+      if (!confirm(`نگاشت زیر تأیید می‌شود؟\nXNET: ${localName}\nGuard: ${externalName}\n\nاطمینان حاصل کنید شناسه‌ها متعلق به یک حساب هستند.`)) return;
+      try {
+        await api('PUT', `/api/admin/guard/mappings/${encodeURIComponent(localId)}`, {
+          guard_subscription_id: externalId
+        });
+        toast('نگاشت Guard ذخیره شد');
+        await loadGuard();
+      } catch (e) { actionError.textContent = e.message; }
+    });
+
+    $('#guard-sync').addEventListener('click', async () => {
+      actionError.textContent = '';
+      const button = $('#guard-sync');
+      button.disabled = true;
+      try {
+        const result = await api('POST', '/api/admin/guard/sync', {});
+        toast(`همگام‌سازی تمام شد؛ ${fa(result.synced || 0)} حساب بروزرسانی و ${fa(result.missing || 0)} اشتراک پیدا نشد`);
+        await loadGuard();
+      } catch (e) {
+        actionError.textContent = e.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    loadGuard().catch(e => {
+      statusEl.textContent = 'بارگذاری بخش Guard ناموفق بود.';
+      actionError.textContent = e.message;
+    });
+  };
+
+  // ---- Independent VPS monitoring
+  pages.monitoring = async () => {
+    const root = $('#page');
+    root.innerHTML = `${pageHead('مانیتورینگ VPS', 'پایش مستقل سرورها و زیرساخت‌های XNET',
+      `<button class="btn" id="mon-refresh">${ic('refresh')} بروزرسانی</button>
+       <button class="btn primary" id="mon-add">${ic('plus')} افزودن VPS</button>`)}
+      <div class="stats" id="mon-stats"></div>
+      <section class="card card-pad">
+        <div class="section-head">
+          <div><h3 class="m0">سرورهای تحت مانیتورینگ</h3>
+          <p>سرورهای VPN، وب‌سایت، بکاپ و سایر VPSها</p></div>
+          <span class="hint" id="mon-updated">در حال دریافت اطلاعات...</span>
+        </div>
+        <div id="mon-list" class="monitor-grid">
+          <div class="list-empty">در حال بارگذاری...</div>
+        </div>
+        <p class="error" id="mon-error"></p>
+      </section>`;
+
+    const listEl = $('#mon-list');
+    const errorEl = $('#mon-error');
+    let servers = [];
+
+    const categories = {
+      vpn: 'VPN', website: 'وب‌سایت', backup: 'بکاپ',
+      test: 'تست', other: 'سایر'
+    };
+    const catName = (v) => categories[v] || 'سایر';
+    const safe = (v) => esc(String(v ?? '—'));
+    const percent = (v) => Math.max(0, Math.min(100, Number(v) || 0));
+    const bar = (value, alert = 90) => {
+      const n = percent(value);
+      return `<div class="mon-bar ${n >= alert ? 'danger' : n >= alert * .8 ? 'warning' : ''}">
+        <i data-pct="${n}"></i></div>`;
+    };
+    const status = (s) => s.status === 'online'
+      ? badge('آنلاین', 'ok')
+      : s.status === 'disabled' ? badge('غیرفعال', '') : badge('آفلاین', 'bad');
+    const metric = (s, key) => Number(s.metrics?.[key] || 0);
+    const memory = (s) => s.metrics?.memory || {};
+    const disk = (s) => {
+      const disks = s.metrics?.disks || [];
+      return disks.length ? Math.max(...disks.map(d => Number(d.percent) || 0)) : null;
+    };
+    const progress = (value, threshold) => value == null
+      ? '<span class="hint">—</span>'
+      : `<div class="mon-progress"><div class="mon-progress-top"><span>${fa(value)}٪</span>${bar(value, threshold)}</div></div>`;
+
+    function render() {
+      const online = servers.filter(s => s.status === 'online').length;
+      const offline = servers.filter(s => s.status === 'offline').length;
+      const disabled = servers.filter(s => s.status === 'disabled').length;
+      const avgCpu = servers.filter(s => s.status === 'online' && s.metrics)
+        .map(s => metric(s, 'cpu_percent'));
+      const cpu = avgCpu.length ? avgCpu.reduce((a,b) => a+b, 0) / avgCpu.length : null;
+
+      $('#mon-stats').innerHTML = `
+        <div class="card stat"><div class="stat-top"><span class="l">کل VPSها</span><span class="stat-ic">${ic('server')}</span></div><div class="n">${fa(servers.length)}</div><div class="s">ثبت‌شده در مانیتورینگ</div></div>
+        <div class="card stat"><div class="stat-top"><span class="l">آنلاین</span><span class="stat-ic ok">${ic('activity')}</span></div><div class="n">${fa(online)}</div><div class="s">در حال ارسال اطلاعات</div></div>
+        <div class="card stat"><div class="stat-top"><span class="l">آفلاین</span><span class="stat-ic warn">${ic('info')}</span></div><div class="n">${fa(offline)}</div><div class="s">${fa(disabled)} سرور غیرفعال</div></div>
+        <div class="card stat"><div class="stat-top"><span class="l">میانگین CPU</span><span class="stat-ic info">${ic('activity')}</span></div><div class="n">${cpu == null ? '—' : `${cpu.toFixed(1)}٪`}</div><div class="s">فقط VPSهای آنلاین</div></div>`;
+
+      if (!servers.length) {
+        listEl.innerHTML = `<div class="list-empty">
+          <div class="act-ic mon-empty-icon">${ic('server')}</div>
+          هنوز VPS مانیتورینگی ثبت نشده است.<br>
+          <span class="hint">برای شروع، روی «افزودن VPS» بزنید.</span>
+        </div>`;
+        return;
+      }
+
+      listEl.innerHTML = servers.map(s => {
+        const m = s.metrics;
+        const mem = memory(s);
+        const diskValue = disk(s);
+        return `<article class="mon-card">
+          <div class="mon-card-head">
+            <div class="mon-card-title">
+              <span class="act-ic">${ic('server')}</span>
+              <div><strong>${safe(s.name)}</strong><small>${safe(s.host)} · ${catName(s.category)}</small></div>
+            </div>
+            ${status(s)}
+          </div>
+          <div class="mon-card-desc">${safe(s.description || 'بدون توضیحات')}</div>
+          <div class="mon-metrics">
+            <div><div class="mon-label">CPU</div><strong>${m ? `${Number(m.cpu_percent || 0).toFixed(1)}٪` : '—'}</strong>${progress(m ? m.cpu_percent : null, s.cpu_alert)}</div>
+            <div><div class="mon-label">RAM</div><strong>${m?.memory ? `${Number(mem.percent || 0).toFixed(1)}٪` : '—'}</strong>${progress(m?.memory ? mem.percent : null, s.ram_alert)}</div>
+            <div><div class="mon-label">دیسک</div><strong>${diskValue == null ? '—' : `${diskValue.toFixed(1)}٪`}</strong>${progress(diskValue, s.disk_alert)}</div>
+            <div><div class="mon-label">دریافت شبکه</div><strong>${m?.network ? fmtSpeed(m.network.rx_bps) : '—'}</strong></div>
+            <div><div class="mon-label">ارسال شبکه</div><strong>${m?.network ? fmtSpeed(m.network.tx_bps) : '—'}</strong></div>
+          </div>
+          <div class="mon-card-foot">
+            <span class="hint">آخرین ارتباط: ${s.last_seen_at ? ago(s.last_seen_at) : 'هرگز'}</span>
+            <div class="btn-group">
+              <button class="btn sm" data-mon-detail="${s.id}">جزئیات و نمودار</button>
+              <button class="btn sm" data-mon-edit="${s.id}">ویرایش</button>
+              <button class="btn sm danger" data-mon-delete="${s.id}">حذف</button>
+            </div>
+          </div>
+        </article>`;
+      }).join('');
+      paint(root);
+    }
+
+    async function load() {
+      errorEl.textContent = '';
+      const result = await api('GET', '/api/admin/monitoring/servers');
+      servers = result.servers || [];
+      render();
+      $('#mon-updated').textContent = `آخرین بروزرسانی: ${new Date().toLocaleTimeString('fa-IR')}`;
+    }
+    pages.monitoringRefresh = load;
+
+    function serverForm(s = {}) {
+      const edit = !!s.id;
+      openModal(edit ? 'ویرایش VPS' : 'افزودن VPS جدید', `
+        <form class="form-grid mon-form">
+          <div class="form-section mon-form-section">
+            <h3>${edit ? 'اطلاعات سرور' : 'مشخصات سرور جدید'}</h3>
+            <label>نام نمایشی<input name="name" required maxlength="80" value="${safe(s.name || '')}" placeholder="مثلاً VPS آلمان"></label>
+            <label>IP یا دامنه<input name="host" required maxlength="255" class="ltr" value="${safe(s.host || '')}" placeholder="203.0.113.10"></label>
+            <label>نوع سرور<select name="category">
+              ${Object.entries(categories).map(([k,v]) => `<option value="${k}" ${s.category === k ? 'selected' : ''}>${v}</option>`).join('')}
+            </select></label>
+            <label class="mon-full">توضیحات<textarea name="description" rows="2" maxlength="500">${safe(s.description || '')}</textarea></label>
+          </div>
+          <div class="form-section mon-form-section">
+            <h3>آستانه هشدار</h3>
+            <div class="grid-2 even mon-threshold-grid">
+              <label>CPU (درصد)<input name="cpu_alert" type="number" min="1" max="100" value="${s.cpu_alert ?? 90}" required></label>
+              <label>RAM (درصد)<input name="ram_alert" type="number" min="1" max="100" value="${s.ram_alert ?? 90}" required></label>
+              <label>دیسک (درصد)<input name="disk_alert" type="number" min="1" max="100" value="${s.disk_alert ?? 90}" required></label>
+              <label>مهلت آفلاین (ثانیه)<input name="offline_after_seconds" type="number" min="30" max="3600" value="${s.offline_after_seconds ?? 90}" required></label>
+            </div>
+            ${edit ? `<label class="check-row"><input type="checkbox" name="enabled" ${s.enabled ? 'checked' : ''}> مانیتورینگ فعال باشد</label>` : ''}
+          </div>
+          <p class="error"></p>
+          <div class="form-actions"><button class="btn primary" type="submit">${edit ? 'ذخیره تغییرات' : 'ساخت VPS و دریافت دستور نصب'}</button></div>
+        </form>`, async (f) => {
+          const data = {
+            name: f.elements.name.value.trim(),
+            host: f.elements.host.value.trim(),
+            category: f.elements.category.value,
+            description: f.elements.description.value.trim(),
+            cpu_alert: Number(f.elements.cpu_alert.value),
+            ram_alert: Number(f.elements.ram_alert.value),
+            disk_alert: Number(f.elements.disk_alert.value),
+            offline_after_seconds: Number(f.elements.offline_after_seconds.value)
+          };
+          if (edit) {
+            data.enabled = f.elements.enabled.checked;
+            await api('PUT', `/api/admin/monitoring/servers/${s.id}`, data);
+            closeModal();
+            toast('تنظیمات VPS ذخیره شد');
+            await load();
+          } else {
+            const result = await api('POST', '/api/admin/monitoring/servers', data);
+            closeModal();
+            showInstall(result);
+            await load();
+          }
+        }, { wide: true });
+    }
+
+    function showInstall(result) {
+      const config = JSON.stringify({
+        server_id: result.id,
+        token: result.token,
+        base_url: 'https://core.xnetify.ir'
+      });
+      const encoded = btoa(unescape(encodeURIComponent(config)));
+      const command = `set -e
+if ! command -v python3 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update
+    apt-get install -y python3 curl
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y python3 curl
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y python3 curl
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache python3 curl
+  elif command -v zypper >/dev/null 2>&1; then
+    zypper --non-interactive install python3 curl
+  elif command -v pacman >/dev/null 2>&1; then
+    pacman -Sy --noconfirm python curl
+  else
+    echo "Python 3 and curl are required. Install them manually."
+    exit 1
+  fi
+fi
+PYTHON_BIN="$(command -v python3)"
+install -d -m 700 /etc/xnet-monitor
+curl -fsSL https://core.xnetify.ir/xnet-monitor-agent.py -o /usr/local/bin/xnet-monitor-agent.py
+chmod 755 /usr/local/bin/xnet-monitor-agent.py
+echo '${encoded}' | base64 -d > /etc/xnet-monitor/config.json
+chmod 600 /etc/xnet-monitor/config.json
+cat > /etc/systemd/system/xnet-monitor.service <<'UNIT'
+[Unit]
+Description=XNET VPS Monitoring Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env python3 /usr/local/bin/xnet-monitor-agent.py
+Restart=always
+RestartSec=5
+User=root
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now xnet-monitor
+systemctl status xnet-monitor --no-pager`;
+      openModal('نصب Agent مانیتورینگ', `
+        <div class="callout"><strong>VPS با شناسه ${fa(result.id)} ساخته شد.</strong><br>
+          این توکن فقط یک‌بار نمایش داده می‌شود. دستور زیر را روی همان VPS و با دسترسی root اجرا کنید.</div>
+        <label>دستور نصب کامل<textarea id="mon-install-command" class="ltr mono" rows="17" readonly></textarea></label>
+        <div class="form-actions"><button class="btn primary" type="button" id="mon-copy-install">کپی دستور نصب</button></div>
+        <p class="hint">Agent هر ۱۵ ثانیه اطلاعات را از طریق HTTPS ارسال می‌کند. هیچ پورت ورودی روی VPS باز نمی‌شود.</p>
+      `, null, { wide: true, noFocus: true });
+      $('#mon-install-command').value = command;
+      $('#mon-copy-install').addEventListener('click', () => copyText(command));
+    }
+
+    async function showDetail(id, range = '24h') {
+      const [detail, history] = await Promise.all([
+        api('GET', `/api/admin/monitoring/servers/${id}`),
+        api('GET', `/api/admin/monitoring/servers/${id}/history?range=${range}`)
+      ]);
+      const s = detail.server;
+      const points = history.metrics || [];
+      const series = [
+        { key: 'cpu_percent', label: 'CPU', color: '#8b8bff' },
+        { key: 'memory', label: 'RAM', color: '#39cba0' },
+        { key: 'disk', label: 'دیسک', color: '#f2b65e' }
+      ];
+      function values(item) {
+        if (item.key === 'memory') return points.map(p => Number(p.metrics?.memory?.percent || 0));
+        if (item.key === 'disk') return points.map(p => Math.max(0, ...(p.metrics?.disks || []).map(d => Number(d.percent) || 0)));
+        return points.map(p => Number(p.metrics?.[item.key] || 0));
+      }
+      function chart(item) {
+        const vals = values(item);
+        if (vals.length < 2) return `<div class="mon-chart-empty">برای رسم نمودار، حداقل دو نمونه اطلاعات لازم است.</div>`;
+        const coords = vals.map((v,i) => `${(i/(vals.length-1))*700},${190-(percent(v)/100)*170}`).join(' ');
+        return `<div class="mon-chart"><div class="mon-chart-label">${item.label}</div>
+          <svg viewBox="0 0 700 205" role="img" aria-label="نمودار ${item.label}">
+            <path d="M0 20H700 M0 105H700 M0 190H700" stroke="currentColor" opacity=".12" fill="none"/>
+            <polyline points="${coords}" fill="none" stroke="${item.color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <div class="mon-chart-foot"><span>کمینه: ${Math.min(...vals).toFixed(1)}٪</span><span>میانگین: ${(vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(1)}٪</span><span>بیشینه: ${Math.max(...vals).toFixed(1)}٪</span></div>
+        </div>`;
+      }
+      const m = s.metrics || {};
+      openModal(`جزئیات ${s.name}`, `
+        <div class="mon-detail-head">${status(s)} <span class="hint">${safe(s.host)} · ${catName(s.category)}</span></div>
+        <div class="stats mon-detail-stats">
+          <div class="card stat"><div class="l">CPU</div><div class="n">${m.cpu_percent == null ? '—' : `${Number(m.cpu_percent).toFixed(1)}٪`}</div></div>
+          <div class="card stat"><div class="l">RAM</div><div class="n">${m.memory ? `${Number(m.memory.percent).toFixed(1)}٪` : '—'}</div><div class="s">${m.memory ? `${fmtBytes(m.memory.used_bytes)} از ${fmtBytes(m.memory.total_bytes)}` : ''}</div></div>
+          <div class="card stat"><div class="l">Swap</div><div class="n">${m.swap ? `${Number(m.swap.percent).toFixed(1)}٪` : '—'}</div></div>
+          <div class="card stat"><div class="l">Uptime</div><div class="n">${m.uptime_seconds == null ? '—' : `${fa(Math.floor(m.uptime_seconds/86400))} روز`}</div></div>
+        </div>
+        <div class="section-head"><h3>تاریخچه مصرف منابع</h3>
+          <div class="chips">${[['1h','۱ ساعت'],['24h','۲۴ ساعت'],['7d','۷ روز']].map(([v,t])=>`<button class="chip ${range===v?'active':''}" data-mon-range="${v}">${t}</button>`).join('')}</div>
+        </div>
+        ${series.map(chart).join('')}
+        <div class="card card-pad">
+          <h3>اطلاعات تکمیلی</h3>
+          <p>بار سیستم: ${safe((m.load || []).join(' · ') || '—')}</p>
+          <p>دریافت شبکه: ${m.network ? fmtSpeed(m.network.rx_bps) : '—'} | ارسال: ${m.network ? fmtSpeed(m.network.tx_bps) : '—'}</p>
+          <p>ترافیک دریافتی: ${m.network ? fmtBytes(m.network.rx_bytes) : '—'} | ارسالی: ${m.network ? fmtBytes(m.network.tx_bytes) : '—'}</p>
+          <p>آخرین ارتباط: ${s.last_seen_at ? fmtDate(s.last_seen_at) : 'هرگز'}</p>
+          <p>IP اتصال Agent: <bdi>${safe(s.last_ip || '—')}</bdi></p>
+          <h4>فضای دیسک</h4>
+          ${(m.disks || []).map(d => `<p>${safe(d.mount)}: ${fmtBytes(d.used_bytes)} از ${fmtBytes(d.total_bytes)} (${Number(d.percent).toFixed(1)}٪)</p>`).join('') || '<span class="hint">اطلاعاتی موجود نیست</span>'}
+          <p>دما: ${(m.temperatures || []).length ? m.temperatures.map(t=>`${Number(t).toFixed(1)}°C`).join(' · ') : 'در دسترس نیست'}</p>
+        </div>
+      `, null, { wide: true, noFocus: true });
+      $$('[data-mon-range]').forEach(b => b.addEventListener('click', () => {
+        showDetail(id, b.dataset.monRange).catch(e => toast(e.message, true));
+      }));
+    }
+
+    $('#mon-add').addEventListener('click', () => serverForm());
+    $('#mon-refresh').addEventListener('click', () => load().then(() => toast('اطلاعات بروزرسانی شد')).catch(e => toast(e.message, true)));
+    listEl.addEventListener('click', async (e) => {
+      const detail = e.target.closest('[data-mon-detail]');
+      const edit = e.target.closest('[data-mon-edit]');
+      const del = e.target.closest('[data-mon-delete]');
+      try {
+        if (detail) await showDetail(Number(detail.dataset.monDetail));
+        if (edit) {
+          const s = servers.find(x => x.id === Number(edit.dataset.monEdit));
+          if (s) serverForm(s);
+        }
+        if (del) {
+          const id = Number(del.dataset.monDelete);
+          const s = servers.find(x => x.id === id);
+          if (!s || !confirm(`VPS «${s.name}» و تمام تاریخچه آن حذف شود؟`)) return;
+          await api('DELETE', `/api/admin/monitoring/servers/${id}`);
+          toast('VPS و تاریخچه آن حذف شد');
+          await load();
+        }
+      } catch (e) { toast(e.message, true); }
+    });
+
+    try { await load(); }
+    catch (e) { errorEl.textContent = e.message; listEl.innerHTML = '<div class="list-empty">دریافت اطلاعات ناموفق بود.</div>'; }
+  };
+
   // Live refresh of usage (dashboard + users) while nothing is being edited.
   setInterval(() => {
     if (document.hidden || !$('#modal').classList.contains('hidden') || $('#app-view').classList.contains('hidden')) return;
     if (current === 'users' || current === 'dashboard') { const q = $('#user-q')?.value; guard(async () => { await pages[current](); paint($('#page')); })().then(() => { if (q && $('#user-q')) { $('#user-q').value = q; $('#user-q').dispatchEvent(new Event('input')); } }); }
   }, 30000);
+
+  // Refresh monitoring independently without reloading other pages.
+  setInterval(() => {
+    if (current !== 'monitoring' || document.hidden ||
+        !$('#modal').classList.contains('hidden') ||
+        $('#app-view').classList.contains('hidden')) return;
+    guard(async () => {
+      if (typeof pages.monitoringRefresh === 'function') await pages.monitoringRefresh();
+    })();
+  }, 3000);
 
   // --------------------------------------------------------------- boot
   window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (p !== current && pages[p]) go(p); });

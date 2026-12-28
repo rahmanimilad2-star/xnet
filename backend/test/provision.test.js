@@ -32,14 +32,14 @@ test.before(async () => {
   cookie = login.headers.get('set-cookie').split(';')[0];
 });
 test.after(() => { server.close(); });
-test('legacy 3X-UI endpoints are disabled without deleting old records', async () => {
+test('legacy 3X-UI endpoints are unavailable without deleting old records', async () => {
+  // Live server behavior: panel-management endpoints were removed entirely (404).
   let response = await call('GET', '/api/admin/servers');
-  assert.equal(response.status, 200);
-  assert.deepEqual(response.body.servers, []);
+  assert.equal(response.status, 404);
   response = await call('POST', '/api/admin/servers', { body: { name: 'legacy-server' } });
-  assert.equal(response.status, 410);
+  assert.equal(response.status, 404);
   response = await call('GET', '/api/admin/servers/1/inbounds');
-  assert.equal(response.status, 410);
+  assert.equal(response.status, 404);
 });
 test('user lifecycle does not provision or call 3X-UI', async () => {
   let response = await call('POST', '/api/admin/users', { body: { username: 'ali', password: 'alipass1', quota_gb: 1, days: 30 } });
@@ -50,7 +50,7 @@ test('user lifecycle does not provision or call 3X-UI', async () => {
   assert.equal(getDb().prepare('SELECT COUNT(*) n FROM user_clients WHERE user_id=?').get(userId).n, 0);
   assert.equal(getDb().prepare("SELECT COUNT(*) n FROM subscriptions WHERE scope='users'").get().n, 0);
   response = await call('POST', `/api/admin/users/${userId}/provision`);
-  assert.equal(response.status, 410);
+  assert.equal(response.status, 404);
   response = await call('GET', `/api/admin/users/${userId}`);
   assert.equal(response.status, 200);
   assert.equal(response.body.user.usage_known, false);

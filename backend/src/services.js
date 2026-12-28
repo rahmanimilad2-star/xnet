@@ -3,11 +3,54 @@ const { getDb } = require('./db');
 
 const GB = 1024 ** 3;
 
-// Legacy 3X-UI counters are retained in SQLite for recovery, but they are no longer
-// authoritative: no XUI collector runs in the detached architecture. Do not show
-// stale counters as live usage or enforce quota from them.
-function getUsage(_userId) {
-  return { up: 0, down: 0, used: 0, synced_at: null, rate_up: 0, rate_down: 0 };
+function getUsage(userId) {
+  const db = getDb();
+  const a = db.prepare(`SELECT COALESCE(SUM(MAX(up_bytes - base_up, 0)),0) AS up,
+       COALESCE(SUM(MAX(down_bytes - base_down, 0)),0) AS down, MAX(updated_at) AS synced_at
+     FROM user_server_usage WHERE user_id = ?`).get(userId);
+  const b = db.prepare(`SELECT COALESCE(SUM(MAX(up_bytes - base_up, 0)),0) AS up,
+       COALESCE(SUM(MAX(down_bytes - base_down, 0)),0) AS down, MAX(synced_at) AS synced_at,
+       COALESCE(SUM(rate_up),0) AS rate_up, COALESCE(SUM(rate_down),0) AS rate_down
+     FROM user_clients WHERE user_id = ?`).get(userId);
+  const up = Number(a.up) + Number(b.up);
+  const down = Number(a.down) + Number(b.down);
+  return {
+    up, down, used: up + down,
+    synced_at: Math.max(a.synced_at || 0, b.synced_at || 0) || null,
+    rate_up: Number(b.rate_up), rate_down: Number(b.rate_down),
+  };
+}
+
+/** Aggregate recorded usage for every user in two grouped scans. Historical counters are retained. */
+function getUsageTotalsByUser() {
+  const db = getDb();
+  const totals = new Map();
+  const ensure = (id) => {
+    if (!totals.has(id)) totals.set(id, { up: 0, down: 0, used: 0, synced_at: null, rate_up: 0, rate_down: 0 });
+    return totals.get(id);
+  };
+  const usageRows = db.prepare(`SELECT user_id,
+      COALESCE(SUM(MAX(up_bytes - base_up, 0)),0) AS up,
+      COALESCE(SUM(MAX(down_bytes - base_down, 0)),0) AS down,
+      MAX(updated_at) AS synced_at
+    FROM user_server_usage GROUP BY user_id`).all();
+  for (const row of usageRows) {
+    const v = ensure(row.user_id); v.up += Number(row.up || 0); v.down += Number(row.down || 0);
+    v.synced_at = Math.max(v.synced_at || 0, row.synced_at || 0) || null;
+  }
+  const clientRows = db.prepare(`SELECT user_id,
+      COALESCE(SUM(MAX(up_bytes - base_up, 0)),0) AS up,
+      COALESCE(SUM(MAX(down_bytes - base_down, 0)),0) AS down,
+      MAX(synced_at) AS synced_at, COALESCE(SUM(rate_up),0) AS rate_up,
+      COALESCE(SUM(rate_down),0) AS rate_down
+    FROM user_clients GROUP BY user_id`).all();
+  for (const row of clientRows) {
+    const v = ensure(row.user_id); v.up += Number(row.up || 0); v.down += Number(row.down || 0);
+    v.synced_at = Math.max(v.synced_at || 0, row.synced_at || 0) || null;
+    v.rate_up += Number(row.rate_up || 0); v.rate_down += Number(row.rate_down || 0);
+  }
+  for (const v of totals.values()) v.used = v.up + v.down;
+  return totals;
 }
 
 function subscriptionStatus(user, usage, now = Date.now()) {
@@ -25,9 +68,10 @@ const STATUS_MESSAGES = {
   NO_CONFIG: 'در حال حاضر سرور فعالی برای حساب شما تعریف نشده است.',
 };
 
-/** No live traffic source is currently authoritative for the XNET account quota. */
-function usageKnown(_user) {
-  return false;
+/** True only when a historical traffic counter exists for this user. */
+function usageKnown(user) {
+  return !!getDb().prepare('SELECT 1 FROM user_clients WHERE user_id=? LIMIT 1').get(user.id) ||
+    !!getDb().prepare('SELECT 1 FROM user_server_usage WHERE user_id=? LIMIT 1').get(user.id);
 }
 
 /**
@@ -57,18 +101,31 @@ function upstreamUsage(user, known, now) {
 }
 
 function accountView(user) {
+  const db = getDb();
   const usage = getUsage(user.id);
   const known = usageKnown(user);
+  // PasarGuard is a display-only usage source for explicitly mapped users.
+  // It must never determine local account status or VPN access.
+  const mapping = db.prepare(
+    'SELECT pasarguard_user_id FROM pasarguard_mappings WHERE user_id=?'
+  ).get(user.id);
+  const pg = mapping ? db.prepare(
+    'SELECT pasarguard_user_id, data_limit_bytes, used_traffic_bytes, expire_at, synced_at FROM pasarguard_usage WHERE user_id=?'
+  ).get(user.id) : null;
+  const pgValid = !!(mapping && pg &&
+    String(mapping.pasarguard_user_id) === String(pg.pasarguard_user_id));
   const status = subscriptionStatus(user, usage);
   const now = Date.now();
-  return {
+
+  const result = {
     id: user.id,
     username: user.username,
+    account_type: user.account_type,
     status,
     status_message: STATUS_MESSAGES[status],
     quota_bytes: user.quota_bytes,
     unlimited: user.quota_bytes === 0,
-    // false for users who only have manual / subscription configs: the app shows «حجم نامشخص» and connecting stays allowed
+    // Manual/subscription-only users retain the existing unknown-usage behavior.
     usage_known: known,
     used_bytes: usage.used,
     upload_bytes: usage.up,
@@ -80,9 +137,28 @@ function accountView(user) {
     rate_up_bps: usage.rate_up,
     rate_down_bps: usage.rate_down,
     last_connect_at: user.last_connect_at,
-    // additive, optional; null unless usage_known is false and validated upstream data exists
-    subscription_userinfo: upstreamUsage(user, known, now),
+    // additive, optional; null when PasarGuard mapping governs display or no validated upstream data
+    subscription_userinfo: mapping ? null : upstreamUsage(user, known, now),
   };
+
+  if (mapping) {
+    result.usage_known = pgValid;
+    result.upload_bytes = null;
+    result.download_bytes = null;
+    result.used_bytes = pgValid ? pg.used_traffic_bytes : null;
+    result.quota_bytes = pgValid ? pg.data_limit_bytes : null;
+    result.unlimited = pgValid ? pg.data_limit_bytes === 0 : null;
+    result.remaining_bytes = !pgValid || pg.data_limit_bytes === 0
+      ? null
+      : Math.max(0, pg.data_limit_bytes - pg.used_traffic_bytes);
+    result.expires_at = pgValid ? pg.expire_at : null;
+    result.days_left = pgValid && pg.expire_at
+      ? Math.max(0, Math.ceil((pg.expire_at - now) / 86400000))
+      : null;
+    result.usage_synced_at = pgValid ? pg.synced_at : null;
+  }
+
+  return result;
 }
 
 function allowedConfigs(user) {
@@ -101,4 +177,4 @@ function audit(actor, action, target, details, ip) {
     .run(String(actor), action, target == null ? null : String(target), details ? JSON.stringify(details) : null, ip || null, Date.now());
 }
 
-module.exports = { GB, usageKnown, getUsage, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES };
+module.exports = { GB, usageKnown, getUsage, getUsageTotalsByUser, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES };

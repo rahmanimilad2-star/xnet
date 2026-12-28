@@ -35,10 +35,7 @@ const config = {
   adminTokenTtlH: num(env.ADMIN_TOKEN_TTL_HOURS, 12),
   loginMaxAttempts: num(env.LOGIN_MAX_ATTEMPTS, 5),
   loginWindowMin: num(env.LOGIN_WINDOW_MINUTES, 15),
-  statsIntervalS: num(env.STATS_INTERVAL_SECONDS, 30),
-  enforceOnXui: bool(env.ENFORCE_ON_XUI, true),
   subRefreshMin: num(env.SUBSCRIPTION_REFRESH_MINUTES, 60),
-  xuiInsecureTls: bool(env.XUI_ALLOW_INSECURE_TLS, false),
 };
 
 function validateConfig() {
