@@ -14,6 +14,7 @@ const pg = require('./pasarguard');
 const guardPanel = require('./guard');
 const stats = require('./stats');
 const providerHealth = require('./provider-health');
+const zeroConfigRepair = require('./zero-config-repair');
 const https = require('node:https');
 const http = require('node:http');
 const dns = require('node:dns').promises;
@@ -153,7 +154,7 @@ function adminUserView(u) {
     xui_clients: [], provision_error: null, // compatibility fields only; no external XUI calls
     device_session_active: sessions.status(u.id, u.token_version).active,
     device_session_expires_at: sessions.status(u.id, u.token_version).expires_at,
-    config_ids: configIds, allowed_config_count: allowedConfigs(u).length,
+    config_ids: configIds, allowed_config_count: zeroConfigRepair.effectiveConfigState(u).count,
     online: (acc.rate_up_bps + acc.rate_down_bps) > 0,
     subscriptions: getDb().prepare("SELECT id,name,url,enabled,last_error,last_invalid_count,last_count FROM subscriptions WHERE scope='users' AND user_ids LIKE ?").all(`%${u.id}%`),
     last_login_at: u.last_login_at, last_seen_at: u.last_seen_at, created_at: u.created_at, updated_at: u.updated_at,
@@ -340,6 +341,7 @@ async function syncFreeAccessSource(sourceId, options = {}) {
         .run(now, now, parsed.length, now, sourceId);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
+    zeroConfigRepair.repairAll();
     return { count: parsed.length };
   } catch (e) {
     db.prepare('UPDATE free_access_sources SET last_sync_at=?,last_error=?,updated_at=? WHERE id=?')
@@ -354,6 +356,7 @@ async function syncAllFreeAccessSources() {
   try {
     const ids = getDb().prepare('SELECT id FROM free_access_sources WHERE enabled=1').all().map(x => x.id);
     for (const id of ids) { try { await syncFreeAccessSource(id); } catch (e) { console.error(`[free-access] source ${id} sync failed: ${e.message}`); } }
+    zeroConfigRepair.repairAll();
   } finally { freeSourceSyncRunning = false; }
 }
 setTimeout(() => { syncAllFreeAccessSources().catch(e => console.error('[free-access] initial sync:', e.message)); }, 5000).unref();
@@ -637,14 +640,6 @@ r.get('/api/admin/dashboard', requireAdmin, () => {
   let traffic = 0; const now = Date.now();
   const usageByUser = getUsageTotalsByUser();
   const trafficByUser = getDisplayTrafficByUser(usageByUser);
-  const freePoolCount = db.prepare(`
-    SELECT COUNT(*) n FROM free_access_pool_configs p
-    JOIN free_access_sources s ON s.id=p.source_id AND s.enabled=1
-    WHERE p.enabled=1 AND p.source_id IS NOT NULL`).get().n;
-  const freeAssignment = db.prepare(
-    'SELECT 1 FROM free_access_pool_assignments WHERE user_id=? AND expires_at>? LIMIT 1'
-  );
-  const zeroConfigUsers = [];
   for (const u of users) {
     const usage = usageByUser.get(u.id) || { up: 0, down: 0, used: 0, synced_at: null, rate_up: 0, rate_down: 0 };
     traffic += trafficByUser.get(u.id) || 0;
@@ -652,15 +647,8 @@ r.get('/api/admin/dashboard', requireAdmin, () => {
     counts[status]++;
     if (u.last_seen_at && now - u.last_seen_at < 10 * 60000) counts.online++;
     if (u.last_connect_at && now - u.last_connect_at < 86400000) counts.connected_24h++;
-    if (status === 'ACTIVE') {
-      const hasConfig = u.account_type === 'free'
-        ? !!(freeAssignment.get(u.id, now) && freePoolCount > 0)
-        : allowedConfigs(u).length > 0;
-      if (!hasConfig) {
-        zeroConfigUsers.push({ id: u.id, username: u.username, account_type: u.account_type || 'paid' });
-      }
-    }
   }
+  const zeroConfigUsers = zeroConfigRepair.listZeroConfigUsers(now);
   const cfg = db.prepare('SELECT COUNT(*) total, SUM(enabled) enabled FROM configs').get();
   const erroredSubscriptions = db.prepare(`
     SELECT s.id,s.name,s.url,s.last_error,s.last_fetch_at,s.last_success_at,
@@ -705,6 +693,8 @@ r.get('/api/admin/dashboard', requireAdmin, () => {
     health: {
       zero_config_users: zeroConfigUsers,
       zero_config_count: zeroConfigUsers.length,
+      zero_config_paid_count: zeroConfigUsers.filter((u) => u.account_type !== 'free').length,
+      zero_config_free_count: zeroConfigUsers.filter((u) => u.account_type === 'free').length,
       errored_subscriptions: erroredSubscriptions,
       errored_subscription_count: erroredSubscriptions.length,
       errored_free_sources: erroredFreeSources,
@@ -871,6 +861,15 @@ r.post('/api/admin/users/:id/release-device', requireAdmin, (ctx) => {
   const released = sessions.adminRelease(u.id);
   audit(`admin:${ctx.admin.username}`, 'user.release_device', `user:${u.id}`, { released }, ctx.ip);
   return { ok: true, released };
+});
+
+r.post('/api/admin/users/:id/repair-configs', requireAdmin, (ctx) => {
+  const u = getUserOr404(+ctx.params.id);
+  const result = zeroConfigRepair.repairUser(u.id, {
+    actor: `admin:${ctx.admin.username}`,
+    ip: ctx.ip,
+  });
+  return { ok: result.ok, ...result, user: adminUserView(getUserOr404(u.id)) };
 });
 
 r.delete('/api/admin/users/:id', requireAdmin, (ctx) => {

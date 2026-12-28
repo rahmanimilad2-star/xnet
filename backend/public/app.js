@@ -186,7 +186,7 @@
     'user.create': 'ساخت کاربر', 'user.update': 'ویرایش کاربر', 'user.delete': 'حذف کاربر', 'user.renew': 'تمدید کاربر',
     'config.create': 'افزودن کانفیگ', 'config.update': 'ویرایش کانفیگ', 'config.delete': 'حذف کانفیگ', 'config.bulk_create': 'افزودن گروهی کانفیگ', 'config.import': 'وارد کردن کانفیگ',
     'subscription.create': 'افزودن Subscription', 'subscription.update': 'ویرایش Subscription', 'subscription.delete': 'حذف Subscription', 'subscription.refresh': 'به‌روزرسانی Subscription',
-'admin.login': 'ورود مدیر', 'admin.logout': 'خروج مدیر', 'user.release_device': 'آزادسازی دستگاه کاربر',
+'admin.login': 'ورود مدیر', 'admin.logout': 'خروج مدیر', 'user.release_device': 'آزادسازی دستگاه کاربر', 'user.zero_config_repaired': 'تعمیر کانفیگ کاربر',
 'vpn.connect_failed': 'خطای اتصال کاربر',
   };
 
@@ -225,7 +225,7 @@
         const issues = zero.length + subs.length + free.length;
         return `<div class="card section">
           <div class="card-head"><h3>سلامت سرویس</h3>${issues ? badge(`${fa(issues)} مورد نیازمند توجه`, 'warn') : badge('بدون هشدار', 'ok')}</div>
-          <div class="list-row"><div class="main"><strong>کاربران فعال بدون کانفیگ</strong><small>${zero.length ? zero.map((u) => esc(u.username)).join('، ') : 'موردی نیست'}</small></div><span class="btn-group">${badge(fa(zero.length), zero.length ? 'bad' : 'ok')}<button class="btn ghost sm" data-goto="users">کاربران</button></span></div>
+          <div class="list-row"><div class="main"><strong>کاربران فعال بدون کانفیگ</strong><small>${zero.length ? `${fa(h.zero_config_paid_count || 0)} پولی · ${fa(h.zero_config_free_count || 0)} رایگان — ${zero.map((u) => `${esc(u.username)} (${u.account_type === 'free' ? 'رایگان' : 'پولی'})`).join('، ')}` : 'موردی نیست'}</small></div><span class="btn-group">${badge(fa(zero.length), zero.length ? 'bad' : 'ok')}${zero.map((u) => `<button class="btn ghost sm" data-repair-user="${u.id}">تعمیر ${esc(u.username)}</button>`).join('')}<button class="btn ghost sm" data-goto="users">کاربران</button></span></div>
           <div class="list-row"><div class="main"><strong>اشتراک‌های خطادار</strong><small>${subs.length ? subs.map((x) => `${esc(x.name)} (${fa(x.config_count)} کانفیگ حفظ‌شده)`).join('، ') : 'موردی نیست'}</small></div><span class="btn-group">${badge(fa(subs.length), subs.length ? 'warn' : 'ok')}<button class="btn ghost sm" data-goto="configs">کانفیگ‌ها</button></span></div>
           <div class="list-row"><div class="main"><strong>منابع رایگان خطادار</strong><small>${free.length ? free.map((x) => esc(x.name)).join('، ') : 'موردی نیست'}</small></div><span class="btn-group">${badge(fa(free.length), free.length ? 'warn' : 'ok')}<button class="btn ghost sm" data-goto="free-access">دسترسی رایگان</button></span></div>
           ${provLine('Guard', prov.guard)}
@@ -237,6 +237,14 @@
         <div class="card"><div class="card-head"><h3>آخرین فعالیت‌ها</h3><button class="btn ghost sm" data-goto="audit">مشاهده همه</button></div>${activity}</div>
       </div>`;
     $$('#page [data-goto]').forEach((b) => b.addEventListener('click', () => go(b.dataset.goto)));
+    $$('#page [data-repair-user]').forEach((b) => b.addEventListener('click', guard(async () => {
+      b.disabled = true;
+      try {
+        const r = await api('POST', `/api/admin/users/${b.dataset.repairUser}/repair-configs`, {});
+        toast(r.repaired ? `کانفیگ کاربر تعمیر شد (${fa(r.config_count)} کانفیگ)` : 'تخصیص قابل تعمیری پیدا نشد؛ از ویرایش کاربر کانفیگ یا Subscription اختصاص بده', !r.repaired);
+        reload();
+      } finally { b.disabled = false; }
+    })));
   };
 
   // -------------------------------------------------------------- users
@@ -274,6 +282,7 @@
           <td class="actions"><div class="btn-group">
             <button class="btn sm primary-soft" data-act="detail" data-id="${u.id}">${ic('eye')}مشاهده</button>
             <button class="btn sm ghost" data-act="edit" data-id="${u.id}">ویرایش</button>
+            ${u.status === 'ACTIVE' && !u.allowed_config_count ? `<button class="btn sm primary-soft" data-act="repair" data-id="${u.id}">تعمیر کانفیگ</button>` : ''}
             <button class="btn sm ghost" data-act="renew" data-id="${u.id}">تمدید</button>
             <button class="btn sm ghost" data-act="toggle" data-id="${u.id}">${u.user_status === 'blocked' ? 'رفع مسدودی' : 'مسدود'}</button>
             <button class="btn sm ${u.device_session_active ? 'primary-soft' : 'ghost'}" data-act="release" data-id="${u.id}" ${u.device_session_active ? '' : 'disabled title="این کاربر Session فعالی ندارد"'}>${u.device_session_active ? 'Reset Session' : 'بدون Session فعال'}</button>
@@ -295,6 +304,11 @@
     if (act === 'detail') userDetail(u);
     if (act === 'edit') userForm(u);
     if (act === 'renew') renewForm(u);
+    if (act === 'repair') {
+      const r = await api('POST', `/api/admin/users/${u.id}/repair-configs`, {});
+      toast(r.repaired ? `کانفیگ کاربر تعمیر شد (${fa(r.config_count)} کانفیگ)` : 'تخصیص قابل تعمیری پیدا نشد؛ از ویرایش کاربر کانفیگ یا Subscription اختصاص بده', !r.repaired);
+      reload();
+    }
     if (act === 'toggle') { await api('PUT', `/api/admin/users/${u.id}`, { status: u.user_status === 'blocked' ? 'active' : 'blocked' }); closeModal(); toast('وضعیت تغییر کرد'); reload(); }
     if (act === 'release' && confirmBox(`Session کاربر «${u.username}» ریست شود؟ ورود فعلی او باطل می‌شود و می‌تواند دوباره با نام کاربری و رمز خودش وارد شود. حساب، اشتراک و حجم تغییری نمی‌کند.`)) {
       const r = await api('POST', `/api/admin/users/${u.id}/release-device`);
