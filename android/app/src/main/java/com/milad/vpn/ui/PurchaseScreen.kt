@@ -96,7 +96,7 @@ fun PurchaseScreen(english: Boolean) {
                     Surface(
                         Modifier.fillMaxWidth().semantics { role = Role.RadioButton; contentDescription = plan.titleFa }
                             .clickable { selectedId = plan.id; copied = false; confirmed = false },
-                        shape = RoundedCornerShape(RadiusLg),
+                        shape = RoundedCornerShape(size = RadiusLg),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(if (isSel) 2.dp else 1.dp,
                             if (isSel) accentText() else MaterialTheme.colorScheme.outlineVariant),
@@ -119,7 +119,7 @@ fun PurchaseScreen(english: Boolean) {
                     item {
                         val pay = data!!.payment
                         Surface(
-                            Modifier.fillMaxWidth(), shape = RoundedCornerShape(RadiusLg),
+                            Modifier.fillMaxWidth(), shape = RoundedCornerShape(size = RadiusLg),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, accentText().copy(alpha = .45f)),
                         ) {
@@ -160,7 +160,7 @@ fun PurchaseScreen(english: Boolean) {
                                 if (!confirmed) {
                                     OutlinedButton(
                                         onClick = { confirmed = true; scope.launch { runCatching { Repository.api.orderIntent(plan.id) } } },
-                                        Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(RadiusMd),
+                                        Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(size = RadiusMd),
                                     ) { Text(if (english) "Confirm this plan" else "تأیید این پلن", fontWeight = FontWeight.Bold) }
                                 }
                                 Button(
@@ -170,7 +170,7 @@ fun PurchaseScreen(english: Boolean) {
                                         runCatching { uriHandler.openUri("https://t.me/$u") }
                                     },
                                     Modifier.fillMaxWidth().height(50.dp),
-                                    shape = RoundedCornerShape(RadiusMd),
+                                    shape = RoundedCornerShape(size = RadiusMd),
                                 ) {
                                     Icon(Icons.Filled.Send, null)
                                     Spacer(Modifier.width(8.dp))

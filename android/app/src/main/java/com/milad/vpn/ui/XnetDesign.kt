@@ -19,6 +19,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.milad.vpn.R
@@ -59,11 +60,17 @@ internal fun xnetWindowClass(widthDp: Int): XnetWindowClass = when {
     widthDp >= 600 -> XnetWindowClass.Medium
     else -> XnetWindowClass.Compact
 }
-// Radius/spacing tokens (audit item 12)
-internal val RadiusSm = 12.dp; internal val RadiusMd = 16.dp
-internal val RadiusLg = 20.dp; internal val RadiusXl = 28.dp
-internal val SpaceXs = 4.dp; internal val SpaceSm = 8.dp; internal val SpaceMd = 12.dp
-internal val SpaceLg = 16.dp; internal val SpaceXl = 24.dp
+// Radius/spacing tokens (audit item 12). Explicit Dp type keeps
+// RoundedCornerShape(size = RadiusLg) unambiguous vs the Int-percent overload.
+internal val RadiusSm: Dp = 12.dp
+internal val RadiusMd: Dp = 16.dp
+internal val RadiusLg: Dp = 20.dp
+internal val RadiusXl: Dp = 28.dp
+internal val SpaceXs: Dp = 4.dp
+internal val SpaceSm: Dp = 8.dp
+internal val SpaceMd: Dp = 12.dp
+internal val SpaceLg: Dp = 16.dp
+internal val SpaceXl: Dp = 24.dp
 // Theme-aware semantic text colors, contrast >= 4.5:1 on surface in both modes (audit item 2)
 @Composable internal fun accentText() = if (isDarkTheme()) Cyan else Color(0xFF006B84)
 @Composable internal fun okText() = if (isDarkTheme()) Color(0xFF34D399) else Color(0xFF047857)
