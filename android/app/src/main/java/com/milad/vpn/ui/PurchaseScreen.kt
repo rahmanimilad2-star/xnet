@@ -101,7 +101,7 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PurchasePurchaseSummaryRow(label: String, value: String) {
+private fun PurchaseSummaryRow(label: String, value: String) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
