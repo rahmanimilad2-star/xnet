@@ -727,6 +727,8 @@ internal fun normalizeDigits(raw: String): String = buildString(raw.length) {
         when (c) {
             in '۰'..'۹' -> '0' + (c - '۰')
             in '٠'..'٩' -> '0' + (c - '٠')
+            '٫' -> '.'
+            '٬' -> ','
             else -> c
         },
     )
@@ -742,13 +744,14 @@ internal fun stripSensitiveServerText(raw: String): String {
     value = value
         // URLs and scheme links (vless://… etc.)
         .replace(Regex("(?i)\\b[a-z][a-z0-9+.-]*://\\S+"), " ")
-        // Emails
+        // Emails and standalone @handles
         .replace(Regex("(?i)\\b[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+\\b"), " ")
-        // UUIDs
-        .replace(Regex("(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b"), " ")
+        .replace(Regex("(?<![\\w.])@[A-Za-z0-9_]{3,32}\\b"), " ")
+        // UUIDs, including the braced form some panels emit
+        .replace(Regex("(?i)\\{?\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b\\}?"), " ")
         // IPv4 (with optional port) and bracketed / bare IPv6
         .replace(Regex("\\b\\d{1,3}(\\.\\d{1,3}){3}(:\\d{1,5})?\\b"), " ")
-        .replace(Regex("(?i)\\[[0-9a-f:]+](:\\d{1,5})?"), " ")
+        .replace(Regex("(?i)\\[[0-9a-f:]+(?:%[a-z0-9_-]+)?](:\\d{1,5})?"), " ")
         .replace(Regex("(?i)\\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}\\b"), " ")
         // Dates: ISO, slashed/dotted numeric, and month-name forms
         .replace(Regex("\\b\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}([T ]\\d{1,2}:\\d{2}(:\\d{2})?)?\\b"), " ")
@@ -763,14 +766,19 @@ internal fun stripSensitiveServerText(raw: String): String {
         )
         // Labelled secrets: token/password/uuid/id/… followed by a value
         .replace(
-            Regex("(?i)\\b(token|password|passwd|secret|uuid|guid|api[-_ ]?key|auth|session|username|user|id)\\s*[:：=#]?\\s*\\S+"),
+            Regex("(?i)\\b(token|password|passwd|secret|uuid|guid|api[-_ ]?key|auth|session|username|user|id)\\s*[:：=#]?\\s*[\"']?\\S+[\"']?"),
+            " ",
+        )
+        // Persian labels have no ASCII word boundary, so keep them separate.
+        .replace(
+            Regex("(?:نام\\s*کاربری|یوزرنیم|رمز(?:\\s*عبور)?|توکن)\\s*[:：=#]?\\s*[\"']?\\S+[\"']?"),
             " ",
         )
         // JWTs and other dotted token runs
         .replace(Regex("\\b[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}(\\.[A-Za-z0-9_-]{4,})?\\b"), " ")
         // Hostnames / domains (letter-bearing, so decimals like 14.69 survive
         // for the quota stripping in cleanServerDisplayName)
-        .replace(Regex("(?i)\\b(?=[a-z0-9.-]*[a-z])[a-z0-9-]+(\\.[a-z0-9-]+)+\\b"), " ")
+        .replace(Regex("(?i)\\b(?=[a-z0-9.-]*[a-z])[a-z0-9-]+(\\.[a-z0-9-]+)+\\b(?::\\d{1,5})?(?:/\\S*)?"), " ")
         // Long token-like runs (hex/base64/ids), incl. separated groups
         .replace(Regex("\\b[A-Za-z0-9+/=_-]{16,}\\b"), " ")
         .replace(Regex("(?i)\\b[0-9a-f]{8}([-_][0-9a-f]{4,})+\\b"), " ")
@@ -781,10 +789,14 @@ internal fun stripSensitiveServerText(raw: String): String {
 internal fun cleanServerDisplayName(raw: String, country: String = "", english: Boolean = false): String {
     var value = stripSensitiveServerText(raw)
         .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0F]"), " ")
-        .replace(Regex("(?i)(remaining|quota|volume|حجم\\s*باقی.?مانده|باقی.?مانده)\\s*[:：]?\\s*[\\d.,]+\\s*(gb|mb|tb|گیگ)?"), " ")
-        .replace(Regex("(?i)[\\d.,]+\\s*(gb|mb|tb)\\b"), " ")
-        .replace(Regex("(?i)[\\d.,]+\\s*(day|days|روز)\\b"), " ")
-        .replace(Regex("(?i)\\b(subscription|subsc[ri]ption|vless|vmess|trojan|shadowsocks|ss|direct|tunnel)\\b"), " ")
+        .replace(Regex("(?i)(remaining|quota|volume|حجم\\s*باقی.?مانده|باقی.?مانده)\\s*[:：]?\\s*[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا)?"), " ")
+        .replace(Regex("(?i)[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|kb)\\b"), " ")
+        .replace(Regex("[\\d.,]+\\s*(?:گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا|کیلوبایت)"), " ")
+        .replace(Regex("(?i)[\\d.,]+\\s*(?:day|days)\\b"), " ")
+        // Java/Kotlin \b is ASCII-only by default: it never matches after روز.
+        .replace(Regex("[\\d.,]+\\s*روز"), " ")
+        .replace(Regex("(?i)\\b(remaining|quota|volume|expires?|expiry|left|subscription|subsc[ri]ption|vless|vmess|trojan|shadowsocks|ss|direct|tunnel)\\b"), " ")
+        .replace(Regex("حجم|باقی.?مانده|انقضا|اعتبار"), " ")
         .replace(Regex("[|/\\\\_\\-–—:：]+"), " ")
         .replace(Regex("\\s+"), " ").trim()
     val known = listOf(
@@ -812,8 +824,9 @@ internal fun cleanServerDisplayName(raw: String, country: String = "", english: 
 internal fun cleanServerCountry(raw: String, english: Boolean = false): String {
     val value = stripSensitiveServerText(raw)
         .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0F]"), " ")
-        .replace(Regex("(?i)[\\d.,]+\\s*(gb|mb|tb|day|days|روز|گیگ)\\b"), " ")
-        .replace(Regex("(?i)\\b(gb|mb|tb|day|days)\\b|گیگ|روز|حجم|باقی.?مانده"), " ")
+        .replace(Regex("(?i)[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|day|days)\\b"), " ")
+        .replace(Regex("[\\d.,]+\\s*(?:روز|گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا)"), " ")
+        .replace(Regex("(?i)\\b(gb|mb|tb|day|days)\\b|گیگابایت|گیگ|روز|حجم|باقی.?مانده"), " ")
         .replace(Regex("[|/\\\\_\\-–—:：]+"), " ")
         .replace(Regex("\\s+"), " ").trim()
     if (value.isBlank() || value.length > 32) return ""

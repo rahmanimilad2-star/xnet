@@ -66,6 +66,15 @@ class RegressionLogicTest {
             cleanServerDisplayName("Istanbul eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart"),
         )
         assertEquals("سرور XNET", cleanServerDisplayName("user@example.com 10.0.0.1"))
+        // Unknown cities prove the sanitizer itself works; known-city extraction
+        // must not be what hides a UUID/handle/host from the user.
+        assertEquals("Oslo", cleanServerDisplayName("Oslo {123E4567-E89B-12D3-A456-426614174000}"))
+        assertEquals("Oslo", cleanServerDisplayName("Oslo @xnetfree"))
+        assertEquals("Oslo", cleanServerDisplayName("Oslo node.example.com:443/sub"))
+        assertEquals("Oslo", cleanServerDisplayName("Oslo token=\"abcdef0123456789\""))
+        assertEquals("سرور XNET", cleanServerDisplayName("حجم باقی‌مانده: ۱۴٫۶۹ گیگ · ۹۲ روز"))
+        assertEquals("سرور XNET", cleanServerDisplayName("14.69 GB remaining"))
+        assertEquals("سرور XNET", cleanServerDisplayName("92 days left"))
     }
 
     @Test fun serverCountryIsSanitized() {
