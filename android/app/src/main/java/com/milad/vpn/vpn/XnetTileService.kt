@@ -1,5 +1,6 @@
 package com.milad.vpn.vpn
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.drawable.Icon
@@ -16,6 +17,9 @@ class XnetTileService : TileService() {
         updateTile()
     }
 
+    // The Intent overload is only reached below API 34, where the PendingIntent
+    // overload does not exist; Android 14+ always uses PendingIntent below.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
         val action = {
@@ -23,7 +27,7 @@ class XnetTileService : TileService() {
                 val intent = Intent(this, MainActivity::class.java)
                     .putExtra(MainActivity.EXTRA_TOGGLE_VPN, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                if (Build.VERSION.SDK_INT >= 34) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     startActivityAndCollapse(
                         PendingIntent.getActivity(this, 7, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
                     )
