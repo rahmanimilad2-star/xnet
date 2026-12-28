@@ -2,6 +2,7 @@ package com.milad.vpn
 
 import com.milad.vpn.data.PurchaseMath
 import com.milad.vpn.data.sanitizeDiagnostic
+import com.milad.vpn.ui.cleanServerDisplayName
 import com.milad.vpn.vpn.ServerSelector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +28,13 @@ class RegressionLogicTest {
         assertEquals(listOf("com.milad.vpn", "com.a"), bypass.disallowed)
         val emptyOnly = ServerSelector.splitTunnelPlan("only_selected", emptySet(), "com.milad.vpn")
         assertEquals(listOf("com.milad.vpn"), emptyOnly.disallowed)
+    }
+
+    @Test fun serverDisplayNameHidesUpstreamMetadata() {
+        assertEquals("Netherlands", cleanServerDisplayName("🇳🇱 NETHERLANDS || TUNNEL", "Netherlands"))
+        assertEquals("سرور XNET", cleanServerDisplayName("حجم باقی‌مانده: 14.69 GB subscription · VLESS"))
+        assertEquals("سرور XNET", cleanServerDisplayName("USERNAME : xnetfree"))
+        assertEquals("سرور XNET", cleanServerDisplayName("91.18 GB | 92 DAY"))
     }
 
     @Test fun diagnosticsRedactLongSecrets() {

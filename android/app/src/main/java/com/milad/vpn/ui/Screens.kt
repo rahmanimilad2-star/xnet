@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -236,7 +237,6 @@ fun LoginScreen(
     }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        HomeBackdrop(Cyan, 0.9f)
         Column(
             Modifier
                 .fillMaxHeight()
@@ -263,10 +263,9 @@ fun LoginScreen(
                 Modifier
                     .size(if (compact) 78.dp else 92.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                    .background(Color.Black),
                 contentAlignment = Alignment.Center,
-            ) { Image(painterResource(R.drawable.xnet_logo), contentDescription = null, modifier = Modifier.size(if (compact) 46.dp else 54.dp)) }
+            ) { Image(painterResource(R.drawable.xnet_logo), contentDescription = "XNET", modifier = Modifier.fillMaxSize()) }
             Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
             Text("XNET", color = MaterialTheme.colorScheme.onSurface, fontSize = if (compact) 23.sp else 25.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp, lineHeight = 27.sp)
             Text(
@@ -278,8 +277,7 @@ fun LoginScreen(
 
             Surface(
                 shape = CornerShapeXl,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = Color.Transparent,
                 modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
             ) {
                 Column(Modifier.padding(if (compact) 16.dp else 22.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp)) {
@@ -475,6 +473,179 @@ private fun GradientButton(text: String, loading: Boolean = false, english: Bool
 }
 
 // ------------------------------------------------------------------------------------ shell
+
+@Composable
+private fun HamburgerButton(english: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .semantics { contentDescription = if (english) "Settings" else "تنظیمات" }
+            .clickable(role = Role.Button, onClickLabel = if (english) "Open settings" else "بازکردن تنظیمات", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.width(18.dp).height(2.dp).clip(RoundedCornerShape(percent = 50)).background(MaterialTheme.colorScheme.onSurface))
+            Box(Modifier.width(18.dp).height(2.dp).clip(RoundedCornerShape(percent = 50)).background(MaterialTheme.colorScheme.onSurface))
+        }
+    }
+}
+
+@Composable
+private fun BrandLockup(english: Boolean, compact: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Image(
+            painterResource(R.drawable.xnet_logo), contentDescription = "XNET",
+            modifier = Modifier.size(if (compact) 42.dp else 46.dp).clip(CircleShape),
+        )
+        Spacer(Modifier.width(8.dp))
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy((-2).dp)) {
+                Text("XNET", fontSize = if (compact) 20.sp else 22.sp, lineHeight = 23.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1)
+                Text(
+                    if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
+                    color = muted(), fontSize = 11.sp, lineHeight = 13.sp,
+                    letterSpacing = if (english) 1.sp else 0.sp, maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun XnetTopBar(tab: Int, english: Boolean, onMenu: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HamburgerButton(english, onMenu)
+        Spacer(Modifier.width(12.dp))
+        Text(navLabels(english)[tab], fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SettingsDrawer(
+    english: Boolean, darkMode: Boolean,
+    onNavigate: (Int) -> Unit,
+    onLanguageChange: (Boolean) -> Unit,
+    onDarkModeChange: (Boolean) -> Unit,
+    onClose: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    var query by rememberSaveable { mutableStateOf("") }
+    var autoConnect by remember { mutableStateOf(Repository.session.autoConnectOnLaunch) }
+    data class DrawerEntry(val fa: String, val en: String, val icon: ImageVector, val action: () -> Unit)
+    val entries = listOf(
+        DrawerEntry("حساب کاربری", "Account", Icons.Filled.Person) { onNavigate(3) },
+        DrawerEntry("تقسیم تونل", "Split tunneling", Icons.Filled.CallSplit) { onNavigate(3) },
+        DrawerEntry("حریم خصوصی", "Privacy", Icons.Filled.Shield) { onNavigate(3) },
+        DrawerEntry("اعلان‌ها", "Notifications", Icons.Filled.NotificationsNone) { onNavigate(0) },
+        DrawerEntry("بررسی آپدیت", "Check for updates", Icons.Filled.Refresh) { onNavigate(3) },
+        DrawerEntry("پشتیبانی", "Support", Icons.Filled.ChatBubbleOutline) {
+            runCatching { uriHandler.openUri("https://t.me/rahmani208") }; onClose()
+        },
+    ).filter { query.isBlank() || (if (english) it.en else it.fa).contains(query, ignoreCase = true) }
+    ModalDrawerSheet(
+        modifier = Modifier.widthIn(max = 340.dp).fillMaxHeight(),
+        drawerContainerColor = MaterialTheme.colorScheme.background,
+        drawerContentColor = MaterialTheme.colorScheme.onSurface,
+        drawerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp),
+    ) {
+        Column(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
+        ) {
+            BrandLockup(english)
+            Spacer(Modifier.height(28.dp))
+            Text(if (english) "CONNECTION" else "اتصال", color = muted(), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            entries.forEachIndexed { index, entry ->
+                val selected = index == 0 && query.isBlank()
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+                        .semantics(mergeDescendants = true) { contentDescription = if (english) entry.en else entry.fa }
+                        .clickable(role = Role.Button, onClick = entry.action)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(entry.icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Text(if (english) entry.en else entry.fa, fontSize = 15.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                }
+                if (index == 2) {
+                    Spacer(Modifier.height(18.dp))
+                    Text(if (english) "SUPPORT" else "پشتیبانی", color = muted(), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Bolt, null, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(14.dp))
+                Text(if (english) "Auto-connect" else "اتصال خودکار", Modifier.weight(1f), fontSize = 15.sp)
+                Switch(checked = autoConnect, onCheckedChange = {
+                    autoConnect = it; Repository.session.autoConnectOnLaunch = it
+                })
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (darkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode, null, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(14.dp))
+                Text(if (english) "Dark mode" else "حالت تاریک", Modifier.weight(1f), fontSize = 15.sp)
+                Switch(checked = darkMode, onCheckedChange = onDarkModeChange)
+            }
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(24.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    modifier = Modifier.weight(1f), singleLine = true,
+                    shape = RoundedCornerShape(percent = 50), colors = xnetFieldColors(),
+                    placeholder = { Text(if (english) "Search" else "جست‌وجو", fontSize = 13.sp) },
+                    leadingIcon = { Icon(Icons.Filled.Search, null, Modifier.size(19.dp)) },
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .semantics { contentDescription = if (english) "Language" else "زبان" }
+                        .clickable(role = Role.Button) { onLanguageChange(!english) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Translate, null, Modifier.size(21.dp)) }
+            }
+        }
+    }
+}
+
+/** Display-only cleanup: never expose upstream quota, expiry, username or protocol in a server name. */
+internal fun cleanServerDisplayName(raw: String, country: String = "", english: Boolean = false): String {
+    var value = raw
+        .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0F]"), " ")
+        .replace(Regex("(?i)username\\s*[:：]?\\s*\\S+"), " ")
+        .replace(Regex("(?i)(remaining|quota|volume|حجم\\s*باقی.?مانده|باقی.?مانده)\\s*[:：]?\\s*[\\d.,]+\\s*(gb|mb|tb|گیگ)?"), " ")
+        .replace(Regex("(?i)[\\d.,]+\\s*(gb|mb|tb)\\b"), " ")
+        .replace(Regex("(?i)[\\d.,]+\\s*(day|days|روز)\\b"), " ")
+        .replace(Regex("(?i)\\b(subscription|subsc[ri]ption|vless|vmess|trojan|shadowsocks|ss|direct|tunnel)\\b"), " ")
+        .replace(Regex("[|/\\\\_\\-–—:：]+"), " ")
+        .replace(Regex("\\s+"), " ").trim()
+    val known = listOf(
+        "Frankfurt", "Germany", "Amsterdam", "Netherlands", "Helsinki", "Finland", "London", "England",
+        "Zurich", "Switzerland", "Turkey", "Istanbul", "France", "Paris", "Canada", "Toronto",
+        "فرانکفورت", "آلمان", "آمستردام", "هلند", "هلسینکی", "فنلاند", "لندن", "انگلستان", "زوریخ", "سوئیس", "ترکیه",
+    )
+    val found = known.filter { value.contains(it, ignoreCase = true) }
+    if (found.isNotEmpty()) value = found.distinctBy { it.lowercase(Locale.ROOT) }.joinToString(" · ")
+    if (value.isBlank() || value.all { it.isDigit() || it == '.' || it == ',' }) {
+        value = country.trim().ifBlank { if (english) "XNET server" else "سرور XNET" }
+    }
+    return value.take(42).trim()
+}
+
 @Composable
 fun MainScaffold(
     vm: MainViewModel,
@@ -490,6 +661,8 @@ fun MainScaffold(
     val snack = remember { SnackbarHostState() }
     val context = LocalContext.current
     val compact = LocalXnetCompact.current
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
 
     // Keep snackbar collectors alive while the underlying state is cleared by background sync.
     // The old key-based effects were cancelled by info=null / error=null updates, often before
@@ -531,6 +704,19 @@ fun MainScaffold(
     // Expanded (audit 9): >=840dp gets a NavigationRail and a wider content column;
     // phones/foldables below that keep the labelled bottom bar. Safe-area insets (10)
     // are applied on the content side so a side notch never covers cards or the rail.
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        drawerContent = {
+            SettingsDrawer(
+                english = english, darkMode = darkMode,
+                onNavigate = { index -> tab = index; drawerScope.launch { drawerState.close() } },
+                onLanguageChange = onLanguageChange,
+                onDarkModeChange = onDarkModeChange,
+                onClose = { drawerScope.launch { drawerState.close() } },
+            )
+        },
+    ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val containerMaxWidth = this.maxWidth
         val expanded = containerMaxWidth >= 840.dp
@@ -559,8 +745,9 @@ fun MainScaffold(
                         // With a rail there is no bottom bar to absorb the bottom inset.
                         .then(if (expanded) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier),
                 ) {
-                    if (tab != 0) HomeBackdrop(Cyan, 0.4f)
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Column(Modifier.fillMaxSize()) {
+                    if (tab != 0) XnetTopBar(tab, english) { drawerScope.launch { drawerState.open() } }
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                         Box(
                             Modifier.fillMaxHeight()
                                 .widthIn(max = if (expanded) 840.dp else 560.dp)
@@ -582,7 +769,7 @@ fun MainScaffold(
                                     label = "pageTransition",
                                 ) { currentTab ->
                                 when (currentTab) {
-                                    0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 3 }, announcements = ui.announcements) { vm.toggle(onStartVpn) }
+                                    0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 3 }, announcements = ui.announcements, onOpenSettings = { drawerScope.launch { drawerState.open() } }) { vm.toggle(onStartVpn) }
                                     1 -> ServersScreen(
                                         ui, english, vm::selectConfig,
                                         connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null,
@@ -606,9 +793,11 @@ fun MainScaffold(
                                 }
                         }
                     }
+                    }
                 }
             }
         }
+    }
     }
 }
 
@@ -684,8 +873,7 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) {}.clickable(role = Role.Button, onClickLabel = if (english) "Open account" else "بازکردن حساب", onClick = onClick),
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = Color.Transparent,
     ) {
         Row(
             Modifier.padding(12.dp),
@@ -759,9 +947,9 @@ private fun XnetNavigationRail(tab: Int, english: Boolean, onSelect: (Int) -> Un
                 label = { Text(label, maxLines = 1) },
                 alwaysShowLabel = true,
                 colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
                     selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                    indicatorColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
@@ -770,7 +958,7 @@ private fun XnetNavigationRail(tab: Int, english: Boolean, onSelect: (Int) -> Un
     }
 }
 
-/** Muse-style floating charcoal capsule: clean VPN icon row, sliding blue selected pill. */
+/** Muse-style floating charcoal capsule. Row order is logical; Compose mirrors it in RTL. */
 @Composable
 private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect: (Int) -> Unit) {
     val labels = navLabels(english)
@@ -786,39 +974,34 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
             modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
             shape = RoundedCornerShape(percent = 50),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 12.dp,
+            shadowElevation = 0.dp,
         ) {
             BoxWithConstraints(
-                Modifier.fillMaxWidth().height(if (compact) 64.dp else 68.dp)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().height(if (compact) 66.dp else 70.dp)
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
             ) {
                 val slotWidth = maxWidth / labels.size
-                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                // offset() is start-relative: in RTL tab 0 is already at the physical right.
+                // Reversing it here was the old bug that highlighted the opposite destination.
                 val indicatorOffset by animateDpAsState(
-                    targetValue = slotWidth * if (rtl) labels.lastIndex - tab else tab,
-                    animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.86f, stiffness = 420f),
+                    targetValue = slotWidth * tab,
+                    animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.88f, stiffness = 420f),
                     label = "navIndicatorOffset",
                 )
                 Box(
                     Modifier.offset(x = indicatorOffset).width(slotWidth).fillMaxHeight()
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(MaterialTheme.colorScheme.primary),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 )
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     labels.forEachIndexed { i, label ->
                         val selected = tab == i
                         val tint by animateColorAsState(
-                            if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 520f),
                             label = "navTint",
                         )
-                        val scale by animateFloatAsState(
-                            if (selected && !reducedMotion) 1.08f else 1f,
-                            if (reducedMotion) tween(0) else spring(dampingRatio = 0.72f, stiffness = 520f),
-                            label = "navScale",
-                        )
-                        Box(
+                        Column(
                             Modifier.weight(1f).fillMaxHeight()
                                 .clip(RoundedCornerShape(percent = 50))
                                 .semantics(mergeDescendants = true) {
@@ -826,13 +1009,12 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
                                     stateDescription = if (selected) label else ""
                                 }
                                 .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(i) }),
-                            contentAlignment = Alignment.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            Icon(
-                                icons[i], contentDescription = label, tint = tint,
-                                modifier = Modifier.size(if (compact) 25.dp else 27.dp)
-                                    .graphicsLayer { scaleX = scale; scaleY = scale },
-                            )
+                            Icon(icons[i], contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
+                            Text(label, color = tint, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                            Box(Modifier.size(4.dp).clip(CircleShape).background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
                         }
                     }
                 }
@@ -868,7 +1050,7 @@ private fun phaseLook(vpn: VpnStatus, english: Boolean): PhaseLook = if (vpn.pha
 } else if (vpn.isError) {
     PhaseLook(if (english) "Error" else "خطا", Bad, Color(0xFFB91C1C))
 } else when (vpn.phase) {
-    Phase.CONNECTED -> PhaseLook(if (english) "Connected" else "متصل", Cyan, CyanDeep)
+    Phase.CONNECTED -> PhaseLook(if (english) "Connected" else "متصل", MuseBlue, BrandDeep)
     Phase.CONNECTING -> PhaseLook(if (english) "Connecting…" else "در حال اتصال…", Warn, Color(0xFFEA580C))
     Phase.RECONNECTING -> PhaseLook(if (english) "Reconnecting…" else "در حال اتصال مجدد…", Warn, Color(0xFFEA580C))
     Phase.DISCONNECTED -> PhaseLook(if (english) "Disconnected" else "قطع", Steel, SteelDeep)
@@ -876,14 +1058,14 @@ private fun phaseLook(vpn: VpnStatus, english: Boolean): PhaseLook = if (vpn.pha
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () -> Unit, onOpenAccount: () -> Unit = {}, announcements: List<Announcement> = emptyList(), onToggle: () -> Unit) {
+fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () -> Unit, onOpenAccount: () -> Unit = {}, announcements: List<Announcement> = emptyList(), onOpenSettings: () -> Unit = {}, onToggle: () -> Unit) {
     val look = phaseLook(vpn, english)
     val accent by animateColorAsState(look.color, spring(dampingRatio = 0.9f, stiffness = 320f), label = "homeAccent")
     val selected = ui.configs.firstOrNull { it.id == ui.selectedConfigId }
     val connected = if (vpn.phase == Phase.CONNECTED) ui.configs.firstOrNull { it.id == vpn.configId } else null
     val shown = selected ?: connected
-    val name = shown?.name ?: if (ui.selectedConfigId < 0) (if (english) "Auto select" else "انتخاب خودکار") else (if (english) "Selected server" else "سرور انتخاب‌شده")
-    val details = listOfNotNull(shown?.country?.takeIf { it.isNotBlank() }, shown?.protocol?.uppercase()?.takeIf { it.isNotBlank() }).joinToString(" · ")
+    val name = shown?.let { cleanServerDisplayName(it.name, it.country, english) } ?: if (ui.selectedConfigId < 0) (if (english) "Auto select" else "انتخاب خودکار") else (if (english) "Selected server" else "سرور انتخاب‌شده")
+    val details = shown?.country?.takeIf { it.isNotBlank() }.orEmpty()
     var showAnnouncementList by remember { mutableStateOf(false) }
     var readRevision by remember { mutableIntStateOf(0) }
     val unreadAnnouncements = remember(announcements, readRevision) {
@@ -909,7 +1091,6 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
         Phase.DISCONNECTED -> if (vpn.isError) (if (english) "Tap the orb to try again" else "برای تلاش دوباره گوی را لمس کنید") else if (english) "Tap the orb to connect" else "برای اتصال، گوی را لمس کنید"
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        HomeBackdrop(look.color, if (vpn.phase == Phase.CONNECTED) .95f else .34f)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val containerMaxWidth = this.maxWidth
             val containerMaxHeight = this.maxHeight
@@ -930,59 +1111,14 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
             Column(Modifier.widthIn(max = if (containerMaxWidth >= 760.dp) 760.dp else 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(if (compact) 8.dp else 18.dp))
+                Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 56.dp else 64.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier
-                            .size(if (compact) 46.dp else 52.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.xnet_logo),
-                            contentDescription = "XNET",
-                            modifier = Modifier.size(if (compact) 36.dp else 41.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    // One tight physical lockup in both languages: XNET and its
-                    // Persian/English subtitle share the same start edge, with no
-                    // divider and almost no vertical gap.
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Column(
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.Start,
-                        ) {
-                            Text(
-                                "XNET",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = if (compact) 21.sp else 23.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 2.sp,
-                                lineHeight = if (compact) 23.sp else 25.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                textAlign = TextAlign.Left,
-                            )
-                            Text(
-                                if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
-                                color = muted(),
-                                fontSize = if (compact) 11.sp else 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                letterSpacing = if (english) 1.2.sp else 0.sp,
-                                lineHeight = if (compact) 13.sp else 14.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Left,
-                            )
-                        }
-                    }
+                    HamburgerButton(english, onOpenSettings)
+                    Spacer(Modifier.width(12.dp))
+                    BrandLockup(english, compact)
                     Spacer(Modifier.weight(1f))
                     if (announcements.isNotEmpty()) {
                         NotificationBell(
@@ -990,17 +1126,11 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                             english = english,
                             onClick = { showAnnouncementList = true },
                         )
-                        Spacer(Modifier.width(7.dp))
                     }
-                    StatusChip(look.label, english, stateColor = accent)
                 }
                 Spacer(Modifier.height(if (compact) 9.dp else 18.dp))
-                Column(Modifier.fillMaxWidth().clip(CornerShapeXl).background(MaterialTheme.colorScheme.surfaceContainerLow).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CornerShapeXl).padding(top = if (compact) 10.dp else 14.dp, bottom = if (compact) 8.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (english) "CONNECTION" else "اتصال", color = muted(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = if (english) 1.4.sp else 0.sp)
-                    Spacer(Modifier.height(5.dp))
-                    Text(if (english) look.label.uppercase() else look.label, color = accent, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, letterSpacing = if (english) 2.3.sp else 0.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(hint, color = muted(), fontSize = 12.sp, textAlign = TextAlign.Center)
+                Column(Modifier.fillMaxWidth().padding(top = if (compact) 18.dp else 28.dp, bottom = if (compact) 8.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(hint, color = muted(), fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2)
                     Spacer(Modifier.height(if (compact) 5.dp else 10.dp))
                     ConnectionOrb(vpn.phase, look, english, onToggle, orbSize)
                     if (vpn.phase == Phase.CONNECTED) {
@@ -1022,7 +1152,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
                 val reducedMotion = rememberReducedMotion()
                 AnimatedVisibility(
-                    visible = announcements.isNotEmpty(),
+                    visible = unreadAnnouncements > 0,
                     enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(220)) + expandVertically(tween(220)),
                     exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(160)) + shrinkVertically(tween(160)),
                 ) {
@@ -1032,7 +1162,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         onClick = { showAnnouncementList = true },
                     )
                 }
-                if (announcements.isNotEmpty()) Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
+                if (unreadAnnouncements > 0) Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
                 val serverCard: @Composable () -> Unit = {
                     HomeServerSelector(
                         flagOf(shown?.country ?: ""), name,
@@ -1041,27 +1171,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                         vpn.phase == Phase.CONNECTED, english, onOpenServers,
                     )
                 }
-                val accountCard: @Composable () -> Unit = {
-                    if (ui.account != null) {
-                        SubscriptionStrip(ui.account, english, onOpenAccount)
-                    } else {
-                        com.milad.vpn.data.Repository.session.username?.let { username ->
-                            AccountIdentityFallback(username, english, onOpenAccount, com.milad.vpn.data.Repository.session.guestMode)
-                        }
-                    }
-                }
-                val hasAccountCard = ui.account != null ||
-                    com.milad.vpn.data.Repository.session.username != null
-                if (containerMaxWidth >= 760.dp && hasAccountCard) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Box(Modifier.weight(1f)) { serverCard() }
-                        Box(Modifier.weight(1f)) { accountCard() }
-                    }
-                } else {
-                    serverCard()
-                    Spacer(Modifier.height(if (compact) 9.dp else 16.dp))
-                    accountCard()
-                }
+                serverCard()
                 Spacer(Modifier.height(if (compact) 12.dp else 22.dp))
             }
             }
@@ -1289,130 +1399,36 @@ private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, on
 @Composable
 private fun HomeServerSelector(flag: String, title: String, sub: String, ping: String?, connected: Boolean, english: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
-    val reducedMotion = rememberReducedMotion()
-    val liveGreen = Cyan
-    val serverAccent = if (connected) Cyan else MaterialTheme.colorScheme.onSurfaceVariant
-    val serverMotion = rememberInfiniteTransition(label = "homeServerMotion")
-    val serverGlowAnimated by serverMotion.animateFloat(
-        initialValue = 0.24f,
-        targetValue = 0.52f,
-        animationSpec = infiniteRepeatable(tween(2100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "homeServerGlow",
-    )
-    val serverBreathAnimated by serverMotion.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.035f,
-        animationSpec = infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "homeServerBreath",
-    )
-    val serverGlow = if (reducedMotion || !connected) 0.38f else serverGlowAnimated
-    val serverBreath = if (reducedMotion || !connected) 1f else serverBreathAnimated
     Surface(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CornerShapeLg)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = title
-                stateDescription = listOfNotNull(
-                    sub.takeIf { it.isNotBlank() },
-                    if (connected) (if (english) "Connected" else "متصل") else null,
-                    ping,
-                ).joinToString(" · ")
+                stateDescription = listOfNotNull(sub.takeIf { it.isNotBlank() }, ping).joinToString(" · ")
             }
-            .clickable(
-                role = Role.Button,
-                onClickLabel = if (english) "Choose server" else "انتخاب سرور",
-            ) { vibrate(context); onClick() },
-        shape = CornerShapeLg,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, serverAccent.copy(alpha = if (connected) serverGlow else .28f)),
+            .clickable(role = Role.Button, onClickLabel = if (english) "Choose server" else "انتخاب سرور") {
+                vibrate(context); onClick()
+            },
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = if (connected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
         shadowElevation = 0.dp,
     ) {
-        // Keep the same physical card layout in both app languages. Text direction is
-        // resolved from each string, so English stays LTR even inside the Persian UI.
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Filled.Tune,
-                    null,
-                    tint = serverAccent.copy(alpha = .92f),
-                    modifier = Modifier.size(20.dp),
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = muted(), modifier = Modifier.size(26.dp))
+            else Text(flag, fontSize = 24.sp, lineHeight = 28.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(if (english) "Selected server" else "سرور منتخب", color = muted(), fontSize = 11.sp, maxLines = 1)
+                Text(
+                    listOf(title, sub).filter { it.isNotBlank() }.distinct().joinToString(" · "),
+                    color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.width(13.dp))
-                Column(
-                    Modifier.weight(1f),
-                    horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        title,
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Start,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
-                        ),
-                    )
-                    Text(
-                        sub,
-                        modifier = Modifier.fillMaxWidth(),
-                        color = muted(),
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Start,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
-                        ),
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (connected) {
-                            Box(Modifier.size(7.dp).clip(CircleShape).background(liveGreen))
-                            Text(
-                                if (english) "LIVE" else "زنده",
-                                color = liveGreen,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = if (english) 1.sp else 0.sp,
-                            )
-                        }
-                        ping?.let {
-                            Text(
-                                it,
-                                color = if (connected) serverAccent.copy(alpha = .92f) else muted(),
-                                fontSize = 11.sp,
-                                fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Normal,
-                                textAlign = TextAlign.Left,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
-                                ),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.width(13.dp))
-                Box(
-                    Modifier.size(50.dp).graphicsLayer { scaleX = if (connected) serverBreath else 1f; scaleY = if (connected) serverBreath else 1f }
-                        .clip(CornerShapeMd)
-                        .background(serverAccent.copy(alpha = .10f))
-                        .border(1.dp, serverAccent.copy(alpha = .30f), CornerShapeMd),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (flag == "🌐") {
-                        Icon(Icons.Filled.Language, null, tint = serverAccent, modifier = Modifier.size(25.dp))
-                    } else {
-                        Text(flag, fontSize = 24.sp, lineHeight = 28.sp)
-                    }
-                }
             }
+            if (ping != null) Text(ping, color = muted(), fontSize = 12.sp, maxLines = 1)
         }
     }
 }
@@ -1477,14 +1493,14 @@ private fun ConnectionOrb(phase: Phase, look: PhaseLook, english: Boolean, onCli
                 when {
                     busy && reducedMotion -> Icon(Icons.Filled.Sync, null, tint = c1, modifier = Modifier.size(buttonSize * 0.21f))
                     busy -> CircularProgressIndicator(Modifier.size(buttonSize * 0.21f), color = c1, strokeWidth = 3.dp)
-                    else -> Icon(if (connected) Icons.Filled.VerifiedUser else Icons.Filled.PowerSettingsNew, null, tint = if (connected) MaterialTheme.colorScheme.onSurface else c1, modifier = Modifier.size(buttonSize * 0.25f))
+                    else -> Icon(Icons.Filled.PowerSettingsNew, null, tint = if (connected) MaterialTheme.colorScheme.onSurface else c1, modifier = Modifier.size(buttonSize * 0.25f))
                 }
                 Text(
                     when {
-                        busy -> if (english) "SYNCING" else "در حال اتصال"
-                        connected -> if (english) "PROTECTED" else "محافظت‌شده"
-                        phase == Phase.DISCONNECTED -> if (english) "CONNECT" else "اتصال"
-                        else -> if (english) "RETRY" else "تلاش دوباره"
+                        busy -> if (english) "Connecting" else "در حال اتصال"
+                        connected -> if (english) "Disconnect" else "قطع اتصال"
+                        phase == Phase.DISCONNECTED -> if (english) "Connect" else "اتصال"
+                        else -> if (english) "Retry" else "تلاش دوباره"
                     },
                     color = if (connected) MaterialTheme.colorScheme.onSurface else c1,
                     fontSize = if (english) 10.sp else 12.sp,
@@ -1573,8 +1589,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
     Surface(
         Modifier.fillMaxWidth(),
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = Color.Transparent,
         shadowElevation = 0.dp,
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -1583,8 +1598,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(if (LocalXnetCompact.current) 14.dp else 18.dp)
+                    .padding(horizontal = 2.dp, vertical = 10.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1637,24 +1651,20 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
 
             // Clean information cards
             Column(
-                Modifier.padding(if (LocalXnetCompact.current) 12.dp else 14.dp),
-                verticalArrangement = Arrangement.spacedBy(if (LocalXnetCompact.current) 8.dp else 10.dp)
+                Modifier.padding(horizontal = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
 
                 // Password
                 Surface(
                     Modifier.fillMaxWidth(),
                     shape = CornerShapeMd,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                    )
+                    color = Color.Transparent
                 ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = if (LocalXnetCompact.current) 9.dp else 12.dp),
+                            .padding(horizontal = 2.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -1738,16 +1748,12 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                 Surface(
                     Modifier.fillMaxWidth(),
                     shape = CornerShapeMd,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                    )
+                    color = Color.Transparent
                 ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = if (LocalXnetCompact.current) 9.dp else 13.dp),
+                            .padding(horizontal = 2.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -1779,17 +1785,13 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
                 Surface(
                     Modifier.fillMaxWidth(),
                     shape = CornerShapeMd,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                    )
+                    color = Color.Transparent
                 ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                            .padding(horizontal = 2.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -1970,9 +1972,8 @@ fun ServersScreen(
 
     val needle = query.trim().lowercase(Locale.ROOT)
     val filtered = if (needle.isEmpty()) serverConfigs else serverConfigs.filter { c ->
-        needle in c.name.lowercase(Locale.ROOT) ||
-            needle in c.country.lowercase(Locale.ROOT) ||
-            needle in c.protocol.lowercase(Locale.ROOT)
+        needle in cleanServerDisplayName(c.name, c.country, english).lowercase(Locale.ROOT) ||
+            needle in c.country.lowercase(Locale.ROOT)
     }
     val visibleConfigs = when (sort) {
         ServerSort.DEFAULT -> filtered
@@ -2048,97 +2049,88 @@ fun ServersScreen(
         contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 8.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp),
     ) {
-        item(key = "refresh_account", contentType = "action") { RefreshAccountCard(english, loading = ui.isRefreshing, cardSurface = serversCardSurface) { vibrate(context); onRefresh() } }
-        item(key = "import_config", contentType = "action") {
-            AddLinkCard(english, serversCardSurface) { vibrate(context); showImport = true }
-        }
         item(key = "server_controls", contentType = "controls") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            var actionsOpen by remember { mutableStateOf(false) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .semantics { contentDescription = if (english) "Server actions" else "اقدام‌های سرور" }
+                                .clickable(role = Role.Button, onClickLabel = if (english) "Server actions" else "اقدام‌های سرور") { actionsOpen = true },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Filled.Add, null, modifier = Modifier.size(24.dp)) }
+                        DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (english) "Refresh account" else "به‌روزرسانی حساب") },
+                                leadingIcon = { Icon(Icons.Filled.Refresh, null) },
+                                onClick = { actionsOpen = false; vibrate(context); onRefresh() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (english) "Add subscription link" else "افزودن لینک اشتراک") },
+                                leadingIcon = { Icon(Icons.Filled.AddLink, null) },
+                                onClick = { actionsOpen = false; vibrate(context); showImport = true },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        when {
+                                            pinging -> if (english) "Cancel ping ${localNum(pingDone, english)}/${localNum(pingTotal, english)}" else "لغو تست پینگ ${localNum(pingDone, english)} از ${localNum(pingTotal, english)}"
+                                            else -> if (english) "Ping visible servers" else "تست پینگ سرورهای نمایان"
+                                        },
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Filled.Speed, null) },
+                                enabled = pinging || visibleConfigs.isNotEmpty(),
+                                onClick = { actionsOpen = false; vibrate(context); pingVisible() },
+                            )
+                            HorizontalDivider()
+                            listOf(
+                                ServerSort.DEFAULT to if (english) "Default order" else "ترتیب پیش‌فرض",
+                                ServerSort.FASTEST to if (english) "Fastest first" else "سریع‌ترین اول",
+                                ServerSort.FAVORITES to if (english) "Favorites first" else "علاقه‌مندی‌ها اول",
+                                ServerSort.NAME to if (english) "Sort by name" else "مرتب‌سازی با نام",
+                                ServerSort.COUNTRY to if (english) "Sort by country" else "مرتب‌سازی با کشور",
+                            ).forEach { (option, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (sort == option) Icons.Filled.Check else Icons.Filled.Sort,
+                                            null,
+                                            tint = if (sort == option) MaterialTheme.colorScheme.primary else muted(),
+                                        )
+                                    },
+                                    onClick = { actionsOpen = false; vibrate(context); sortName = option.name },
+                                )
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true, shape = RoundedCornerShape(percent = 50), colors = xnetFieldColors(),
-                    placeholder = { Text(if (english) "Search name, country or protocol" else "جست‌وجوی نام، کشور یا پروتکل", fontSize = 13.sp) },
+                    placeholder = { Text(if (english) "Search servers" else "جست‌وجوی سرور", fontSize = 13.sp) },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
                     trailingIcon = if (query.isNotEmpty()) {
                         {
                             IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = if (english) "Clear search" else "پاک‌کردن جست‌وجو",
-                                    modifier = Modifier.size(18.dp),
-                                )
+                                Icon(Icons.Filled.Close, contentDescription = if (english) "Clear search" else "پاک‌کردن جست‌وجو", modifier = Modifier.size(18.dp))
                             }
                         }
                     } else null,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 )
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val sortOptions = listOf(
-                        ServerSort.DEFAULT to if (english) "Default" else "پیش‌فرض",
-                        ServerSort.FASTEST to if (english) "Fastest ping" else "سریع‌ترین پینگ",
-                        ServerSort.FAVORITES to if (english) "Favorites" else "علاقه‌مندی‌ها",
-                        ServerSort.NAME to if (english) "Name" else "نام",
-                        ServerSort.COUNTRY to if (english) "Country" else "کشور",
-                    )
-                    sortOptions.forEach { (option, label) ->
-                        FilterChip(
-                            selected = sort == option,
-                            onClick = { vibrate(context); sortName = option.name },
-                            label = { Text(label, fontSize = 12.sp, maxLines = 1) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(percent = 50),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = sort == option,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                selectedBorderColor = MaterialTheme.colorScheme.primary,
-                            ),
-                        )
-                    }
-                }
-                Button(
-                    onClick = { vibrate(context); pingVisible() },
-                    enabled = pinging || visibleConfigs.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(percent = 50),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface),
-                ) {
-                    if (pinging) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (english) "Pinging ${localNum(pingDone, english)}/${localNum(pingTotal, english)} · tap to cancel"
-                            else "تست پینگ ${localNum(pingDone, english)} از ${localNum(pingTotal, english)} · برای لغو لمس کنید",
-                            fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1,
-                        )
-                    } else {
-                        Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (english) "Ping visible servers (${localNum(visibleConfigs.take(80).size, english)})"
-                            else "تست پینگ سرورهای نمایان (${localNum(visibleConfigs.take(80).size, english)})",
-                            fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1,
-                        )
-                    }
-                }
             }
         }
         item(key = "auto_connection", contentType = "action") {
             AutoConnectionCard(
                 english = english, selected = ui.selectedConfigId < 0,
                 active = connectedId != null && ui.selectedConfigId < 0,
-                viaName = connectedConfig?.name,
+                viaName = connectedConfig?.let { cleanServerDisplayName(it.name, it.country, english) },
                 cardSurface = serversCardSurface,
             ) { onSelect(-1) }
         }
@@ -2150,8 +2142,8 @@ fun ServersScreen(
             val key = serverKey(c)
             val probed = pingResults[key]
             ServerRow(
-                flag = flagOf(c.country), title = c.name,
-                sub = listOf(c.country, c.protocol.uppercase()).filter { it.isNotBlank() }.joinToString(" · "),
+                flag = flagOf(c.country), title = cleanServerDisplayName(c.name, c.country, english),
+                sub = c.country,
                 selected = ui.selectedConfigId == c.id,
                 connectedLabel = if (connectedId == c.id) (if (english) "Connected" else "متصل") else null,
                 pingText = when {
@@ -2272,10 +2264,10 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
             Modifier.fillMaxWidth().heightIn(min = if (LocalXnetCompact.current) 50.dp else 56.dp).padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ServerActionIcon(Icons.Filled.Autorenew, selected = selected || active)
+            ServerActionIcon(Icons.Filled.Bolt, selected = selected || active)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(if (english) "Automatic connection" else "اتصال خودکار", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(if (english) "Auto select" else "انتخاب خودکار", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     when {
                         active && !viaName.isNullOrBlank() -> if (english) "Connected through $viaName" else "متصل از طریق $viaName"
@@ -2285,11 +2277,7 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
                     color = muted(), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Surface(color = statusTint.copy(alpha = .12f), shape = RoundedCornerShape(percent = 50)) {
-                Text(status, Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = statusTint, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-            Spacer(Modifier.width(7.dp))
-            Icon(if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null, tint = if (selected) Ok else muted().copy(alpha = .65f), modifier = Modifier.size(19.dp))
+            Icon(if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null, tint = if (selected) MaterialTheme.colorScheme.primary else muted().copy(alpha = .65f), modifier = Modifier.size(19.dp))
         }
     }
 }
@@ -2455,17 +2443,15 @@ fun ServerRow(
         label = "deleteIconReveal",
     )
     var confirmDelete by remember { mutableStateOf(false) }
-    val accent = if (connected) Cyan else scheme.primary
-    // Surfaces come from the theme colorScheme (audit 18); green only marks live/connected.
+    val accent = scheme.primary
     val cardSurface = when {
-        connected -> Cyan.copy(alpha = if (isDarkTheme()) 0.14f else 0.10f)
+        connected -> scheme.primary.copy(alpha = if (isDarkTheme()) 0.14f else 0.08f)
         selected -> scheme.surfaceContainerHighest
         else -> scheme.surfaceContainerHigh
     }
     val cardBorder = when {
-        connected -> Cyan
-        selected -> scheme.primary
-        else -> scheme.outlineVariant
+        connected || selected -> scheme.primary
+        else -> Color.Transparent
     }
 
     val cardShape = CornerShapeLg
@@ -2500,8 +2486,8 @@ fun ServerRow(
                 }
             }
 
-            // Keep physical row order fixed in Persian and English. This places the
-            // English server name/subtitle on the left in both app languages.
+            // Physical Muse layout in both languages: star + ping left,
+            // aligned city/country column, flag at the right edge.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
                 Modifier.fillMaxWidth()
@@ -2533,120 +2519,54 @@ fun ServerRow(
                         role = Role.Button,
                         onClickLabel = if (english) "Select $title" else "انتخاب $title",
                     ) {
-                        if (swipeOffset < -revealPx * 0.25f) {
-                            settleSwipe(0f)
-                        } else {
-                            vibrate(context)
-                            onClick()
-                        }
+                        if (swipeOffset < -revealPx * 0.25f) settleSwipe(0f)
+                        else { vibrate(context); onClick() }
                     }
-                    .padding(horizontal = if (LocalXnetCompact.current) 10.dp else 12.dp, vertical = if (LocalXnetCompact.current) 7.dp else 9.dp),
+                    .padding(start = if (onToggleFavorite != null) 52.dp else 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Server identity is already represented by the flag in its name.
-                // Do not add the crossed-out globe tile from the reference image.
+                Text(
+                    pingText?.trim().orEmpty(),
+                    modifier = Modifier.width(58.dp),
+                    color = if (connected) accent else muted(),
+                    fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Left, maxLines = 1, softWrap = false,
+                )
                 Column(
-                            Modifier.weight(1f).padding(horizontal = 4.dp),
-                            horizontalAlignment = Alignment.Start,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    title,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = if (LocalXnetCompact.current && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.15f) 15.5.sp else 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Left,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
-                                    ),
-                                )
-                        }
-                        if (sub.isNotBlank()) {
-                            Text(
-                                sub,
-                                modifier = Modifier.fillMaxWidth(),
-                                color = muted(),
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Left,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
-                                ),
-                            )
-                        }
-                if (connected && connectedLabel != null) {
+                    Modifier.weight(1f).padding(horizontal = 8.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        connectedLabel,
-                        color = Cyan,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
-                        ),
+                        title,
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Right, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        listOfNotNull(sub.takeIf { it.isNotBlank() }, connectedLabel).joinToString(" · "),
+                        modifier = Modifier.fillMaxWidth(),
+                        color = if (connected) accent else muted(),
+                        fontSize = 11.sp, lineHeight = 14.sp,
+                        textAlign = TextAlign.Right, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-            Column(
-                        Modifier.width(if (LocalXnetCompact.current) 64.dp else 76.dp),
-                        horizontalAlignment = Alignment.Start,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        if (pingText != null) {
-                            Text(
-                                pingText.trim(),
-                                modifier = Modifier.fillMaxWidth(),
-                                color = if (connected) Cyan else muted(),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Left,
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
-                                ),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(5.dp))
-                    if (onToggleFavorite != null) {
-                        // Room for the 48dp favorite button overlaid at the row end.
-                        Spacer(Modifier.width(44.dp))
-                    } else {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = muted().copy(alpha = .8f),
-                            modifier = Modifier.size(25.dp),
-                        )
-                    }
+                Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) {
+                    if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = muted(), modifier = Modifier.size(24.dp))
+                    else Text(flag, fontSize = 23.sp, lineHeight = 27.sp, maxLines = 1)
                 }
             }
-        }
-        if (selected || connected) {
-            Icon(
-                if (connected) Icons.Filled.Verified else Icons.Filled.CheckCircle,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(top = 8.dp, end = if (onToggleFavorite != null) 54.dp else 10.dp)
-                    .size(16.dp),
-            )
+            }
         }
         // Sibling overlay (not inside the merged-semantics row) so TalkBack can
         // reach it as its own button; slides with the row during delete-swipe.
         if (onToggleFavorite != null) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             IconButton(
                 onClick = { vibrate(context); onToggleFavorite() },
-                modifier = Modifier.align(Alignment.CenterEnd)
-                    .padding(end = 2.dp)
+                modifier = Modifier.align(Alignment.CenterStart)
+                    .padding(start = 2.dp)
                     .size(48.dp)
                     .graphicsLayer { translationX = swipeOffset },
             ) {
@@ -2657,9 +2577,10 @@ fun ServerRow(
                     } else {
                         if (english) "Add $title to favorites" else "افزودن $title به علاقه‌مندی‌ها"
                     },
-                    tint = if (favorite) Warn else muted().copy(alpha = .75f),
+                    tint = if (favorite) MaterialTheme.colorScheme.primary else muted().copy(alpha = .75f),
                     modifier = Modifier.size(24.dp),
                 )
+            }
             }
         }
     }
@@ -2712,9 +2633,6 @@ fun AccountScreen(
         contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 16.dp, vertical = if (compact) 12.dp else 18.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
-        item(key = "account_header", contentType = "header") {
-            AccountScreenHeader(english)
-        }
         if (acc != null) {
             item(key = "subscription_panel", contentType = "card") { SubscriptionPanel(acc, password, english) }
         } else {
@@ -2826,11 +2744,10 @@ private fun AccountSettingsCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = Color.Transparent,
         shadowElevation = 0.dp,
     ) {
-        Column(Modifier.padding(horizontal = if (LocalXnetCompact.current) 12.dp else 14.dp, vertical = if (LocalXnetCompact.current) 6.dp else 8.dp), content = content)
+        Column(Modifier.padding(horizontal = 2.dp, vertical = 2.dp), content = content)
     }
 }
 
@@ -3295,8 +3212,7 @@ private fun SupportCard(english: Boolean) {
                 uriHandler.openUri("https://t.me/${SUPPORT_TELEGRAM.removePrefix("@")}")
             },
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = Color.Transparent,
         shadowElevation = 0.dp,
     ) {
         Row(
