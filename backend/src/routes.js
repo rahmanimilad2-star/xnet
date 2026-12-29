@@ -519,10 +519,50 @@ r.post('/api/v1/orders/intent', requireUser, (ctx) => {
     order = plans.createOrderIntent(ctx.user.id, planId);
     if (!order) throw new HttpError(404, 'PLAN_NOT_FOUND', 'پلن پیدا نشد');
   }
-  if (!order.reused) audit(`user:${ctx.user.username}`, 'order.intent_created', `order:${order.id}`, { plan_id: order.plan.id, plan_name: order.plan.name, quota_gb: order.plan.quota_gb, duration_days: order.plan.duration_days, amount_toman: order.amount_toman }, ctx.ip);
+  if (!order.reused) audit(`user:${ctx.user.username}`, 'order.intent_created', `order:${order.id}`, { code: order.code, plan_id: order.plan.id, plan_name: order.plan.name, quota_gb: order.plan.quota_gb, duration_days: order.plan.duration_days, amount_toman: order.amount_toman }, ctx.ip);
   return { order };
 });
-r.get('/api/admin/orders', requireAdmin, () => ({ orders: plans.recentOrderIntents(), ...plans.publicPlans(), admin_plans: plans.allPlans() }));
+r.get('/api/admin/orders', requireAdmin, (ctx) => {
+  const limit = ctx.query.get('limit');
+  return {
+    orders: plans.recentOrderIntents(limit === null ? 100 : Number(limit), {
+      q: ctx.query.get('q') || '',
+      status: ctx.query.get('status') || '',
+    }),
+    ...plans.publicPlans(),
+    admin_plans: plans.allPlans(),
+  };
+});
+function reviewOrderRoute(action) {
+  return (ctx) => {
+    const id = Number(ctx.params.id);
+    if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'INVALID_ORDER', 'شناسه سفارش معتبر نیست');
+    const note = ctx.body?.note === undefined ? '' : v.str(ctx.body.note, 'یادداشت بررسی', { max: 500, optional: true }) || '';
+    const result = plans.reviewOrderIntent(id, action, ctx.admin.username, { note });
+    let repair = null;
+    if (action === 'approve') {
+      // Safe/idempotent: restores dedicated subscription links if a newly paid
+      // user has none. It never grants another entitlement.
+      repair = zeroConfigRepair.repairUser(result.order.user_id, {
+        actor: `admin:${ctx.admin.username}`, ip: ctx.ip,
+      });
+    }
+    if (result.changed) {
+      audit(`admin:${ctx.admin.username}`, `order.${action === 'approve' ? 'approved' : 'rejected'}`,
+        `order:${result.order.id}`, {
+          code: result.order.code, username: result.order.username,
+          amount_toman: result.order.amount_toman, plan_name: result.order.plan_name,
+          quota_gb: result.order.quota_gb, duration_days: result.order.duration_days,
+          repair_ok: repair ? repair.ok : undefined,
+          config_count: repair ? repair.config_count : undefined,
+        }, ctx.ip);
+    }
+    const user = getDb().prepare('SELECT * FROM users WHERE id=?').get(result.order.user_id);
+    return { ok: true, ...result, repair, user: user ? adminUserView(user) : null };
+  };
+}
+r.post('/api/admin/orders/:id/approve', requireAdmin, reviewOrderRoute('approve'));
+r.post('/api/admin/orders/:id/reject', requireAdmin, reviewOrderRoute('reject'));
 r.get('/api/admin/purchase-plans', requireAdmin, () => plans.adminPurchaseConfig());
 r.put('/api/admin/purchase-plans', requireAdmin, (ctx) => {
   const result = plans.replacePurchaseConfig(ctx.body);

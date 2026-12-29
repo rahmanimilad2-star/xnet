@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const settings = require('./settings');
 const { getDb } = require('./db');
 const { HttpError } = require('./http');
+const { GB, getUsage, subscriptionStatus } = require('./services');
 
 // Order-intent abuse guard: at most this many distinct pending intents per
 // user inside the window. Repeating the identical intent inside the window
@@ -382,6 +383,24 @@ function publicPlans() {
   };
 }
 
+const ORDER_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const ORDER_STATUSES = new Set(['pending_receipt', 'approved', 'rejected']);
+
+function generateOrderCode() {
+  const bytes = crypto.randomBytes(8);
+  let suffix = '';
+  for (const byte of bytes) suffix += ORDER_CODE_ALPHABET[byte & 31];
+  return `XNET-${suffix}`;
+}
+
+function normalizeOrderSearch(value) {
+  return String(value || '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
 function ensureOrdersTable(db = getDb()) {
   db.exec(`CREATE TABLE IF NOT EXISTS order_intents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -393,14 +412,87 @@ function ensureOrdersTable(db = getDb()) {
     quota_gb INTEGER,
     duration_days INTEGER,
     plan_name TEXT,
-    plan_snapshot TEXT
+    plan_snapshot TEXT,
+    code TEXT,
+    reviewed_at INTEGER,
+    reviewed_by TEXT,
+    review_note TEXT,
+    activation_snapshot TEXT
   )`);
   const cols = new Set(db.prepare('PRAGMA table_info(order_intents)').all().map((c) => c.name));
-  if (!cols.has('quota_gb')) db.exec('ALTER TABLE order_intents ADD COLUMN quota_gb INTEGER');
-  if (!cols.has('duration_days')) db.exec('ALTER TABLE order_intents ADD COLUMN duration_days INTEGER');
-  if (!cols.has('plan_name')) db.exec('ALTER TABLE order_intents ADD COLUMN plan_name TEXT');
-  if (!cols.has('plan_snapshot')) db.exec('ALTER TABLE order_intents ADD COLUMN plan_snapshot TEXT');
+  const additions = {
+    quota_gb: 'INTEGER', duration_days: 'INTEGER', plan_name: 'TEXT', plan_snapshot: 'TEXT',
+    code: 'TEXT', reviewed_at: 'INTEGER', reviewed_by: 'TEXT', review_note: 'TEXT',
+    activation_snapshot: 'TEXT',
+  };
+  for (const [name, type] of Object.entries(additions)) {
+    if (!cols.has(name)) db.exec(`ALTER TABLE order_intents ADD COLUMN ${name} ${type}`);
+  }
   db.exec('CREATE INDEX IF NOT EXISTS idx_order_intents_user_pending ON order_intents(user_id,status,created_at)');
+  // Backfill legacy orders once. The unique index is created only after every
+  // row has a code, so an upgraded production DB cannot fail on NULLs/dupes.
+  const missing = db.prepare("SELECT id FROM order_intents WHERE code IS NULL OR TRIM(code)='' ORDER BY id").all();
+  if (missing.length) {
+    const used = new Set(db.prepare('SELECT code FROM order_intents WHERE code IS NOT NULL').all().map((r) => r.code));
+    const update = db.prepare('UPDATE order_intents SET code=? WHERE id=?');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const row of missing) {
+        let code = generateOrderCode();
+        while (used.has(code)) code = generateOrderCode();
+        used.add(code);
+        update.run(code, row.id);
+      }
+      db.exec('COMMIT');
+    } catch (e) {
+      try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
+      throw e;
+    }
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_order_intents_code ON order_intents(code)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_order_intents_status_created ON order_intents(status,created_at DESC)');
+}
+
+function parseJsonObject(raw) {
+  try {
+    const value = raw ? JSON.parse(raw) : null;
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch { return null; }
+}
+
+function orderView(row) {
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    code: row.code,
+    user_id: Number(row.user_id),
+    username: row.username || null,
+    account_type: row.account_type || null,
+    plan_id: row.plan_id,
+    plan_name: row.plan_name || row.plan_snapshot?.name || null,
+    plan_snapshot: parseJsonObject(row.plan_snapshot) || row.plan_snapshot || null,
+    amount_toman: Number(row.amount_toman),
+    status: row.status,
+    created_at: Number(row.created_at),
+    quota_gb: row.quota_gb == null ? null : Number(row.quota_gb),
+    duration_days: row.duration_days == null ? null : Number(row.duration_days),
+    reviewed_at: row.reviewed_at == null ? null : Number(row.reviewed_at),
+    reviewed_by: row.reviewed_by || null,
+    review_note: row.review_note || null,
+    activation: parseJsonObject(row.activation_snapshot),
+    pasarguard_mapped: !!row.pasarguard_mapped,
+  };
+}
+
+function orderSelect(where = '') {
+  return `SELECT o.*,u.username,u.account_type,
+      EXISTS(SELECT 1 FROM pasarguard_mappings pm WHERE pm.user_id=o.user_id) AS pasarguard_mapped
+    FROM order_intents o JOIN users u ON u.id=o.user_id ${where}`;
+}
+
+function getOrderById(id, db = getDb()) {
+  ensureOrdersTable(db);
+  return orderView(db.prepare(`${orderSelect('WHERE o.id=?')} LIMIT 1`).get(id));
 }
 
 function createOrderIntent(userId, planId, custom = null) {
@@ -414,8 +506,9 @@ function createOrderIntent(userId, planId, custom = null) {
     if (!view) return null;
   }
   const db = getDb();
-  const user = db.prepare('SELECT status FROM users WHERE id=?').get(userId);
-  if (user && user.status === 'blocked') {
+  const user = db.prepare('SELECT username,status FROM users WHERE id=?').get(userId);
+  if (!user) throw new HttpError(404, 'USER_NOT_FOUND', 'کاربر پیدا نشد');
+  if (user.status === 'blocked') {
     throw new HttpError(403, 'BLOCKED', 'حساب شما مسدود شده است. با پشتیبانی تماس بگیرید.');
   }
   const payment = paymentView();
@@ -430,16 +523,19 @@ function createOrderIntent(userId, planId, custom = null) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const existing = db.prepare(
-      `SELECT id,created_at,plan_snapshot FROM order_intents
+      `SELECT id,code,created_at,plan_snapshot FROM order_intents
        WHERE user_id=? AND status='pending_receipt' AND created_at>=?
          AND plan_id=? AND amount_toman=? AND quota_gb IS ? AND duration_days IS ?
        ORDER BY id DESC LIMIT 1`
     ).get(userId, since, view.id, amount, view.quota_gb, view.duration_days);
     if (existing) {
-      let existingPlan = view;
-      try { if (existing.plan_snapshot) existingPlan = JSON.parse(existing.plan_snapshot); } catch { /* keep current view */ }
+      const existingPlan = parseJsonObject(existing.plan_snapshot) || view;
       db.exec('COMMIT');
-      return { id: Number(existing.id), plan: existingPlan, amount_toman: amount, status: 'pending_receipt', created_at: existing.created_at, payment, reused: true };
+      return {
+        id: Number(existing.id), code: existing.code, username: user.username,
+        plan: existingPlan, amount_toman: amount, status: 'pending_receipt',
+        created_at: existing.created_at, payment, reused: true,
+      };
     }
     const pending = db.prepare(
       `SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM order_intents
@@ -449,29 +545,150 @@ function createOrderIntent(userId, planId, custom = null) {
       const retryAfter = Math.max(1, Math.ceil((pending.oldest + ORDER_INTENT_WINDOW_MS - now) / 1000));
       throw new HttpError(429, 'TOO_MANY_PENDING_ORDERS', 'سفارش در انتظار پرداخت زیاد دارید؛ ابتدا یکی از آن‌ها را تکمیل کنید یا بعداً تلاش کنید', { retry_after: retryAfter });
     }
+    let code = generateOrderCode();
+    while (db.prepare('SELECT 1 FROM order_intents WHERE code=?').get(code)) code = generateOrderCode();
     const info = db.prepare(
       `INSERT INTO order_intents
-       (user_id,plan_id,plan_name,plan_snapshot,amount_toman,status,created_at,quota_gb,duration_days)
-       VALUES (?,?,?,?,?,?,?,?,?)`
-    ).run(userId, view.id, view.name, snapshot, amount, 'pending_receipt', now, view.quota_gb, view.duration_days);
+       (user_id,plan_id,plan_name,plan_snapshot,amount_toman,status,created_at,quota_gb,duration_days,code)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`
+    ).run(userId, view.id, view.name, snapshot, amount, 'pending_receipt', now, view.quota_gb, view.duration_days, code);
     db.exec('COMMIT');
-    return { id: Number(info.lastInsertRowid), plan: view, amount_toman: amount, status: 'pending_receipt', created_at: now, payment, reused: false };
+    return {
+      id: Number(info.lastInsertRowid), code, username: user.username, plan: view,
+      amount_toman: amount, status: 'pending_receipt', created_at: now, payment, reused: false,
+    };
   } catch (e) {
     try { db.exec('ROLLBACK'); } catch { /* already committed/rolled back */ }
     throw e;
   }
 }
 
-function recentOrderIntents(limit = 50) {
+function recentOrderIntents(limit = 50, options = {}) {
   ensureOrdersTable();
-  return getDb().prepare(`SELECT o.id,o.plan_id,o.plan_name,o.plan_snapshot,o.amount_toman,o.status,
-      o.created_at,o.quota_gb,o.duration_days,u.username
-    FROM order_intents o JOIN users u ON u.id=o.user_id ORDER BY o.id DESC LIMIT ?`).all(limit)
-    .map((row) => {
-      let snapshot = null;
-      try { snapshot = row.plan_snapshot ? JSON.parse(row.plan_snapshot) : null; } catch { snapshot = null; }
-      return { ...row, plan_snapshot: snapshot };
-    });
+  const safeLimit = Math.max(1, Math.min(200, Number.parseInt(limit, 10) || 50));
+  const q = String(options.q || '').trim().slice(0, 100);
+  const status = ORDER_STATUSES.has(options.status) ? options.status : null;
+  const where = [];
+  const params = [];
+  if (status) { where.push('o.status=?'); params.push(status); }
+  if (q) {
+    const codeQ = normalizeOrderSearch(q);
+    const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
+    where.push(`(REPLACE(UPPER(COALESCE(o.code,'')),'-','') LIKE ? OR u.username LIKE ? ESCAPE '\\' OR COALESCE(o.plan_name,'') LIKE ? ESCAPE '\\')`);
+    params.push(`%${codeQ}%`, like, like);
+  }
+  const rows = getDb().prepare(
+    `${orderSelect(where.length ? `WHERE ${where.join(' AND ')}` : '')} ORDER BY o.id DESC LIMIT ?`
+  ).all(...params, safeLimit);
+  return rows.map(orderView);
+}
+
+function resetRecordedUsage(db, userId) {
+  // Tables are part of the core schema; guard anyway so approval remains safe
+  // on a minimal/legacy DB used by tests or an old deployment.
+  const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
+  if (tables.has('user_server_usage')) {
+    db.prepare('UPDATE user_server_usage SET base_up=up_bytes, base_down=down_bytes WHERE user_id=?').run(userId);
+  }
+  if (tables.has('user_clients')) {
+    db.prepare('UPDATE user_clients SET base_up=up_bytes, base_down=down_bytes WHERE user_id=?').run(userId);
+  }
+}
+
+/**
+ * Approve/reject one manual card-to-card order atomically.
+ * Repeating the same decision is idempotent; reversing a decision conflicts.
+ * Approval converts free->paid, extends a live paid entitlement, and starts a
+ * clean entitlement after expiry/quota exhaustion/free conversion.
+ */
+function reviewOrderIntent(orderId, action, adminUsername, options = {}) {
+  if (!['approve', 'reject'].includes(action)) {
+    throw new HttpError(400, 'INVALID_ORDER_ACTION', 'عملیات سفارش معتبر نیست');
+  }
+  ensureOrdersTable();
+  const db = getDb();
+  const now = Number(options.now) || Date.now();
+  const note = String(options.note || '').trim().slice(0, 500) || null;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const row = db.prepare(`${orderSelect('WHERE o.id=?')} LIMIT 1`).get(orderId);
+    if (!row) throw new HttpError(404, 'ORDER_NOT_FOUND', 'سفارش پیدا نشد');
+    const desired = action === 'approve' ? 'approved' : 'rejected';
+    if (row.status === desired) {
+      db.exec('COMMIT');
+      return { order: orderView(row), changed: false, already: true };
+    }
+    if (row.status !== 'pending_receipt') {
+      throw new HttpError(409, 'ORDER_ALREADY_REVIEWED', 'این سفارش قبلاً بررسی شده و تصمیم آن قابل برگشت نیست');
+    }
+
+    if (action === 'reject') {
+      db.prepare(`UPDATE order_intents SET status='rejected',reviewed_at=?,reviewed_by=?,review_note=? WHERE id=? AND status='pending_receipt'`)
+        .run(now, String(adminUsername || 'admin'), note, row.id);
+      const updated = db.prepare(`${orderSelect('WHERE o.id=?')} LIMIT 1`).get(row.id);
+      db.exec('COMMIT');
+      return { order: orderView(updated), changed: true, already: false };
+    }
+
+    const user = db.prepare('SELECT * FROM users WHERE id=?').get(row.user_id);
+    if (!user) throw new HttpError(404, 'USER_NOT_FOUND', 'کاربر این سفارش پیدا نشد');
+    if (user.status === 'blocked') {
+      throw new HttpError(409, 'USER_BLOCKED', 'حساب کاربر مسدود است؛ ابتدا وضعیت حساب را بررسی کنید');
+    }
+    const snapshot = parseJsonObject(row.plan_snapshot) || {};
+    const unlimited = snapshot.unlimited === true || (row.quota_gb == null && snapshot.quota_gb == null);
+    const quotaGb = row.quota_gb == null ? snapshot.quota_gb : row.quota_gb;
+    const durationDays = Number(row.duration_days ?? snapshot.duration_days);
+    if (!Number.isInteger(durationDays) || durationDays <= 0 || durationDays > 36500 ||
+        (!unlimited && (!Number.isFinite(Number(quotaGb)) || Number(quotaGb) <= 0))) {
+      throw new HttpError(409, 'ORDER_SNAPSHOT_INVALID', 'مشخصات پلن این سفارش معتبر نیست؛ سفارش را رد و از کاربر بخواهید دوباره ثبت کند');
+    }
+
+    const usage = getUsage(user.id);
+    const beforeStatus = subscriptionStatus(user, usage, now);
+    const wasFree = user.account_type === 'free';
+    const cleanStart = wasFree || beforeStatus === 'EXPIRED' || beforeStatus === 'QUOTA_EXCEEDED';
+    const planBytes = unlimited ? 0 : Math.round(Number(quotaGb) * GB);
+    let quotaBytes;
+    if (unlimited || (!wasFree && Number(user.quota_bytes) === 0)) {
+      // quota_bytes=0 is unlimited for an existing paid account; never downgrade it.
+      quotaBytes = 0;
+    } else if (cleanStart) {
+      quotaBytes = planBytes;
+    } else {
+      quotaBytes = Number(user.quota_bytes || 0) + planBytes;
+    }
+    const expiresAt = user.expires_at == null && !wasFree
+      ? null
+      : Math.max(now, Number(user.expires_at) || now) + durationDays * 86400000;
+    const resetUsage = cleanStart && !unlimited;
+    if (resetUsage) resetRecordedUsage(db, user.id);
+
+    db.prepare(`UPDATE users SET account_type='paid',status='active',quota_bytes=?,expires_at=?,updated_at=? WHERE id=?`)
+      .run(quotaBytes, expiresAt, now, user.id);
+    const activation = {
+      activated_at: now,
+      before: {
+        account_type: user.account_type || 'paid', status: beforeStatus,
+        quota_bytes: Number(user.quota_bytes || 0), expires_at: user.expires_at,
+        used_bytes: usage.used,
+      },
+      after: { account_type: 'paid', status: 'ACTIVE', quota_bytes: quotaBytes, expires_at: expiresAt },
+      quota_gb: unlimited ? null : Number(quotaGb), duration_days: durationDays,
+      unlimited, clean_start: cleanStart, usage_reset: resetUsage,
+    };
+    const changed = db.prepare(`UPDATE order_intents
+      SET status='approved',reviewed_at=?,reviewed_by=?,review_note=?,activation_snapshot=?
+      WHERE id=? AND status='pending_receipt'`)
+      .run(now, String(adminUsername || 'admin'), note, JSON.stringify(activation), row.id);
+    if (changed.changes !== 1) throw new HttpError(409, 'ORDER_ALREADY_REVIEWED', 'این سفارش هم‌زمان بررسی شد');
+    const updated = db.prepare(`${orderSelect('WHERE o.id=?')} LIMIT 1`).get(row.id);
+    db.exec('COMMIT');
+    return { order: orderView(updated), changed: true, already: false, activation };
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* already committed/rolled back */ }
+    throw e;
+  }
 }
 
 module.exports = {
@@ -482,5 +699,5 @@ module.exports = {
   allCustomDurations, activeCustomDurations, replaceCustomDurations,
   replacePurchaseConfig, adminPurchaseConfig, ensurePurchaseTables,
   customPlanView, validateCustomPlan, paymentView, publicPlans,
-  ensureOrdersTable, createOrderIntent, recentOrderIntents,
+  ensureOrdersTable, createOrderIntent, recentOrderIntents, getOrderById, reviewOrderIntent, generateOrderCode, normalizeOrderSearch,
 };
