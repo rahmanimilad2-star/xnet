@@ -1,6 +1,8 @@
 package com.milad.vpn.data
 
 import org.json.JSONObject
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 data class Announcement(
     val id: Long,
@@ -358,6 +360,70 @@ data class PlansResponse(
             )
         }
     }
+}
+
+data class PurchaseOrder(
+    val id: Long,
+    val code: String,
+    val username: String,
+    val plan: PurchasePlan,
+    val amountToman: Long,
+    val status: String,
+    val createdAt: Long,
+    val reused: Boolean = false,
+) {
+    companion object {
+        fun from(j: JSONObject): PurchaseOrder {
+            val planJson = j.optJSONObject("plan") ?: JSONObject()
+            val plan = runCatching { PurchasePlan.from(planJson) }.getOrElse {
+                PurchasePlan(
+                    id = planJson.optString("id", "custom"),
+                    titleFa = planJson.optString("name", "اشتراک XNET"),
+                    quotaGb = if (planJson.isNull("quota_gb")) null else planJson.optInt("quota_gb"),
+                    durationDays = planJson.optInt("duration_days"),
+                    unlimited = planJson.optBoolean("unlimited"),
+                    priceToman = j.optLong("amount_toman"),
+                )
+            }
+            return PurchaseOrder(
+                id = j.optLong("id"),
+                code = j.optString("code").trim().uppercase(),
+                username = j.optString("username").trim(),
+                plan = plan,
+                amountToman = j.optLong("amount_toman", plan.priceToman ?: 0L),
+                status = j.optString("status", "pending_receipt"),
+                createdAt = j.optLong("created_at"),
+                reused = j.optBoolean("reused"),
+            )
+        }
+    }
+}
+
+/** Exact receipt identification text shared with Telegram support. */
+fun receiptSupportText(order: PurchaseOrder, english: Boolean = false): String = if (english) {
+    """
+    Hello, I paid for my XNET subscription and will send the receipt.
+    Order code: ${order.code}
+    Username: ${order.username}
+    Plan: ${order.plan.name}
+    Amount: ${order.amountToman} Toman
+    """.trimIndent()
+} else {
+    """
+    سلام، پرداخت اشتراک XNET را انجام دادم و رسید را ارسال می‌کنم.
+    کد سفارش: ${order.code}
+    نام کاربری: ${order.username}
+    پلن: ${order.plan.name}
+    مبلغ: ${order.amountToman} تومان
+    """.trimIndent()
+}
+
+fun telegramSupportUrl(handle: String, order: PurchaseOrder?, english: Boolean = false): String {
+    val safeHandle = handle.trim().removePrefix("@")
+    if (order == null || order.code.isBlank()) return "https://t.me/$safeHandle"
+    val text = URLEncoder.encode(receiptSupportText(order, english), StandardCharsets.UTF_8.name())
+        .replace("+", "%20")
+    return "https://t.me/$safeHandle?text=$text"
 }
 
 data class AppUpdateArtifact(
