@@ -122,13 +122,13 @@ private fun defaultPlans(): PlansResponse = defaultPlansCache
 @Composable
 private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val reduced = LocalReducedMotion.current
-    val scale by animateFloatAsState(if (selected) 1.04f else 1f, if (reduced) tween(0) else spring(dampingRatio = 0.72f, stiffness = 520f), label = "chipScale")
+    val scale = animateFloatAsState(if (selected) 1.04f else 1f, if (reduced) tween(0) else spring(dampingRatio = 0.64f, stiffness = 520f), label = "chipScale")
     val bg by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        if (reduced) tween(0) else spring(dampingRatio = 0.9f, stiffness = 500f), label = "chipBg",
+        if (reduced) tween(0) else tween(140), label = "chipBg",
     )
     Surface(
-        Modifier.heightIn(min = 48.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+        Modifier.heightIn(min = 48.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             // selectable() exposes the real selected state to accessibility services.
             .semantics(mergeDescendants = true) { contentDescription = label }
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
@@ -316,7 +316,7 @@ fun PurchaseScreen(english: Boolean) {
                             shape = XnetCardShape,
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                            shadowElevation = if (selected) 2.dp else 0.dp,
+                            shadowElevation = 0.dp,
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -359,7 +359,7 @@ fun PurchaseScreen(english: Boolean) {
             Spacer(Modifier.height(10.dp))
             Surface(
                 Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF123A63), Color(0xFF20232B), Color(0xFF12352B))), XnetCardShape), shape = XnetCardShape,
-                color = Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 2.dp,
+                color = Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 1.dp,
             ) {
                 Row(
                     Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -376,8 +376,8 @@ fun PurchaseScreen(english: Boolean) {
                             targetState = volumeGb,
                             transitionSpec = {
                                 if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                else (slideInVertically(tween(140)) { it / 2 } + fadeIn(tween(150))) togetherWith
-                                    (slideOutVertically(tween(130)) { -it / 2 } + fadeOut(tween(120)))
+                                else (slideInVertically(spring(dampingRatio = 0.78f, stiffness = 520f)) { it / 2 } + fadeIn(tween(150))) togetherWith
+                                    (slideOutVertically(spring(dampingRatio = 0.86f, stiffness = 520f)) { -it / 2 } + fadeOut(tween(120)))
                             },
                             label = "volume",
                         ) { gb ->
@@ -474,7 +474,7 @@ fun PurchaseScreen(english: Boolean) {
         }
 
         item(key = "summary", contentType = "summary") {
-          Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 2.dp) {
+          Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 1.dp) {
            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             PurchaseSummaryRow(
                 if (english) "Plan" else "پلن",
@@ -497,8 +497,8 @@ fun PurchaseScreen(english: Boolean) {
                 targetState = price,
                 transitionSpec = {
                     if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    else (slideInVertically(tween(140)) { it / 2 } + fadeIn(tween(160))) togetherWith
-                        (slideOutVertically(tween(140)) { -it / 2 } + fadeOut(tween(130)))
+                    else (slideInVertically(spring(dampingRatio = 0.78f, stiffness = 520f)) { it / 2 } + fadeIn(tween(160))) togetherWith
+                        (slideOutVertically(spring(dampingRatio = 0.86f, stiffness = 520f)) { -it / 2 } + fadeOut(tween(130)))
                 },
                 label = "price",
             ) { amount ->
@@ -544,7 +544,7 @@ fun PurchaseScreen(english: Boolean) {
 
         if (paymentOpen) {
             item(key = "payment", contentType = "payment") {
-                Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 2.dp) {
+                Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 1.dp) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (english) "Card-to-card payment" else "پرداخت کارت‌به‌کارت", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                     // Order result is always stated; failure offers an explicit retry,

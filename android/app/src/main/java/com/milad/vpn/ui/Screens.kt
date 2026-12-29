@@ -73,6 +73,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -603,16 +605,22 @@ private fun SettingsDrawer(
         val fa: String, val en: String, val icon: ImageVector,
         val section: Int, val selectedTab: Int? = null, val action: () -> Unit,
     )
-    val entries = listOf(
-        DrawerEntry("حساب کاربری", "Account", Icons.Filled.Person, section = 0, selectedTab = 3) { onNavigate(3) },
-        DrawerEntry("تقسیم تونل", "Split tunneling", Icons.Filled.CallSplit, section = 0) { onNavigate(3) },
-        DrawerEntry("حریم خصوصی", "Privacy", Icons.Filled.Shield, section = 0) { onNavigate(3) },
-        DrawerEntry("اعلان‌ها", "Notifications", Icons.Filled.NotificationsNone, section = 1) { onNavigate(0) },
-        DrawerEntry("بررسی آپدیت", "Check for updates", Icons.Filled.Refresh, section = 1) { onNavigate(3) },
-        DrawerEntry("پشتیبانی", "Support", Icons.Filled.ChatBubbleOutline, section = 1) {
-            runCatching { uriHandler.openUri("https://t.me/rahmani208") }; onClose()
-        },
-    ).filter { query.isBlank() || (if (english) it.en else it.fa).contains(query, ignoreCase = true) }
+    val latestNavigate = rememberUpdatedState(onNavigate)
+    val latestClose = rememberUpdatedState(onClose)
+    // Memoized so tab changes / drawer animation frames do not rebuild and
+    // re-filter the entry list; actions always call the latest callbacks.
+    val entries = remember(english, query, uriHandler) {
+        listOf(
+            DrawerEntry("حساب کاربری", "Account", Icons.Filled.Person, section = 0, selectedTab = 3) { latestNavigate.value(3) },
+            DrawerEntry("تقسیم تونل", "Split tunneling", Icons.Filled.CallSplit, section = 0) { latestNavigate.value(3) },
+            DrawerEntry("حریم خصوصی", "Privacy", Icons.Filled.Shield, section = 0) { latestNavigate.value(3) },
+            DrawerEntry("اعلان‌ها", "Notifications", Icons.Filled.NotificationsNone, section = 1) { latestNavigate.value(0) },
+            DrawerEntry("بررسی آپدیت", "Check for updates", Icons.Filled.Refresh, section = 1) { latestNavigate.value(3) },
+            DrawerEntry("پشتیبانی", "Support", Icons.Filled.ChatBubbleOutline, section = 1) {
+                runCatching { uriHandler.openUri("https://t.me/rahmani208") }; latestClose.value()
+            },
+        ).filter { query.isBlank() || (if (english) it.en else it.fa).contains(query, ignoreCase = true) }
+    }
     ModalDrawerSheet(
         modifier = Modifier.widthIn(max = 340.dp).fillMaxHeight(),
         drawerContainerColor = MaterialTheme.colorScheme.background,
@@ -1051,7 +1059,7 @@ fun MainScaffold(
                                 val pageSign = if (forward xor rtl) 1f else -1f
                                 val pageProgress = remember(tab) { Animatable(if (pageReducedMotion) 1f else 0f) }
                                 LaunchedEffect(tab) {
-                                    if (!pageReducedMotion) pageProgress.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
+                                    if (!pageReducedMotion) pageProgress.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 460f))
                                 }
                                 SideEffect { previousTab = tab }
                                 // Only the destination is composed. AnimatedContent kept the
@@ -1061,8 +1069,9 @@ fun MainScaffold(
                                     Box(
                                         Modifier.fillMaxSize().graphicsLayer {
                                             val progress = pageProgress.value
-                                            alpha = 0.35f + 0.65f * progress
-                                            translationX = pageSign * (1f - progress) * with(density) { 24.dp.toPx() }
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                                            alpha = (0.55f + 0.45f * progress).coerceIn(0f, 1f)
+                                            translationX = pageSign * (1f - progress) * with(density) { 16.dp.toPx() }
                                         },
                                     ) {
                                 when (tab) {
@@ -1129,7 +1138,7 @@ private fun XnetSystemSnackbarHost(hostState: SnackbarHostState, english: Boolea
             shape = CornerShapeLg,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 8.dp,
+            shadowElevation = 3.dp,
         ) {
             Row(
                 modifier = Modifier.padding(start = 13.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
@@ -1173,7 +1182,7 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
         shape = CardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 6.dp,
+        shadowElevation = 2.dp,
     ) {
         Row(
             Modifier.padding(14.dp),
@@ -1280,13 +1289,19 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
                 val slotWidth = maxWidth / labels.size
                 // offset() is start-relative: in RTL tab 0 is already at the physical right.
                 // Reversing it here was the old bug that highlighted the opposite destination.
-                val indicatorOffset by animateDpAsState(
+                val indicatorOffset = animateDpAsState(
                     targetValue = slotWidth * tab,
-                    animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.88f, stiffness = 420f),
+                    animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 420f),
                     label = "navIndicatorOffset",
                 )
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                val density = LocalDensity.current
                 Box(
-                    Modifier.offset(x = indicatorOffset).width(slotWidth).fillMaxHeight()
+                    Modifier.width(slotWidth).fillMaxHeight()
+                        .graphicsLayer {
+                            val px = with(density) { indicatorOffset.value.toPx() }
+                            translationX = if (rtl) -px else px
+                        }
                         .clip(XnetPillShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 )
@@ -1295,7 +1310,7 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
                         val selected = tab == i
                         val tint by animateColorAsState(
                             if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 520f),
+                            if (reducedMotion) tween(0) else tween(140),
                             label = "navTint",
                         )
                         Column(
@@ -1356,11 +1371,12 @@ private fun phaseLook(vpn: VpnStatus, english: Boolean): PhaseLook = if (vpn.pha
 @Composable
 fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () -> Unit, onOpenAccount: () -> Unit = {}, announcements: List<Announcement> = emptyList(), onOpenSettings: () -> Unit = {}, onToggle: () -> Unit) {
     val look = phaseLook(vpn, english)
-    val accent by animateColorAsState(look.color, spring(dampingRatio = 0.9f, stiffness = 320f), label = "homeAccent")
-    val selected = ui.configs.firstOrNull { it.id == ui.selectedConfigId }
-    val connected = if (vpn.phase == Phase.CONNECTED) ui.configs.firstOrNull { it.id == vpn.configId } else null
-    val shown = selected ?: connected
-    val location = shown?.let { serverLocation(it.name, it.country, english) }
+    val accent by animateColorAsState(look.color, tween(220), label = "homeAccent")
+    val shown = remember(ui.configs, ui.selectedConfigId, vpn.phase, vpn.configId) {
+        ui.configs.firstOrNull { it.id == ui.selectedConfigId }
+            ?: if (vpn.phase == Phase.CONNECTED) ui.configs.firstOrNull { it.id == vpn.configId } else null
+    }
+    val location = remember(shown, english) { shown?.let { cachedServerPresentation(it, english).second } }
     val name = location?.title ?: if (ui.selectedConfigId < 0) (if (english) "Auto select" else "انتخاب خودکار") else (if (english) "Selected location" else "لوکیشن انتخاب‌شده")
     val details = location?.subtitle.orEmpty()
     var showAnnouncementList by remember { mutableStateOf(false) }
@@ -1606,28 +1622,20 @@ private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, on
     if (announcement == null) return
     val reducedMotion = rememberReducedMotion()
     val motion = rememberInfiniteTransition(label = "announcementTickerMotion")
-    val glowAnimated by motion.animateFloat(
-        initialValue = 0.18f,
-        targetValue = 0.42f,
-        animationSpec = infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "announcementTickerGlow",
-    )
-    val iconTiltAnimated by motion.animateFloat(
+    val iconTiltAnimated = motion.animateFloat(
         initialValue = -4f,
         targetValue = 4f,
         animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "announcementTickerIcon",
     )
-    val textDriftAnimated by motion.animateFloat(
+    val textDriftAnimated = motion.animateFloat(
         initialValue = -3f,
         targetValue = 3f,
         animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "announcementTickerTextDrift",
     )
     val unread = !com.milad.vpn.data.Repository.session.isAnnouncementRead(announcement.id)
-    val glow = if (reducedMotion || !unread) 0.30f else glowAnimated
-    val iconTilt = if (reducedMotion || !unread) 0f else iconTiltAnimated
-    val textDrift = if (reducedMotion || !unread) 0f else textDriftAnimated
+    val animateTicker = unread && !reducedMotion
     val accent = MaterialTheme.colorScheme.primary
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -1647,8 +1655,8 @@ private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, on
             ),
         shape = CornerShapeMd,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, accent.copy(alpha = if (unread) glow else .18f)),
-        shadowElevation = if (unread && isDarkTheme()) 3.dp else 0.dp,
+        border = BorderStroke(1.dp, accent.copy(alpha = if (unread) .30f else .18f)),
+        shadowElevation = 0.dp,
     ) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1664,7 +1672,7 @@ private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, on
                     null,
                     tint = accent,
                     modifier = Modifier.size(18.dp).graphicsLayer {
-                        rotationZ = if (unread) iconTilt else 0f
+                        rotationZ = if (animateTicker) iconTiltAnimated.value else 0f
                     },
                 )
             }
@@ -1672,7 +1680,7 @@ private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, on
             Text(
                 announcement.title,
                 modifier = Modifier.weight(1f).graphicsLayer {
-                    translationX = textDrift * density
+                    translationX = if (animateTicker) textDriftAnimated.value * density else 0f
                 },
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 12.sp,
@@ -1725,11 +1733,12 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
     }
     val percent = Math.round(animatedFraction * 100f).toInt()
     val pulseTransition = rememberInfiniteTransition(label = "homeUsagePulse")
-    val pulse by pulseTransition.animateFloat(
+    val pulse = pulseTransition.animateFloat(
         initialValue = 0.72f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "homeUsageGlow",
     )
+    val tickAngles = remember { List(36) { Math.toRadians((it * 10 - 90).toDouble()) } }
     val percentText = when (volume) {
         is SubscriptionUsage.Volume.Unlimited -> "∞"
         SubscriptionUsage.Volume.Unknown -> "—"
@@ -1745,7 +1754,7 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
         shape = CardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, XnetConnected.copy(alpha = if (volume is SubscriptionUsage.Volume.Unknown) 0.16f else 0.30f)),
-        shadowElevation = if (isDarkTheme()) 4.dp else 1.dp,
+        shadowElevation = 1.dp,
     ) {
         Row(
             Modifier.background(
@@ -1760,18 +1769,25 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(if (compact) 98.dp else 116.dp), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.fillMaxSize().clip(CircleShape).background(
-                        Brush.radialGradient(listOf(XnetConnected.copy(alpha = if (reducedMotion) 0.14f else 0.10f + 0.10f * pulse), Color.Transparent)),
-                    ),
-                )
                 Canvas(Modifier.fillMaxSize()) {
+                    // Pulse/fraction are read in the draw phase only, so the
+                    // infinite glow never recomposes the card or its texts.
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(
+                                XnetConnected.copy(alpha = if (reducedMotion) 0.14f else 0.10f + 0.10f * pulse.value),
+                                Color.Transparent,
+                            ),
+                        ),
+                        radius = size.minDimension / 2f,
+                        center = Offset(size.width / 2f, size.height / 2f),
+                    )
                     val stroke = 12.dp.toPx()
                     val inset = stroke / 2f
                     val arcSize = Size(size.width - stroke, size.height - stroke)
                     // Fine outer ticks make the remaining-volume gauge read like a premium instrument.
                     for (tick in 0 until 36) {
-                        val angle = Math.toRadians((tick * 10 - 90).toDouble())
+                        val angle = tickAngles[tick]
                         val outer = size.minDimension / 2f - 1.dp.toPx()
                         val inner = outer - if (tick % 9 == 0) 6.dp.toPx() else 3.5.dp.toPx()
                         val center = Offset(size.width / 2f, size.height / 2f)
@@ -1814,8 +1830,13 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                 UsageLegendRow(XnetConnected, if (english) "Remaining" else "باقی‌مانده", remainingText)
                 UsageLegendRow(Steel, if (english) "Used" else "مصرف‌شده", usedText)
                 Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)).background(Steel.copy(alpha = 0.22f))) {
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                     Box(
-                        Modifier.fillMaxWidth(animatedFraction.coerceIn(0f, 1f)).fillMaxHeight()
+                        Modifier.fillMaxWidth().fillMaxHeight()
+                            .graphicsLayer {
+                                scaleX = animatedFraction.coerceIn(0f, 1f)
+                                transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
+                            }
                             .clip(RoundedCornerShape(50))
                             .background(Brush.horizontalGradient(listOf(OkDeep, XnetConnected, Color(0xFF8DFFC7)))),
                     )
@@ -1850,7 +1871,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
         shape = CornerShapeMd,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, if (connected) XnetConnected else MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 4.dp,
+        shadowElevation = 1.dp,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1889,7 +1910,7 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
     val disconnected = phase == Phase.DISCONNECTED
     val accent by animateColorAsState(
         look.color,
-        if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 320f),
+        if (reducedMotion) tween(0) else tween(220),
         label = "xControlAccent",
     )
     val ringColor = if (disconnected) MaterialTheme.colorScheme.outline else accent
@@ -1909,19 +1930,13 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
             progress.snapTo(0f)
         }
     }
-    val cycle = progress.value
-    val pulse = if (busy && !reducedMotion) {
-        1f + 0.025f * kotlin.math.sin(cycle * 2f * kotlin.math.PI.toFloat())
-    } else 1f
-    val sway = if (busy && !reducedMotion) {
-        2.5f * kotlin.math.sin(cycle * 2f * kotlin.math.PI.toFloat())
-    } else 0f
-    val sweep = if (busy && !reducedMotion) -90f + cycle * 360f else -90f
+    // progress is read only in draw/layer lambdas below: connecting must not
+    // recompose the whole control (and Home) on every animation frame.
 
     var pressed by remember { mutableStateOf(false) }
-    val pressScale by animateFloatAsState(
+    val pressScale = animateFloatAsState(
         if (pressed && !reducedMotion) 0.96f else 1f,
-        if (reducedMotion) tween(0) else spring(dampingRatio = 0.68f, stiffness = 560f),
+        if (reducedMotion) tween(0) else spring(dampingRatio = 0.62f, stiffness = 520f),
         label = "xPressScale",
     )
     LaunchedEffect(pressed) { if (pressed) { delay(140); pressed = false } }
@@ -1938,7 +1953,7 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
             busy -> 0.88f
             else -> 0.42f
         },
-        if (reducedMotion) tween(0) else tween(260),
+        if (reducedMotion) tween(0) else spring(dampingRatio = 0.82f, stiffness = 380f),
         label = "xAlpha",
     )
     val xColor by animateColorAsState(
@@ -1948,7 +1963,7 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
             busy -> XnetConnecting
             else -> Color(0xFF8B93A7)
         },
-        if (reducedMotion) tween(0) else tween(260),
+        if (reducedMotion) tween(0) else spring(dampingRatio = 0.86f, stiffness = 360f),
         label = "xColor",
     )
 
@@ -1996,7 +2011,7 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
             } else if (busy) {
                 drawArc(
                     color = accent,
-                    startAngle = sweep,
+                    startAngle = -90f + progress.value * 360f,
                     sweepAngle = 92f,
                     useCenter = false,
                     topLeft = Offset(center.x - ring, center.y - ring),
@@ -2016,7 +2031,7 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
         Box(
             Modifier
                 .size(buttonSize * 0.82f)
-                .scale(pressScale)
+                .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
                 .clip(CircleShape)
                 .semantics(mergeDescendants = true) {
                     contentDescription = actionLabel
@@ -2034,7 +2049,12 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
                 edge = xColor,
                 slash = XnetWhite.copy(alpha = xAlpha),
                 cross = xColor.copy(alpha = .48f),
-                modifier = Modifier.align(Alignment.Center).offset(y = (-buttonSize * 0.045f)).size(buttonSize * 0.58f).scale(pulse).graphicsLayer { rotationZ = sway },
+                modifier = Modifier.align(Alignment.Center).offset(y = (-buttonSize * 0.045f)).size(buttonSize * 0.58f).graphicsLayer {
+                        if (busy && !reducedMotion) {
+                            val wave = kotlin.math.sin(progress.value * 2f * kotlin.math.PI.toFloat())
+                            scaleX = 1f + 0.025f * wave; scaleY = scaleX; rotationZ = 2.5f * wave
+                        }
+                    },
             )
             Row(
                 modifier = Modifier
@@ -2241,7 +2261,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
         shape = CardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 7.dp,
+        shadowElevation = 2.dp,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
 
@@ -2467,14 +2487,13 @@ fun SubscriptionStrip(
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
     val usageMotion = rememberInfiniteTransition(label = "subscriptionCardMotion")
-    val badgeBreathAnimated by usageMotion.animateFloat(
+    val badgeBreathAnimated = usageMotion.animateFloat(
         initialValue = 1f,
         targetValue = 1.045f,
         animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "subscriptionBadgeBreath",
     )
-    val badgeBreath = if (reducedMotion) 1f else badgeBreathAnimated
-    val accent = MaterialTheme.colorScheme.onSurfaceVariant
+        val accent = MaterialTheme.colorScheme.onSurfaceVariant
     val title = if (english) "Subscription" else "اشتراک"
     val subtitle = planLabel(acc, english)
     Surface(
@@ -2535,7 +2554,7 @@ fun SubscriptionStrip(
                 }
                 Spacer(Modifier.width(13.dp))
                 Box(
-                    Modifier.size(50.dp).graphicsLayer { scaleX = badgeBreath; scaleY = badgeBreath }
+                    Modifier.size(50.dp).graphicsLayer { val b = if (reducedMotion) 1f else badgeBreathAnimated.value; scaleX = b; scaleY = b }
                         .clip(CornerShapeMd)
                         .background(accent.copy(alpha = 0.10f))
                         .border(1.dp, accent.copy(alpha = 0.30f), CornerShapeMd),
@@ -2574,6 +2593,17 @@ internal fun serverKey(config: VpnConfig): String {
 /** Pre-hash favorite key format, still honoured so saved favorites survive. */
 private fun legacyServerKey(config: VpnConfig): String = "${config.id}:${config.outbound.hashCode()}"
 
+private data class ServerPresentationKey(val config: VpnConfig, val english: Boolean)
+private val serverPresentationCache = object : LinkedHashMap<ServerPresentationKey, Pair<String, ServerLocation>>(128, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ServerPresentationKey, Pair<String, ServerLocation>>?) = size > 768
+}
+private fun cachedServerPresentation(config: VpnConfig, english: Boolean): Pair<String, ServerLocation> =
+    synchronized(serverPresentationCache) {
+        serverPresentationCache.getOrPut(ServerPresentationKey(config, english)) {
+            serverKey(config) to serverLocation(config.name, config.country, english)
+        }
+    }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServersScreen(
@@ -2599,8 +2629,13 @@ fun ServersScreen(
     // A malformed/legacy cache can contain repeated IDs. Keep rendering deterministic
     // and provide a unique Bundle-saveable key for every visible row.
     val serverConfigs = remember(ui.configs) { ui.configs.distinctBy { it.id to it.outbound } }
-    val serverKeys = remember(serverConfigs) { serverConfigs.associateWith { serverKey(it) } }
-    val serverLocations = remember(serverConfigs, english) { serverConfigs.associateWith { serverLocation(it.name, it.country, english) } }
+    // Cached across tab switches: returning to Servers does not repeat
+    // SHA-256 + regex location parsing for every config on the first frame.
+    val serverPresentation = remember(serverConfigs, english) {
+        serverConfigs.associateWith { cachedServerPresentation(it, english) }
+    }
+    val serverKeys = remember(serverPresentation) { serverPresentation.mapValues { it.value.first } }
+    val serverLocations = remember(serverPresentation) { serverPresentation.mapValues { it.value.second } }
     val connectedConfig = serverConfigs.firstOrNull { it.id == connectedId }
     val serverListState = rememberLazyListState()
     val compact = LocalXnetCompact.current
@@ -3439,7 +3474,7 @@ private fun AccountSettingsCard(content: @Composable ColumnScope.() -> Unit) {
         shape = CardShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 3.dp,
+        shadowElevation = 1.dp,
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), content = content)
     }
@@ -3970,14 +4005,14 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
         options.forEachIndexed { i, label ->
             val on = i == selected
             val reducedMotion = LocalReducedMotion.current
-            val segmentBg by animateColorAsState(
+            val segmentBg = animateColorAsState(
                 if (on) MaterialTheme.colorScheme.primary else XnetTransparent,
-                if (reducedMotion) tween(0) else spring(dampingRatio = 0.9f, stiffness = 500f),
+                if (reducedMotion) tween(0) else tween(140),
                 label = "segmentBg",
             )
-            val segmentScale by animateFloatAsState(
+            val segmentScale = animateFloatAsState(
                 if (on && !reducedMotion) 1.02f else 1f,
-                if (reducedMotion) tween(0) else spring(dampingRatio = 0.74f, stiffness = 520f),
+                if (reducedMotion) tween(0) else spring(dampingRatio = 0.68f, stiffness = 500f),
                 label = "segmentScale",
             )
             Box(
@@ -3985,9 +4020,9 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
                     .then(if (fillWidth) Modifier.weight(1f) else Modifier)
                     .fillMaxHeight()
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .graphicsLayer { scaleX = segmentScale; scaleY = segmentScale }
+                    .graphicsLayer { scaleX = segmentScale.value; scaleY = segmentScale.value }
                     .clip(XnetPillShape)
-                    .background(segmentBg)
+                    .background(segmentBg.value)
                     .semantics(mergeDescendants = true) { contentDescription = label }
                     .selectable(selected = on, role = Role.RadioButton) { if (!on) onSelect(i) }
                     .padding(horizontal = 14.dp),
