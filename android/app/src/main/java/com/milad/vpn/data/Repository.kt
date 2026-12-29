@@ -11,7 +11,8 @@ object Repository {
     lateinit var api: ApiClient
         private set
 
-    fun init(ctx: Context) {
+    @Synchronized fun init(ctx: Context) {
+        if (::session.isInitialized && ::api.isInitialized) return
         session = SessionStore(ctx.applicationContext)
         api = ApiClient { session.token }
         _account.value = session.loadAccount()

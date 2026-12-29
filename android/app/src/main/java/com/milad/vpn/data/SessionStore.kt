@@ -108,6 +108,9 @@ internal fun accountCachePreferenceKey(namespace: String, username: String): Str
 internal fun sanitizeDiagnostic(event: String): String =
     event.replace(Regex("[A-Za-z0-9_-]{24,}"), "[redacted]").take(160)
 
+internal fun shouldReplaceCachedConfigs(existing: List<VpnConfig>, incoming: List<VpnConfig>, allowEmpty: Boolean = false): Boolean =
+    incoming.isNotEmpty() || existing.isEmpty() || allowEmpty
+
 class SessionStore(context: Context) {
     private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
         context,
@@ -338,9 +341,11 @@ class SessionStore(context: Context) {
     }
 
     /** Cache only authenticated server bundles. Manual imports remain in their separate local store. */
-    fun saveConfigs(b: ConfigBundle, accountUsername: String? = username) {
-        if (guestMode) return
-        val owner = accountUsername?.trim()?.takeIf { it.isNotBlank() } ?: return
+    fun saveConfigs(b: ConfigBundle, accountUsername: String? = username, allowEmpty: Boolean = false): Boolean {
+        if (guestMode) return false
+        val owner = accountUsername?.trim()?.takeIf { it.isNotBlank() } ?: return false
+        val existing = loadServerBundleFor(owner)
+        if (!shouldReplaceCachedConfigs(existing?.configs.orEmpty(), b.configs, allowEmpty)) return false
         val arr = JSONArray().apply { b.configs.forEach { put(it.toJson()) } }
         val usage = JSONArray().apply { b.subscriptionUsage.forEach { put(it.toJson()) } }
         prefs.edit().putString(
@@ -354,6 +359,7 @@ class SessionStore(context: Context) {
                 .put("support_telegram", b.supportTelegram)
                 .toString(),
         ).apply()
+        return true
     }
 
     fun saveManualConfig(config: VpnConfig) {
