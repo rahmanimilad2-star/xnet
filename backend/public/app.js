@@ -38,7 +38,7 @@
   const STATUS = { ACTIVE: ['فعال', 'ok'], BLOCKED: ['مسدود', 'bad'], EXPIRED: ['منقضی', 'warn'], QUOTA_EXCEEDED: ['اتمام حجم', 'warn'] };
   const SOURCE = { manual: 'دستی', subscription: 'Subscription', legacy: 'واردشده (قدیمی)' };
   const SCOPE = { all: 'همه کاربران', groups: 'گروه‌ها', users: 'کاربران خاص' };
-  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', 'free-access': 'دسترسی رایگان', configs: 'لینک‌ها و کانفیگ‌ها', groups: 'گروه‌ها', announcements: 'اطلاعیه‌ها', audit: 'رویدادها', settings: 'تنظیمات', pasarguard: 'PasarGuard', guard: 'Guard', monitoring: 'مانیتورینگ VPS' };
+  const TITLES = { dashboard: 'داشبورد', users: 'کاربران', orders: 'سفارش‌ها', 'free-access': 'دسترسی رایگان', configs: 'لینک‌ها و کانفیگ‌ها', groups: 'گروه‌ها', announcements: 'اطلاعیه‌ها', audit: 'رویدادها', settings: 'تنظیمات', pasarguard: 'PasarGuard', guard: 'Guard', monitoring: 'مانیتورینگ VPS' };
 
   // Small stroke icon set (inline SVG; no external assets, CSP-safe).
   const P = {
@@ -183,7 +183,7 @@
 
   // ---------------------------------------------------------- dashboard
   const ACTIONS = {
-    'user.create': 'ساخت کاربر', 'user.update': 'ویرایش کاربر', 'user.delete': 'حذف کاربر', 'user.renew': 'تمدید کاربر',
+    'order.approved': 'تأیید سفارش و فعال‌سازی اشتراک', 'order.rejected': 'رد سفارش', 'user.create': 'ساخت کاربر', 'user.update': 'ویرایش کاربر', 'user.delete': 'حذف کاربر', 'user.renew': 'تمدید کاربر',
     'config.create': 'افزودن کانفیگ', 'config.update': 'ویرایش کانفیگ', 'config.delete': 'حذف کانفیگ', 'config.bulk_create': 'افزودن گروهی کانفیگ', 'config.import': 'وارد کردن کانفیگ',
     'subscription.create': 'افزودن Subscription', 'subscription.update': 'ویرایش Subscription', 'subscription.delete': 'حذف Subscription', 'subscription.refresh': 'به‌روزرسانی Subscription',
 'admin.login': 'ورود مدیر', 'admin.logout': 'خروج مدیر', 'user.release_device': 'آزادسازی دستگاه کاربر', 'user.zero_config_repaired': 'تعمیر کانفیگ کاربر',
@@ -418,6 +418,95 @@
       closeModal(); toast('اشتراک به‌روز شد'); reload();
     });
   }
+
+  // ------------------------------------------------------------- orders
+  const ORDER_STATUS = {
+    pending_receipt: ['در انتظار رسید', 'warn'],
+    approved: ['تأیید و فعال شد', 'ok'],
+    rejected: ['رد شد', 'bad'],
+  };
+  pages.orders = async () => {
+    $('#page').innerHTML = `
+      ${pageHead('سفارش‌ها', 'کد سفارش رسید را جست‌وجو کن؛ بعد از بررسی پرداخت، اشتراک را تأیید و فعال کن')}
+      <div class="toolbar">
+        <div class="search">${ic('search')}<input id="order-q" type="search" placeholder="کد سفارش، نام کاربری یا پلن…" aria-label="جست‌وجوی سفارش"></div>
+        <select id="order-status" class="order-filter" aria-label="وضعیت سفارش">
+          <option value="">همه وضعیت‌ها</option>
+          <option value="pending_receipt" selected>در انتظار رسید</option>
+          <option value="approved">تأییدشده</option>
+          <option value="rejected">ردشده</option>
+        </select>
+        <span class="spacer"></span><span class="muted" id="order-count"></span>
+      </div>
+      <div class="table-wrap"><table><thead><tr>
+        <th>کد سفارش</th><th>کاربر</th><th>پلن</th><th>مبلغ</th><th>ثبت</th><th>وضعیت</th><th class="actions">عملیات</th>
+      </tr></thead><tbody id="orders-body"><tr><td colspan="7" class="empty">در حال بارگذاری…</td></tr></tbody></table></div>
+      <p class="hint section">تأیید سفارش، حساب رایگان را پولی می‌کند؛ برای اشتراک فعال حجم و مدت را اضافه می‌کند و برای اشتراک منقضی یا تمام‌شده دوره تازه می‌سازد. تأیید دوباره همان سفارش، حجم یا مدت را دوباره اضافه نمی‌کند.</p>`;
+    let orders = [];
+    let requestNo = 0;
+    const render = () => {
+      $('#order-count').textContent = `${fa(orders.length)} سفارش`;
+      $('#orders-body').innerHTML = orders.map((o) => {
+        const [label, cls] = ORDER_STATUS[o.status] || [o.status, ''];
+        const plan = o.plan_snapshot || {};
+        const quota = plan.unlimited || o.quota_gb == null ? 'نامحدود' : `${fa(o.quota_gb)} گیگ`;
+        return `<tr>
+          <td><div class="btn-group"><bdi class="mono"><strong>${esc(o.code || '—')}</strong></bdi>
+            ${o.code ? `<button class="btn sm ghost" data-copy="${esc(o.code)}" aria-label="کپی کد سفارش">${ic('copy')}کپی</button>` : ''}</div></td>
+          <td><strong>${esc(o.username || '—')}</strong><span class="sub-line">${o.account_type === 'free' ? 'حساب رایگان' : 'حساب پولی'}${o.pasarguard_mapped ? ' · PasarGuard' : ''}</span></td>
+          <td>${esc(o.plan_name || plan.name || '—')}<span class="sub-line">${quota} · ${fa(o.duration_days || plan.duration_days || 0)} روز</span></td>
+          <td class="num"><strong>${fa(o.amount_toman)} تومان</strong></td>
+          <td class="num">${fmtDate(o.created_at)}<span class="sub-line">${ago(o.created_at)}</span></td>
+          <td>${badge(label, cls)}${o.reviewed_at ? `<span class="sub-line">${fmtDate(o.reviewed_at)}${o.reviewed_by ? ` · ${esc(o.reviewed_by)}` : ''}</span>` : ''}</td>
+          <td class="actions"><div class="btn-group">
+            ${o.status === 'pending_receipt' ? `
+              <button class="btn sm primary" data-order-act="approve" data-id="${o.id}">تأیید و فعال‌سازی</button>
+              <button class="btn sm danger" data-order-act="reject" data-id="${o.id}">رد</button>`
+              : `<span class="muted">${o.status === 'approved' ? 'فعال‌سازی انجام شده' : 'بررسی تمام شده'}</span>`}
+          </div></td></tr>`;
+      }).join('') || '<tr><td colspan="7" class="empty">سفارشی با این جست‌وجو و وضعیت پیدا نشد</td></tr>';
+    };
+    const load = guard(async () => {
+      const mine = ++requestNo;
+      const q = $('#order-q').value.trim();
+      const status = $('#order-status').value;
+      const params = new URLSearchParams({ limit: '100' });
+      if (q) params.set('q', q);
+      if (status) params.set('status', status);
+      const r = await api('GET', `/api/admin/orders?${params}`);
+      if (mine !== requestNo || current !== 'orders') return;
+      orders = r.orders || [];
+      render();
+    });
+    let timer;
+    $('#order-q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
+    $('#order-status').addEventListener('change', load);
+    $('#orders-body').addEventListener('click', guard(async (e) => {
+      const b = e.target.closest('button[data-order-act]'); if (!b) return;
+      const order = orders.find((x) => x.id === +b.dataset.id); if (!order) return;
+      const approve = b.dataset.orderAct === 'approve';
+      const message = approve
+        ? `پرداخت سفارش ${order.code} برای «${order.username}» بررسی شد؟\nپلن: ${order.plan_name || ''}\nمبلغ: ${fa(order.amount_toman)} تومان\nبا تأیید، اشتراک فعال/تمدید می‌شود.`
+        : `سفارش ${order.code} برای «${order.username}» رد شود؟ اشتراکی فعال نمی‌شود.`;
+      if (!confirmBox(message)) return;
+      b.disabled = true;
+      try {
+        const r = await api('POST', `/api/admin/orders/${order.id}/${approve ? 'approve' : 'reject'}`, {});
+        if (approve) {
+          const configs = r.user?.allowed_config_count;
+          toast(r.already
+            ? 'این سفارش قبلاً تأیید شده بود؛ دوباره فعال‌سازی انجام نشد'
+            : `سفارش تأیید و اشتراک فعال شد${configs == null ? '' : ` · ${fa(configs)} کانفیگ در دسترس`}`,
+            configs === 0);
+          if (configs === 0) toast('اشتراک فعال شد، اما هنوز کانفیگی برای کاربر در دسترس نیست؛ از بخش کاربران کانفیگ یا Subscription اختصاص بده', true);
+        } else {
+          toast(r.already ? 'این سفارش قبلاً رد شده بود' : 'سفارش رد شد');
+        }
+        await load();
+      } finally { b.disabled = false; }
+    }));
+    await load();
+  };
 
   // ------------------------------------------------------------ configs
   // Presentation-only grouping. Every config stays an independent record in the backend;
