@@ -23,7 +23,22 @@ android {
         versionCode = 91
         versionName = "4.2.5"
         buildConfigField("String", "API_BASE_URL", "\"${apiBase.trimEnd('/')}\"")
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+
+    // Two APKs, one app: identical code, applicationId, versionName,
+    // versionCode and signing. Only the bundled native ABIs differ, so a
+    // user can install either file over the other and future updates only
+    // need the shared versionCode in defaultConfig to increase.
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("universal") {
+            dimension = "distribution"
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        }
+        create("lite") {
+            dimension = "distribution"
+            ndk { abiFilters += listOf("arm64-v8a") }
+        }
     }
 
     signingConfigs {
