@@ -57,8 +57,10 @@ node --disable-warning=ExperimentalWarning src/server.js     # روی 127.0.0.1:
 ### روش پیشنهادی: GitHub Actions (بدون نیاز به Android Studio)
 فایل `.github/workflows/android.yml` با هر push روی شاخه main/master (یا دستی از تب Actions ← Run workflow):
 Java 21، Android SDK 34 و Build Tools 34.0.0، Gradle 8.14.3 را نصب می‌کند، `libv2ray.aar` را از Releases پروژه
-2dust/AndroidLibXrayLite دانلود می‌کند، Gradle wrapper را می‌سازد، `assembleDebug` را اجرا می‌کند و فایل
-`app-debug.apk` را در بخش Artifacts همان اجرا برای دانلود می‌گذارد.
+2dust/AndroidLibXrayLite دانلود می‌کند، Gradle wrapper را می‌سازد، `assembleRelease` را اجرا می‌کند و دو فایل
+`XNET-Stable-<version>.apk` (عمومی: arm64-v8a + armeabi-v7a + x86_64) و
+`XNET-Lite-arm64-<version>.apk` (سبک: فقط arm64-v8a) را در بخش Artifacts همان اجرا برای دانلود می‌گذارد.
+هر دو APK کد، نسخه، versionCode و امضای یکسان دارند و فقط کتابخانه‌های native آن‌ها فرق می‌کند.
 آدرس بک‌اند: در GitHub ← Settings ← Secrets and variables ← Actions ← Variables یک متغیر `VPN_API_BASE_URL`
 (مثلاً `https://panel.example.com`) بسازید؛ اگر نسازید مقدار `gradle.properties` استفاده می‌شود.
 
@@ -70,7 +72,7 @@ Java 21، Android SDK 34 و Build Tools 34.0.0، Gradle 8.14.3 را نصب می�
 ```bash
 cd android
 ./gradlew testDebugUnitTest          # تست واحد سازنده کانفیگ Xray
-./gradlew assembleDebug              # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug              # universal + lite debug APKs
 # نسخه امضاشده:
 keytool -genkeypair -v -keystore ~/vpn-release.jks -alias vpn -keyalg RSA -keysize 4096 -validity 10000
 VPN_KEYSTORE=~/vpn-release.jks VPN_KEYSTORE_PASSWORD=*** VPN_KEY_ALIAS=vpn VPN_KEY_PASSWORD=*** ./gradlew assembleRelease
