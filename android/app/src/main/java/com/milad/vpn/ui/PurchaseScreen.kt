@@ -64,6 +64,12 @@ import java.util.Locale
 private fun toman(n: Long?): String =
     if (n == null) "—" else NumberFormat.getNumberInstance(Locale("fa", "IR")).format(n)
 
+private fun durationLabel(days: Int, english: Boolean): String =
+    if (days % 30 == 0) {
+        val months = days / 30
+        if (english) "$months mo" else "${toman(months.toLong())} ماهه"
+    } else if (english) "$days days" else "${toman(days.toLong())} روزه"
+
 private fun cardGrouped(card: String): String =
     normalizedCardDigits(card).chunked(4).joinToString(" ")
 
@@ -105,9 +111,9 @@ private enum class OrderState { IDLE, SENDING, SENT, FAILED, GUEST }
 private fun defaultPlans() = PlansResponse(
     pricePerGbToman = 15_000,
     plans = listOf(
-        PurchasePlan("gb20-1m", "۲۰ گیگ — ۱ ماهه", 20, 30, false, 300_000),
-        PurchasePlan("gb40-1m", "۴۰ گیگ — ۱ ماهه", 40, 30, false, 600_000),
-        PurchasePlan("gb60-2m", "۶۰ گیگ — ۲ ماهه", 60, 60, false, 900_000),
+        PurchasePlan("gb20-1m", "۲۰ گیگ — ۱ ماهه", 20, 30, false, 300_000, sortOrder = 10),
+        PurchasePlan("gb40-1m", "۴۰ گیگ — ۱ ماهه", 40, 30, false, 600_000, sortOrder = 20),
+        PurchasePlan("gb60-2m", "۶۰ گیگ — ۲ ماهه", 60, 60, false, 900_000, sortOrder = 30),
     ),
     payment = PaymentInfo("card_to_card", "", "", "@rahmani208", false, ""),
 )
@@ -161,8 +167,9 @@ fun PurchaseScreen(english: Boolean) {
     var livePrice by remember { mutableStateOf(false) }
     var volumeGb by rememberSaveable { mutableIntStateOf(40) }
     var durationDays by rememberSaveable { mutableIntStateOf(30) }
+    var selectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var orderState by remember { mutableStateOf(OrderState.IDLE) }
-    var orderFor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var orderFor by remember { mutableStateOf<String?>(null) }
     var paymentOpen by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -176,6 +183,10 @@ fun PurchaseScreen(english: Boolean) {
         val fresh = withTimeoutOrNull(5_000) { runCatching { Repository.api.plans() }.getOrNull() }
         if (fresh != null && fresh.pricePerGbToman > 0) {
             data = fresh
+            if (selectedPlanId != null && fresh.plans.none { it.id == selectedPlanId }) selectedPlanId = null
+            if (fresh.customDurations.none { it.durationDays == durationDays }) {
+                durationDays = fresh.customDurations.firstOrNull()?.durationDays ?: 30
+            }
             Repository.cachedPlans = fresh
             loadFailed = false
             livePrice = true
@@ -186,7 +197,7 @@ fun PurchaseScreen(english: Boolean) {
         refreshing = false
     }
     LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(volumeGb, durationDays) {
+    LaunchedEffect(volumeGb, durationDays, selectedPlanId) {
         if (orderState != OrderState.SENDING) orderState = OrderState.IDLE
         copied = false; paymentOpen = false
     }
@@ -195,38 +206,48 @@ fun PurchaseScreen(english: Boolean) {
     LaunchedEffect(paymentOpen) {
         if (paymentOpen) {
             // Bring the payment block into view: status? + volume + duration + summary precede it.
-            val paymentIndex = (if (refreshing || loadFailed) 1 else 0) + 3
+            val paymentIndex = (if (refreshing || loadFailed) 1 else 0) + 4
             if (reduced) listState.scrollToItem(paymentIndex)
             else listState.animateScrollToItem(paymentIndex)
         } else copied = false
     }
 
+    val selectedPlan = data.plans.firstOrNull { it.id == selectedPlanId }
+    val durationPricing = data.customDurations.firstOrNull { it.durationDays == durationDays }
+        ?: data.customDurations.firstOrNull()
+    val orderKey = selectedPlan?.let { "plan:${it.id}" } ?: "custom:$volumeGb:$durationDays"
+
     fun submitOrder() {
         if (orderState == OrderState.SENDING ||
-            (orderState == OrderState.SENT && orderFor == volumeGb to durationDays)
+            (orderState == OrderState.SENT && orderFor == orderKey)
         ) {
             paymentOpen = true
             return
         }
         paymentOpen = true
         if (Repository.session.guestMode || Repository.session.token.isNullOrBlank()) {
-            // No account to attach the order to: say so instead of failing silently.
             orderState = OrderState.GUEST
             return
         }
         orderState = OrderState.SENDING
-        orderFor = volumeGb to durationDays
+        orderFor = orderKey
+        val planId = selectedPlan?.id
         val gb = volumeGb
         val days = durationDays
+        val key = orderKey
         scope.launch {
-            val sent = runCatching { Repository.api.orderIntentCustom(gb, days) }.isSuccess
-            orderState = if (orderFor != volumeGb to durationDays) {
+            val sent = runCatching {
+                if (planId != null) Repository.api.orderIntent(planId)
+                else Repository.api.orderIntentCustom(gb, days)
+            }.isSuccess
+            orderState = if (orderFor != key) {
                 OrderState.IDLE
             } else if (sent) OrderState.SENT else OrderState.FAILED
         }
     }
 
-    val price = PurchaseMath.priceToman(volumeGb, data.pricePerGbToman)
+    val price = selectedPlan?.priceToman
+        ?: PurchaseMath.customPriceToman(volumeGb, data.pricePerGbToman, durationPricing?.multiplierPercent ?: 100)
     val pay = data.payment
     val cardValid = pay.configured && isValidCardNumber(pay.cardNumber)
     val supportHandle = validSupportHandle(pay.supportTelegram)
@@ -259,6 +280,64 @@ fun PurchaseScreen(english: Boolean) {
             }
         }
 
+        item(key = "plans") {
+            Text(
+                if (english) "Subscription plans" else "پلن‌های اشتراک",
+                color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (data.plans.isEmpty()) {
+                Text(
+                    if (english) "No fixed plan is active; choose a custom volume below."
+                    else "پلن ثابتی فعال نیست؛ حجم دلخواه را پایین انتخاب کن.",
+                    color = muted(), fontSize = 12.sp,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    data.plans.forEach { plan ->
+                        val selected = selectedPlanId == plan.id
+                        Surface(
+                            Modifier.fillMaxWidth()
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = plan.name
+                                    this.selected = selected
+                                }
+                                .selectable(selected = selected, role = Role.RadioButton) {
+                                    selectedPlanId = plan.id
+                                    plan.quotaGb?.takeIf { it in 5..200 && it % 5 == 0 }?.let { volumeGb = it }
+                                    durationDays = plan.durationDays
+                                },
+                            shape = XnetCardShape,
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                            shadowElevation = if (selected) 5.dp else 1.dp,
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(plan.name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
+                                    Text(
+                                        (if (plan.unlimited) {
+                                            if (english) "Unlimited" else "نامحدود"
+                                        } else if (english) "${plan.quotaGb} GB" else "${toman(plan.quotaGb?.toLong())} گیگ") +
+                                            " · " + durationLabel(plan.durationDays, english),
+                                        color = muted(), fontSize = 12.sp,
+                                    )
+                                }
+                                Text(
+                                    "${toman(plan.priceToman)} ${if (english) "Toman" else "تومان"}",
+                                    color = if (selected) accentText() else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item(key = "volume") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 XnetLogo(size = 38.dp, borderColor = MaterialTheme.colorScheme.outlineVariant)
@@ -281,7 +360,7 @@ fun PurchaseScreen(english: Boolean) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
-                        onClick = { volumeGb = (volumeGb + 5).coerceAtMost(200) },
+                        onClick = { selectedPlanId = null; volumeGb = (volumeGb + 5).coerceAtMost(200) },
                         Modifier.size(52.dp).clip(XnetPillShape)
                             .background(MaterialTheme.colorScheme.primary)
                             .semantics { contentDescription = if (english) "Increase volume" else "زیادکردن حجم" },
@@ -304,7 +383,7 @@ fun PurchaseScreen(english: Boolean) {
                         Text(if (english) "Custom volume" else "حجم دلخواه", color = muted(), fontSize = 11.sp)
                     }
                     IconButton(
-                        onClick = { volumeGb = (volumeGb - 5).coerceAtLeast(5) },
+                        onClick = { selectedPlanId = null; volumeGb = (volumeGb - 5).coerceAtLeast(5) },
                         Modifier.size(52.dp).clip(XnetPillShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                             .semantics { contentDescription = if (english) "Decrease volume" else "کم‌کردن حجم" },
@@ -313,7 +392,7 @@ fun PurchaseScreen(english: Boolean) {
             }
             Slider(
                 value = volumeGb.toFloat(),
-                onValueChange = { volumeGb = PurchaseMath.normalizeVolume(it.toInt()) },
+                onValueChange = { selectedPlanId = null; volumeGb = PurchaseMath.normalizeVolume(it.toInt()) },
                 valueRange = 5f..200f,
                 steps = 38,
                 modifier = Modifier.fillMaxWidth().semantics {
@@ -331,7 +410,7 @@ fun PurchaseScreen(english: Boolean) {
                 Spacer(Modifier.weight(1f))
                 listOf(20, 40, 60).forEach { gb ->
                     TextButton(
-                        onClick = { volumeGb = gb },
+                        onClick = { selectedPlanId = null; volumeGb = gb },
                         Modifier.heightIn(min = 48.dp).semantics {
                             contentDescription = if (english) "$gb GB" else "${toman(gb.toLong())} گیگ"
                             selected = volumeGb == gb
@@ -354,48 +433,58 @@ fun PurchaseScreen(english: Boolean) {
         }
 
         item(key = "duration") {
-            Text(if (english) "Duration" else "مدت", color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (english) "Custom duration" else "مدت حجم دلخواه", color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Surface(
                 Modifier.fillMaxWidth(), shape = XnetPillShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 0.dp,
             ) {
-                Row(Modifier.padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(30, 60, 90).forEach { days ->
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            ChoiceChip(
-                                if (english) "${days / 30} mo" else "${toman((days / 30).toLong())} ماهه",
-                                durationDays == days,
-                            ) { durationDays = days }
+                Row(
+                    Modifier.padding(5.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    data.customDurations.forEach { pricing ->
+                        ChoiceChip(
+                            durationLabel(pricing.durationDays, english),
+                            selectedPlanId == null && durationDays == pricing.durationDays,
+                        ) {
+                            selectedPlanId = null
+                            durationDays = pricing.durationDays
                         }
                     }
                 }
             }
-            // Quick plans from the backend stay one tap away without chip clutter.
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                data.plans.forEach { plan ->
-                    val gb = plan.quotaGb ?: return@forEach
-                    TextButton(
-                        onClick = { volumeGb = gb; durationDays = plan.durationDays },
-                        Modifier.heightIn(min = 48.dp).semantics {
-                            selected = volumeGb == gb && durationDays == plan.durationDays
-                        },
-                    ) {
-                        Text(
-                            if (english) "$gb GB · ${plan.durationDays}d" else "${toman(gb.toLong())} گیگ · ${toman(plan.durationDays.toLong())} روز",
-                            color = if (volumeGb == gb && durationDays == plan.durationDays) accentText() else muted(),
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
+            durationPricing?.let { pricing ->
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (english) {
+                        "Custom price: volume × ${toman(data.pricePerGbToman)} Toman × ${pricing.multiplierPercent}% duration factor"
+                    } else {
+                        "قیمت دلخواه: حجم × ${toman(data.pricePerGbToman)} تومان × ضریب مدت ${toman(pricing.multiplierPercent.toLong())}٪"
+                    },
+                    color = muted(), fontSize = 11.sp, lineHeight = 17.sp,
+                )
             }
         }
 
         item(key = "summary") {
           Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 5.dp) {
            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            PurchaseSummaryRow(if (english) "Volume" else "حجم", if (english) "$volumeGb GB" else "${toman(volumeGb.toLong())} گیگ")
-            PurchaseSummaryRow(if (english) "Duration" else "مدت", if (english) "$durationDays days" else "${toman(durationDays.toLong())} روز")
+            PurchaseSummaryRow(
+                if (english) "Plan" else "پلن",
+                selectedPlan?.name ?: if (english) "Custom" else "حجم دلخواه",
+            )
+            PurchaseSummaryRow(
+                if (english) "Volume" else "حجم",
+                if (selectedPlan?.unlimited == true) {
+                    if (english) "Unlimited" else "نامحدود"
+                } else if (english) "${selectedPlan?.quotaGb ?: volumeGb} GB"
+                else "${toman((selectedPlan?.quotaGb ?: volumeGb).toLong())} گیگ",
+            )
+            PurchaseSummaryRow(
+                if (english) "Duration" else "مدت",
+                durationLabel(selectedPlan?.durationDays ?: durationDays, english),
+            )
             PurchaseSummaryRow(if (english) "Payment" else "پرداخت", if (english) "Card-to-card" else "کارت‌به‌کارت")
             Spacer(Modifier.height(16.dp))
             AnimatedContent(
