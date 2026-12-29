@@ -22,17 +22,28 @@ const DEFAULTS = Object.freeze({
   payment_card_number: '',
   payment_card_holder: '',
   support_telegram: '@rahmani208',
+  app_latest_version: '4.3.2',
+  app_latest_version_code: 98,
+  app_update_mandatory: false,
+  app_update_universal_url: '',
+  app_update_lite_url: '',
+  app_update_universal_sha256: '',
+  app_update_lite_sha256: '',
+  app_update_universal_size_bytes: 0,
+  app_update_lite_size_bytes: 0,
+  app_update_notes: '',
 });
 
 const BOOLEAN_KEYS = new Set([
   'subscription_allow_insecure_tls',
   'sync_enabled',
   'free_registration_enabled',
+  'app_update_mandatory',
 ]);
 
 // Settings that must be whole numbers (e.g. a price in Toman): a fractional
 // value would produce fractional order amounts downstream.
-const INTEGER_KEYS = new Set(['price_per_gb_toman']);
+const INTEGER_KEYS = new Set(['price_per_gb_toman', 'app_latest_version_code', 'app_update_universal_size_bytes', 'app_update_lite_size_bytes']);
 
 // 16-digit card number with a valid Luhn check digit.
 function isValidCardNumber(digits) {
@@ -59,6 +70,9 @@ const NUMBER_RULES = {
   free_access_quota_gb: [0, 1000000],
   free_access_days: [1, 36500],
   price_per_gb_toman: [1, 10000000],
+  app_latest_version_code: [0, 2100000000],
+  app_update_universal_size_bytes: [0, 1000000000],
+  app_update_lite_size_bytes: [0, 1000000000],
 };
 
 function ensureTable(db = getDb()) {
@@ -153,6 +167,28 @@ function validate(key, value) {
     if (!/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(s)) throw new Error('آیدی تلگرام پشتیبانی نامعتبر است');
     return '@' + s;
   }
+
+  if (key === 'app_latest_version') {
+    const s = String(value ?? '').trim();
+    if (s && !/^\d+\.\d+\.\d+$/.test(s)) throw new Error('نسخه اپ باید سه‌بخشی باشد، مثل 4.3.2');
+    return s;
+  }
+  if (key === 'app_update_universal_url' || key === 'app_update_lite_url') {
+    const s = String(value ?? '').trim();
+    if (!s) return '';
+    let url;
+    try { url = new URL(s); } catch { throw new Error('لینک دانلود APK معتبر نیست'); }
+    if (url.protocol !== 'https:' || !/\.apk$/i.test(url.pathname)) {
+      throw new Error('لینک دانلود باید HTTPS و مستقیم به فایل APK باشد');
+    }
+    return s;
+  }
+  if (key === 'app_update_universal_sha256' || key === 'app_update_lite_sha256') {
+    const s = String(value ?? '').trim().toLowerCase();
+    if (s && !/^[a-f0-9]{64}$/.test(s)) throw new Error('SHA-256 فایل APK باید ۶۴ کاراکتر hex باشد');
+    return s;
+  }
+  if (key === 'app_update_notes') return String(value ?? '').trim().slice(0, 1000);
 
   throw new Error(`Unsupported setting: ${key}`);
 }

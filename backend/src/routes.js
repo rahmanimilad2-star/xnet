@@ -395,8 +395,27 @@ r.get('/api/v1/subscriptions/:token', (ctx) => {
 r.get('/healthz', () => ({ ok: true, time: Date.now() }));
 
 r.get('/api/v1/app-version', (ctx) => {
-  ctx.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
-  return { latest_version: '4.2.1', latest_version_code: 87, mandatory: false, channel_url: 'https://t.me/xnet3' };
+  // Release metadata is admin-controlled in panel settings. Short cache so a
+  // newly published APK is visible quickly without hammering the panel.
+  ctx.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+  const s = settings.getAll();
+  return {
+    latest_version: s.app_latest_version || '',
+    latest_version_code: Number(s.app_latest_version_code) || 0,
+    mandatory: !!s.app_update_mandatory,
+    channel_url: 'https://t.me/xnet3',
+    universal: {
+      url: s.app_update_universal_url || '',
+      sha256: s.app_update_universal_sha256 || '',
+      size_bytes: Number(s.app_update_universal_size_bytes) || 0,
+    },
+    lite: {
+      url: s.app_update_lite_url || '',
+      sha256: s.app_update_lite_sha256 || '',
+      size_bytes: Number(s.app_update_lite_size_bytes) || 0,
+    },
+    notes: s.app_update_notes || '',
+  };
 });
 
 // Public purchase catalogue: prices + card-to-card details set by admin in panel.
