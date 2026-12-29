@@ -2,6 +2,7 @@ package com.milad.vpn
 
 import com.milad.vpn.data.Account
 import com.milad.vpn.data.SubscriptionUserinfo
+import com.milad.vpn.data.VolumeUsage
 import com.milad.vpn.ui.SubscriptionUsage
 import com.milad.vpn.ui.SubscriptionUsage.Time
 import com.milad.vpn.ui.SubscriptionUsage.Volume
@@ -52,6 +53,13 @@ class SubscriptionUsageTest {
         assertEquals(Volume.Unknown, SubscriptionUsage.volume(acc(known = false, info = info(4, 20, null))))
         // measured users ignore it
         assertEquals(38 * GB, (SubscriptionUsage.volume(acc(used = 12 * GB, remaining = 38 * GB, info = info(1, 2, 1))) as Volume.Limited).remainingBytes)
+    }
+
+    @Test fun backendVolumeUsageWinsAndUnknownStaysUnknown() {
+        val known = acc(known = false).copy(volumeUsage = VolumeUsage(true, 20 * GB, 5 * GB, 15 * GB, false, "pasarguard"))
+        assertEquals(15 * GB, (SubscriptionUsage.volume(known) as Volume.Limited).remainingBytes)
+        val unknown = acc(used = 5 * GB, remaining = 15 * GB).copy(volumeUsage = VolumeUsage(false, null, null, null, false, "pasarguard"))
+        assertEquals(Volume.Unknown, SubscriptionUsage.volume(unknown))
     }
 
     @Test fun userinfoDaysOnlyWithoutPanelExpiry() {
