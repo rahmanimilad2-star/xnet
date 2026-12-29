@@ -41,6 +41,19 @@ class RegressionLogicTest {
         assertEquals("4.2.5", version.latestVersion)
         assertEquals(91, version.latestVersionCode)
         assertEquals("https://t.me/xnet3", version.channelUrl)
+        val update = AppVersionInfo.from(
+            JSONObject(
+                """{"latest_version":"4.3.2","latest_version_code":98,"mandatory":false,
+                    "universal":{"url":"https://example.com/XNET-Stable-4.3.2.apk","sha256":"abc","size_bytes":100},
+                    "lite":{"url":"https://example.com/XNET-Lite-arm64-4.3.2.apk","sha256":"def","size_bytes":50},
+                    "notes":"speed"}"""
+            )
+        )
+        assertTrue(update.isNewerThan(97))
+        assertFalse(update.isNewerThan(98))
+        assertEquals("lite", update.artifactFor(listOf("arm64-v8a"))?.first)
+        assertEquals("universal", update.artifactFor(listOf("x86_64"))?.first)
+        assertEquals(50L, update.artifactFor(listOf("arm64-v8a"))?.second?.sizeBytes)
 
         val plan = PurchasePlan.from(
             JSONObject(
