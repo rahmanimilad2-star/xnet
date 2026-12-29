@@ -577,7 +577,7 @@ r.post('/api/v1/subscriptions/refresh', requireUser, async (ctx) => {
 
 r.get('/api/v1/usage', requireUser, (ctx) => {
   const a = accountView(ctx.user);
-  return { status: a.status, unlimited: a.unlimited };
+  return { status: a.status, unlimited: a.unlimited, volume_usage: a.volume_usage };
 });
 
 r.get('/api/v1/configs', requireUser, (ctx) => {
@@ -619,7 +619,7 @@ r.get('/api/v1/configs', requireUser, (ctx) => {
       });
   if (!list.length) throw new HttpError(404, 'NO_CONFIG', STATUS_MESSAGES.NO_CONFIG, { account });
   const version = list.map((c) => `${c.id}:${c.updated_at}`).join(',');
-  return { account, support_telegram: settings.get('support_telegram'), configs: list, version: require('node:crypto').createHash('sha1').update(version).digest('hex'), sync_after_seconds: CONFIG_SYNC_SECONDS, subscription_usage: userSubs.usageFor(ctx.user.id) };
+  return { account, support_telegram: settings.get('support_telegram'), configs: list, version: require('node:crypto').createHash('sha1').update(version).digest('hex'), sync_after_seconds: CONFIG_SYNC_SECONDS, subscription_usage: userSubs.usageFor(ctx.user.id).map((u) => ({ upload_bytes: u.upload_bytes, download_bytes: u.download_bytes, total_bytes: u.total_bytes, updated_at: u.updated_at })) };
 });
 
 r.post('/api/v1/events', requireUser, (ctx) => {

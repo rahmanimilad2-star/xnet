@@ -117,7 +117,7 @@ function usageKnown(user) {
 function upstreamUsage(user, known, now) {
   if (known) return null;
   const rows = require('./user-subscription-refresh').usageFor(user.id); // lazy: avoids a require cycle
-  if (rows.length !== 1) return null; // none, or several subscriptions that cannot be summed safely
+  if (rows.length !== 1) return null; // legacy single-subscription display field
   const r = rows[0];
   const used = r.upload_bytes + r.download_bytes;
   const unlimited = r.total_bytes === 0;
@@ -132,6 +132,36 @@ function upstreamUsage(user, known, now) {
     days_left: r.expire_at ? Math.max(0, Math.ceil((r.expire_at - now) / 86400000)) : null,
     updated_at: r.updated_at,
   };
+}
+
+/**
+ * Authoritative volume for the Home chart. Priority is PasarGuard mapped
+ * usage, then every exclusively-owned subscription header, then recorded
+ * panel counters. No expiry/days or subscription names are included.
+ */
+function volumeUsage(user, usage, known, mapping, pg, pgValid) {
+  if (mapping) {
+    if (!pgValid) return { known: false, total_bytes: null, used_bytes: null, remaining_bytes: null, unlimited: false, source: 'pasarguard' };
+    const total = Number(pg.data_limit_bytes);
+    const used = Math.max(0, Number(pg.used_traffic_bytes) || 0);
+    const unlimited = total === 0;
+    return { known: true, total_bytes: unlimited ? null : total, used_bytes: used,
+      remaining_bytes: unlimited ? null : Math.max(0, total - used), unlimited, source: 'pasarguard' };
+  }
+  const rows = require('./user-subscription-refresh').usageFor(user.id);
+  if (rows.length) {
+    const used = rows.reduce((sum, r) => sum + Number(r.upload_bytes || 0) + Number(r.download_bytes || 0), 0);
+    const unlimited = rows.some((r) => Number(r.total_bytes) === 0);
+    const total = rows.reduce((sum, r) => sum + Math.max(0, Number(r.total_bytes) || 0), 0);
+    return { known: true, total_bytes: unlimited ? null : total, used_bytes: used,
+      remaining_bytes: unlimited ? null : Math.max(0, total - used), unlimited, source: 'subscription' };
+  }
+  if (!known) return { known: false, total_bytes: null, used_bytes: null, remaining_bytes: null, unlimited: false, source: 'panel' };
+  const total = Number(user.quota_bytes) || 0;
+  const used = Math.max(0, Number(usage.used) || 0);
+  const unlimited = total === 0;
+  return { known: true, total_bytes: unlimited ? null : total, used_bytes: used,
+    remaining_bytes: unlimited ? null : Math.max(0, total - used), unlimited, source: 'panel' };
 }
 
 function accountView(user, opts = {}) {
@@ -173,6 +203,7 @@ function accountView(user, opts = {}) {
     last_connect_at: user.last_connect_at,
     // additive, optional; null when PasarGuard mapping governs display or no validated upstream data
     subscription_userinfo: mapping ? null : upstreamUsage(user, known, now),
+    volume_usage: volumeUsage(user, usage, known, mapping, pg, pgValid),
   };
 
   if (mapping) {
@@ -193,9 +224,12 @@ function accountView(user, opts = {}) {
   }
 
   if (!opts.admin) {
-    // Owner rule: subscription remaining volume/days are never exposed to users.
+    // Home chart gets only total/used/remaining in volume_usage. Expiry,
+    // days and legacy upstream details stay out of the user response.
     for (const k of ['quota_bytes','used_bytes','upload_bytes','download_bytes','remaining_bytes','expires_at','days_left','usage_synced_at']) delete result[k];
     result.subscription_userinfo = null;
+    result.usage_known = result.volume_usage.known;
+    result.unlimited = result.volume_usage.unlimited;
   }
   return result;
 }
@@ -216,4 +250,4 @@ function audit(actor, action, target, details, ip) {
     .run(String(actor), action, target == null ? null : String(target), details ? JSON.stringify(details) : null, ip || null, Date.now());
 }
 
-module.exports = { GB, usageKnown, getUsage, getUsageTotalsByUser, getDisplayTrafficByUser, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES };
+module.exports = { GB, usageKnown, volumeUsage, getUsage, getUsageTotalsByUser, getDisplayTrafficByUser, subscriptionStatus, accountView, allowedConfigs, audit, STATUS_MESSAGES };
