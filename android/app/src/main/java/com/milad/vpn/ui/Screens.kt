@@ -875,8 +875,8 @@ private val locationSpecs=listOf(
  LocationSpec("Singapore","سنگاپور","Singapore","سنگاپور","SG",listOf("singapore","سنگاپور")),
  LocationSpec("Tokyo","توکیو","Japan","ژاپن","JP",listOf("tokyo","japan","توکیو","ژاپن")),
  LocationSpec("Sydney","سیدنی","Australia","استرالیا","AU",listOf("sydney","australia","سیدنی","استرالیا")),
- LocationSpec("New York","نیویورک","United States","آمریکا","US",listOf("new york","united states","usa","نیویورک","آمریکا")),
- LocationSpec("Los Angeles","لس‌آنجلس","United States","آمریکا","US",listOf("los angeles","united states","usa","لس آنجلس","لس‌آنجلس","آمریکا")),
+ LocationSpec("New York","نیویورک","United States","آمریکا","US",listOf("new york","united states","usa","america","نیویورک","آمریکا")),
+ LocationSpec("Los Angeles","لس‌آنجلس","United States","آمریکا","US",listOf("los angeles","united states","usa","america","لس آنجلس","لس‌آنجلس","آمریکا")),
  LocationSpec("Tehran","تهران","Iran","ایران","IR",listOf("tehran","iran","تهران","ایران")),
 )
 private fun flagEmojiCode(raw:String):String {
@@ -887,6 +887,28 @@ private fun flagEmojiCode(raw:String):String {
   }; i++
  }; return ""
 }
+private fun safeConfigLabel(rawName:String, spec:LocationSpec?):String {
+ var value=stripSensitiveServerText(rawName)
+  .replace(Regex("[\uD83C-\uDBFF\uDC00-\uDFFF\u2600-\u27BF\uFE0F]")," ")
+  .replace(Regex("(?i)(remaining|quota|volume|traffic|data|used|total|حجم\\s*باقی.?مانده|باقی.?مانده|مصرف.?شده)\\s*[:：]?\\s*[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|kb|گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا)?")," ")
+  .replace(Regex("(?i)[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|kb|day|days)\\b")," ")
+  .replace(Regex("[\\d.,]+\\s*(?:گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا|کیلوبایت|روز)")," ")
+  .replace(Regex("(?i)\\b(remaining|quota|volume|traffic|expires?|expiry|left|used|total|subscription|subsc[ri]ption|account|server|config|tunnel|direct|vless|vmess|trojan|shadowsocks|ss)\\b")," ")
+  .replace(Regex("سابسکریپشن|اشتراک|سرور|کانفیگ|حجم|باقی.?مانده|انقضا|اعتبار")," ")
+ // Remove every known location word; what remains is the owner's safe label (e.g. Muse).
+ locationSpecs.flatMap{it.aliases+listOf(it.cityEn,it.cityFa,it.countryEn,it.countryFa,it.code)}
+  .distinct().sortedByDescending{it.length}.forEach { alias ->
+   value=value.replace(Regex("(?i)(?<![\\p{L}\\p{N}])"+Regex.escape(alias)+"(?![\\p{L}\\p{N}])")," ")
+  }
+ value=value.replace(Regex("[|/\\\\_\\-–—:：()\\[\\]{}]+")," ")
+  .replace(Regex("\\s+")," ").trim()
+ val tokens=value.split(' ').filter{it.isNotBlank()}.filter { token ->
+  token.length<=18 && token.any{it.isLetter()} &&
+  token.all{it.isLetterOrDigit()||it=='·'||it=='.'} &&
+  !(token.length>=10 && token.any{it.isDigit()} && token.any{it.isLetter()})
+ }
+ return tokens.take(3).joinToString(" ").take(28).trim()
+}
 internal fun serverLocation(rawName:String, rawCountry:String="", english:Boolean=false):ServerLocation {
  val cleanName=cleanServerDisplayName(rawName,rawCountry,english)
  val cleanCountry=cleanServerCountry(rawCountry,english)
@@ -894,17 +916,24 @@ internal fun serverLocation(rawName:String, rawCountry:String="", english:Boolea
  val emojiCode=flagEmojiCode(rawName+" "+rawCountry)
  val explicitCode=listOf(rawCountry.trim(),cleanCountry.trim()).firstOrNull{it.length==2&&it.all(Char::isLetter)}?.uppercase(Locale.ROOT).orEmpty()
  val spec=locationSpecs.firstOrNull{sp->sp.aliases.any{it in hay}} ?: locationSpecs.firstOrNull{it.code==emojiCode||it.code==explicitCode}
+ val label=safeConfigLabel(rawName,spec)
  if(spec!=null){
   val cityMentioned=spec.aliases.take(2).any{it in hay} || spec.cityEn.lowercase(Locale.ROOT) in hay || spec.cityFa in hay
+  val location=if(cityMentioned) (if(english)spec.cityEn else spec.cityFa) else (if(english)spec.countryEn else spec.countryFa)
   return ServerLocation(
-   title=if(cityMentioned) (if(english)spec.cityEn else spec.cityFa) else (if(english)spec.countryEn else spec.countryFa),
+   title=listOf(location,label).filter{it.isNotBlank()}.joinToString(" "),
    subtitle=if(cityMentioned) (if(english)spec.countryEn else spec.countryFa) else "",
    flag=flagOf(spec.code), countryCode=spec.code)
  }
  val generic=Regex("(?i)subscription|subsc[ri]ption|سابسکریپشن|اشتراک|server|سرور|xnet|config|کانفیگ|tunnel|direct|vless|vmess|trojan|shadowsocks")
- val title=if(cleanName.isBlank()||generic.containsMatchIn(cleanName)) (if(english)"XNET location" else "لوکیشن XNET") else cleanName
+ val title=when{
+  label.isNotBlank() && cleanCountry.isNotBlank() && !label.equals(cleanCountry,true) -> "$cleanCountry $label"
+  label.isNotBlank() -> label
+  cleanName.isBlank()||generic.containsMatchIn(cleanName) -> if(english)"XNET location" else "لوکیشن XNET"
+  else -> cleanName
+ }
  val code=emojiCode.ifBlank{explicitCode}
- return ServerLocation(title, cleanCountry.takeUnless{it.equals(title,true)}.orEmpty(), flagOf(code), code)
+ return ServerLocation(title, cleanCountry.takeUnless{it.equals(title,true)||title.startsWith(it+" ")}.orEmpty(), flagOf(code), code)
 }
 
 @Composable
@@ -1689,7 +1718,13 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
         is SubscriptionUsage.Volume.Unlimited -> if (english) "Unlimited" else "نامحدود"
         SubscriptionUsage.Volume.Unknown -> if (english) "Unknown" else "نامشخص"
     }
-    val percent = Math.round(remainingFraction * 100f).toInt()
+    val percent = Math.round(animatedFraction * 100f).toInt()
+    val pulseTransition = rememberInfiniteTransition(label = "homeUsagePulse")
+    val pulse by pulseTransition.animateFloat(
+        initialValue = 0.72f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "homeUsageGlow",
+    )
     val percentText = when (volume) {
         is SubscriptionUsage.Volume.Unlimited -> "∞"
         SubscriptionUsage.Volume.Unknown -> "—"
@@ -1719,11 +1754,29 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
             ).padding(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 12.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(if (compact) 92.dp else 108.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(if (compact) 98.dp else 116.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxSize().clip(CircleShape).background(
+                        Brush.radialGradient(listOf(XnetConnected.copy(alpha = if (reducedMotion) 0.14f else 0.10f + 0.10f * pulse), Color.Transparent)),
+                    ),
+                )
                 Canvas(Modifier.fillMaxSize()) {
-                    val stroke = 11.dp.toPx()
+                    val stroke = 12.dp.toPx()
                     val inset = stroke / 2f
                     val arcSize = Size(size.width - stroke, size.height - stroke)
+                    // Fine outer ticks make the remaining-volume gauge read like a premium instrument.
+                    for (tick in 0 until 36) {
+                        val angle = Math.toRadians((tick * 10 - 90).toDouble())
+                        val outer = size.minDimension / 2f - 1.dp.toPx()
+                        val inner = outer - if (tick % 9 == 0) 6.dp.toPx() else 3.5.dp.toPx()
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        drawLine(
+                            color = if (tick / 36f <= animatedFraction) XnetConnected.copy(alpha = 0.55f) else Steel.copy(alpha = 0.22f),
+                            start = Offset(center.x + (kotlin.math.cos(angle) * inner).toFloat(), center.y + (kotlin.math.sin(angle) * inner).toFloat()),
+                            end = Offset(center.x + (kotlin.math.cos(angle) * outer).toFloat(), center.y + (kotlin.math.sin(angle) * outer).toFloat()),
+                            strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round,
+                        )
+                    }
                     drawArc(
                         color = Steel.copy(alpha = 0.24f),
                         startAngle = -90f,
@@ -1735,7 +1788,7 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                     )
                     if (animatedFraction > 0f) {
                         drawArc(
-                            brush = Brush.sweepGradient(listOf(XnetConnected, OkDeep, XnetConnected)),
+                            brush = Brush.sweepGradient(listOf(OkDeep, XnetConnected, Color(0xFF8DFFC7), XnetConnected)),
                             startAngle = -90f,
                             sweepAngle = 360f * animatedFraction,
                             useCenter = false,
@@ -1755,6 +1808,13 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                 Text(if (english) "Volume" else "حجم اشتراک", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                 UsageLegendRow(XnetConnected, if (english) "Remaining" else "باقی‌مانده", remainingText)
                 UsageLegendRow(Steel, if (english) "Used" else "مصرف‌شده", usedText)
+                Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)).background(Steel.copy(alpha = 0.22f))) {
+                    Box(
+                        Modifier.fillMaxWidth(animatedFraction.coerceIn(0f, 1f)).fillMaxHeight()
+                            .clip(RoundedCornerShape(50))
+                            .background(Brush.horizontalGradient(listOf(OkDeep, XnetConnected, Color(0xFF8DFFC7)))),
+                    )
+                }
             }
         }
     }
