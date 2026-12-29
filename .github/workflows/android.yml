@@ -87,12 +87,12 @@ jobs:
           VPN_KEYSTORE_PASSWORD: ${{ secrets.VPN_KEYSTORE_PASSWORD }}
           VPN_KEY_ALIAS: ${{ secrets.VPN_KEY_ALIAS }}
           VPN_KEY_PASSWORD: ${{ secrets.VPN_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleUniversalRelease assembleLiteRelease
 
       # PR code is untrusted: no keystore, no signing secrets, unsigned APK.
       - name: Build release APK (unsigned, pull request)
         if: github.event_name == 'pull_request'
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleUniversalRelease assembleLiteRelease
 
       - name: Verify release API base URL
         run: |
@@ -111,10 +111,10 @@ jobs:
           done
 
       - name: Unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: ./gradlew --no-daemon testUniversalDebugUnitTest testLiteDebugUnitTest
 
       - name: Android lint
-        run: ./gradlew --no-daemon lintDebug
+        run: ./gradlew --no-daemon lintUniversalDebug lintLiteDebug
 
       - name: Rename release APKs and verify ABIs
         id: rename_apk

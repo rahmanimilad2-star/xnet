@@ -76,10 +76,10 @@ jobs:
           chmod +x gradlew
 
       - name: Unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+        run: ./gradlew --no-daemon testUniversalDebugUnitTest testLiteDebugUnitTest -PvpnApiBaseUrl="$VPN_API_BASE_URL"
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+        run: ./gradlew --no-daemon assembleUniversalDebug assembleLiteDebug -PvpnApiBaseUrl="$VPN_API_BASE_URL"
 
       - name: Verify debug API base URL
         run: |
@@ -186,10 +186,10 @@ jobs:
           echo "version_name=${version_names[0]}" >> "$GITHUB_OUTPUT"
 
       - name: Unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+        run: ./gradlew --no-daemon testUniversalDebugUnitTest testLiteDebugUnitTest -PvpnApiBaseUrl="$VPN_API_BASE_URL"
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug -PvpnApiBaseUrl="$VPN_API_BASE_URL"
+        run: ./gradlew --no-daemon assembleUniversalDebug assembleLiteDebug -PvpnApiBaseUrl="$VPN_API_BASE_URL"
 
       - name: Verify debug API base URL
         run: |
