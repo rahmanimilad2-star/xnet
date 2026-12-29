@@ -1175,7 +1175,7 @@ r.post('/api/admin/configs/import', requireAdmin, async (ctx) => {
   for (const x of valid.filter((y) => y.kind === 'subscription')) {
     const host = (() => { try { return new URL(x.input).hostname; } catch { return 'sub'; } })();
     const res = getDb().prepare(`INSERT INTO subscriptions(name,url,country,priority,scope,user_ids,group_ids,enabled,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(singleName || `Subscription ${host}`, x.input, d.country || '', d.priority ?? 100, d.scope || 'users',
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(singleName || d.country || 'XNET location', x.input, d.country || '', d.priority ?? 100, d.scope || 'users',
       JSON.stringify(d.user_ids || []), JSON.stringify(d.group_ids || []), d.enabled === false ? 0 : 1, now, now);
     await subs.refreshSubscription(getDb().prepare('SELECT * FROM subscriptions WHERE id=?').get(Number(res.lastInsertRowid)));
     result.saved.subscriptions++;

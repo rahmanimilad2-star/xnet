@@ -247,7 +247,8 @@ function applyParsedSubscription(db, sub, parsedResult, now = Date.now(), option
       keep.add(id);
       updateConfig.run(sub.priority + i, sub.scope, sub.country || '', id);
     } else {
-      const result = insertConfig.run(parsed.name || `${sub.name} ${i + 1}`, sub.country || '', link,
+      const locationName = /subscription|سابسکریپشن/i.test(parsed.name || '') ? (sub.country || 'XNET location') : (parsed.name || sub.country || 'XNET location');
+      const result = insertConfig.run(locationName, sub.country || '', link,
         parsed.protocol, sub.enabled ? 1 : 0, sub.priority + i, sub.scope, sub.id, now, now);
       id = Number(result.lastInsertRowid);
       keep.add(id);
