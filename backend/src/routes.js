@@ -413,7 +413,7 @@ r.post('/api/v1/orders/intent', requireUser, (ctx) => {
     const quotaGb = Number(ctx.body.quota_gb);
     const durationDays = Number(ctx.body.duration_days);
     if (!plans.validateCustomPlan(quotaGb, durationDays)) {
-      throw new HttpError(400, 'INVALID_CUSTOM_PLAN', 'حجم باید بین ۵ تا ۲۰۰ گیگ و مضرب ۵ باشد؛ مدت معتبر ۳۰، ۶۰ یا ۹۰ روز است');
+      throw new HttpError(400, 'INVALID_CUSTOM_PLAN', 'حجم یا مدت انتخاب‌شده معتبر نیست؛ فهرست قیمت‌ها را به‌روز کنید');
     }
     order = plans.createOrderIntent(ctx.user.id, null, { quota_gb: quotaGb, duration_days: durationDays });
   } else {
@@ -421,10 +421,47 @@ r.post('/api/v1/orders/intent', requireUser, (ctx) => {
     order = plans.createOrderIntent(ctx.user.id, planId);
     if (!order) throw new HttpError(404, 'PLAN_NOT_FOUND', 'پلن پیدا نشد');
   }
-  if (!order.reused) audit(`user:${ctx.user.username}`, 'order.intent_created', `order:${order.id}`, { plan_id: order.plan.id, quota_gb: order.plan.quota_gb, duration_days: order.plan.duration_days, amount_toman: order.amount_toman }, ctx.ip);
+  if (!order.reused) audit(`user:${ctx.user.username}`, 'order.intent_created', `order:${order.id}`, { plan_id: order.plan.id, plan_name: order.plan.name, quota_gb: order.plan.quota_gb, duration_days: order.plan.duration_days, amount_toman: order.amount_toman }, ctx.ip);
   return { order };
 });
-r.get('/api/admin/orders', requireAdmin, () => ({ orders: plans.recentOrderIntents(), ...plans.publicPlans() }));
+r.get('/api/admin/orders', requireAdmin, () => ({ orders: plans.recentOrderIntents(), ...plans.publicPlans(), admin_plans: plans.allPlans() }));
+r.get('/api/admin/purchase-plans', requireAdmin, () => plans.adminPurchaseConfig());
+r.put('/api/admin/purchase-plans', requireAdmin, (ctx) => {
+  const result = plans.replacePurchaseConfig(ctx.body);
+  audit(`admin:${ctx.admin.username}`, 'admin.purchase_plans_replaced', null, { plans: result.plans.length, custom_durations: result.custom_durations.length }, ctx.ip);
+  return result;
+});
+r.post('/api/admin/purchase-plans', requireAdmin, (ctx) => {
+  const plan = plans.createPlan(ctx.body);
+  audit(`admin:${ctx.admin.username}`, 'admin.purchase_plan_created', `plan:${plan.id}`, { name: plan.name }, ctx.ip);
+  return { plan, ...plans.adminPurchaseConfig() };
+});
+r.put('/api/admin/purchase-plans/:id', requireAdmin, (ctx) => {
+  const plan = plans.updatePlan(ctx.params.id, ctx.body);
+  if (!plan) throw new HttpError(404, 'PLAN_NOT_FOUND', 'پلن پیدا نشد');
+  audit(`admin:${ctx.admin.username}`, 'admin.purchase_plan_updated', `plan:${plan.id}`, { name: plan.name }, ctx.ip);
+  return { plan, ...plans.adminPurchaseConfig() };
+});
+r.delete('/api/admin/purchase-plans/:id', requireAdmin, (ctx) => {
+  if (!plans.deletePlan(ctx.params.id)) throw new HttpError(404, 'PLAN_NOT_FOUND', 'پلن پیدا نشد');
+  audit(`admin:${ctx.admin.username}`, 'admin.purchase_plan_deleted', `plan:${ctx.params.id}`, null, ctx.ip);
+  return { ok: true, ...plans.adminPurchaseConfig() };
+});
+r.put('/api/admin/custom-duration-pricing', requireAdmin, (ctx) => {
+  plans.ensurePurchaseTables();
+  const db = getDb();
+  db.exec('BEGIN IMMEDIATE');
+  let durations;
+  try {
+    durations = plans.replaceCustomDurations(ctx.body.durations, db);
+    db.exec('COMMIT');
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* already closed */ }
+    throw e;
+  }
+  audit(`admin:${ctx.admin.username}`, 'admin.custom_duration_pricing_updated', null, { durations: durations.length }, ctx.ip);
+  return { custom_durations: durations, ...plans.adminPurchaseConfig() };
+});
 
 // ---------------------------------------------------------------- Free Access registration
 r.post('/api/v1/auth/register', (ctx) => {
