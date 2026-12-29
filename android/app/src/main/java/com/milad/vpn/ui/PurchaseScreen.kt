@@ -54,6 +54,8 @@ import com.milad.vpn.data.PaymentInfo
 import com.milad.vpn.data.PlansResponse
 import com.milad.vpn.data.PurchasePlan
 import com.milad.vpn.data.PurchaseMath
+import com.milad.vpn.data.PurchaseOrder
+import com.milad.vpn.data.telegramSupportUrl
 import com.milad.vpn.data.Repository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -171,6 +173,8 @@ fun PurchaseScreen(english: Boolean, active: Boolean = true) {
     var selectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var orderState by remember { mutableStateOf(OrderState.IDLE) }
     var orderFor by remember { mutableStateOf<String?>(null) }
+    var orderDetails by remember { mutableStateOf<PurchaseOrder?>(null) }
+    var copiedOrderCode by remember { mutableStateOf(false) }
     var paymentOpen by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -207,8 +211,12 @@ fun PurchaseScreen(english: Boolean, active: Boolean = true) {
         }
     }
     LaunchedEffect(volumeGb, durationDays, selectedPlanId) {
-        if (orderState != OrderState.SENDING) orderState = OrderState.IDLE
-        copied = false; paymentOpen = false
+        if (orderState != OrderState.SENDING) {
+            orderState = OrderState.IDLE
+            orderDetails = null
+            orderFor = null
+        }
+        copied = false; copiedOrderCode = false; paymentOpen = false
     }
     // The copied confirmation (and the sensitive-clipboard hint) resets itself.
     LaunchedEffect(copied, active) { if (active && copied) { delay(3_000); copied = false } }
@@ -245,13 +253,17 @@ fun PurchaseScreen(english: Boolean, active: Boolean = true) {
         val days = durationDays
         val key = orderKey
         scope.launch {
-            val sent = runCatching {
+            val created = runCatching {
                 if (planId != null) Repository.api.orderIntent(planId)
                 else Repository.api.orderIntentCustom(gb, days)
-            }.isSuccess
+            }.getOrNull()
+            if (orderFor == key && created != null && created.code.isNotBlank()) {
+                orderDetails = created
+                copiedOrderCode = false
+            }
             orderState = if (orderFor != key) {
                 OrderState.IDLE
-            } else if (sent) OrderState.SENT else OrderState.FAILED
+            } else if (created != null && created.code.isNotBlank()) OrderState.SENT else OrderState.FAILED
         }
     }
 
@@ -583,6 +595,55 @@ fun PurchaseScreen(english: Boolean, active: Boolean = true) {
                         )
                         OrderState.IDLE -> Unit
                     }
+                    orderDetails?.takeIf { orderState == OrderState.SENT }?.let { order ->
+                        Surface(
+                            Modifier.fillMaxWidth(), shape = XnetCardShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    if (english) "Order code" else "کد سفارش",
+                                    color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        order.code,
+                                        Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                                        fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    IconButton(
+                                        modifier = Modifier.size(48.dp).semantics {
+                                            contentDescription = if (english) "Copy order code" else "کپی کد سفارش"
+                                        },
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("order-code", order.code))
+                                            copiedOrderCode = true
+                                        },
+                                    ) { Icon(Icons.Filled.ContentCopy, null, tint = accentText()) }
+                                }
+                                if (copiedOrderCode) Text(
+                                    if (english) "Order code copied" else "کد سفارش کپی شد",
+                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    color = okText(), fontSize = 11.sp,
+                                )
+                                Text(
+                                    if (english) {
+                                        "Username: ${order.username} · ${order.plan.name} · ${toman(order.amountToman)} Toman"
+                                    } else {
+                                        "نام کاربری: ${order.username} · ${order.plan.name} · ${toman(order.amountToman)} تومان"
+                                    },
+                                    color = muted(), fontSize = 12.sp, lineHeight = 18.sp,
+                                )
+                                Text(
+                                    if (english) "Send this code with your receipt so support can identify the payment."
+                                    else "این کد را همراه رسید بفرست تا پشتیبانی پرداختت را سریع پیدا کند.",
+                                    color = muted(), fontSize = 11.sp, lineHeight = 17.sp,
+                                )
+                            }
+                        }
+                    }
                     when {
                         cardValid -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -625,7 +686,7 @@ fun PurchaseScreen(english: Boolean, active: Boolean = true) {
                     )
                     Button(
                         onClick = {
-                            runCatching { uriHandler.openUri("https://t.me/$supportHandle") }
+                            runCatching { uriHandler.openUri(telegramSupportUrl(supportHandle, orderDetails?.takeIf { orderState == OrderState.SENT }, english)) }
                         },
                         Modifier.fillMaxWidth().heightIn(min = 54.dp),
                         shape = XnetPillShape,

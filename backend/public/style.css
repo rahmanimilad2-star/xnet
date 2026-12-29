@@ -988,3 +988,6 @@ label{color:#b7c9d8}
   .settings-menu-item:last-child{grid-column:1/-1}
 }
 @media(prefers-reduced-motion:reduce){.settings-panel{animation:none}.settings-menu-item{transition:none}}
+
+.order-filter{width:auto;min-width:170px;flex:0 1 auto}
+@media(max-width:640px){.order-filter{width:100%}}

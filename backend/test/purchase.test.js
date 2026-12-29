@@ -316,3 +316,112 @@ test('bulk plan save preserves IDs/order and order keeps snapshot after later ed
   assert.equal(recent.plan_snapshot.quota_gb, 25);
   assert.equal(recent.amount_toman, 432100);
 });
+
+test('order code is returned, reused, and searchable in panel orders', async () => {
+  insertUser('codebuyer');
+  const auth = await loginUser('codebuyer');
+  const first = await call('POST', '/api/v1/orders/intent', { plan_id: 'gb20-1m' }, auth);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.match(first.body.order.code, /^XNET-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/);
+  assert.equal(first.body.order.username, 'codebuyer');
+  const repeat = await call('POST', '/api/v1/orders/intent', { plan_id: 'gb20-1m' }, auth);
+  assert.equal(repeat.body.order.code, first.body.order.code);
+
+  const headers = { Cookie: cookie, 'X-Requested-With': 'panel' };
+  const compact = first.body.order.code.replace('-', '').toLowerCase();
+  const byCode = await call('GET', `/api/admin/orders?q=${compact}&status=pending_receipt`, undefined, headers);
+  assert.equal(byCode.status, 200);
+  assert.deepEqual(byCode.body.orders.map((o) => o.id), [first.body.order.id]);
+  const byUser = await call('GET', '/api/admin/orders?q=codebuyer', undefined, headers);
+  assert.equal(byUser.body.orders[0].code, first.body.order.code);
+  const anon = await call('GET', '/api/admin/orders');
+  assert.equal(anon.status, 401);
+});
+
+test('approving a free user order converts to paid once and is idempotent', async () => {
+  const now = Date.now();
+  const info = getDb().prepare(`INSERT INTO users(username,password_hash,status,quota_bytes,expires_at,account_type,created_at,updated_at)
+    VALUES (?,?, 'active',0,?,'free',?,?)`).run('freebuyer', hashPassword('BuyerPass123!'), now + 86400000, now, now);
+  const userId = Number(info.lastInsertRowid);
+  const auth = await loginUser('freebuyer');
+  const order = await call('POST', '/api/v1/orders/intent', { plan_id: 'gb20-1m' }, auth);
+  assert.equal(order.status, 200, JSON.stringify(order.body));
+  const headers = { Cookie: cookie, 'X-Requested-With': 'panel' };
+  const approved = await call('POST', `/api/admin/orders/${order.body.order.id}/approve`, {}, headers);
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.changed, true);
+  assert.equal(approved.body.order.status, 'approved');
+  const user = getDb().prepare('SELECT * FROM users WHERE id=?').get(userId);
+  assert.equal(user.account_type, 'paid');
+  assert.equal(user.quota_bytes, order.body.order.plan.quota_gb * 1024 ** 3);
+  assert.ok(user.expires_at >= now + order.body.order.plan.duration_days * 86400000);
+  assert.ok(user.expires_at <= now + (order.body.order.plan.duration_days + 2) * 86400000);
+
+  const again = await call('POST', `/api/admin/orders/${order.body.order.id}/approve`, {}, headers);
+  assert.equal(again.status, 200);
+  assert.equal(again.body.already, true);
+  assert.equal(again.body.changed, false);
+  const afterAgain = getDb().prepare('SELECT * FROM users WHERE id=?').get(userId);
+  assert.equal(afterAgain.quota_bytes, user.quota_bytes);
+  assert.equal(afterAgain.expires_at, user.expires_at);
+  const reject = await call('POST', `/api/admin/orders/${order.body.order.id}/reject`, {}, headers);
+  assert.equal(reject.status, 409);
+  assert.equal(reject.body.error.code, 'ORDER_ALREADY_REVIEWED');
+});
+
+test('approval extends active paid entitlement and clean-starts quota-exceeded entitlement', async () => {
+  const headers = { Cookie: cookie, 'X-Requested-With': 'panel' };
+  const activeId = insertUser('activebuyer');
+  const activeExpiry = Date.now() + 10 * 86400000;
+  getDb().prepare('UPDATE users SET quota_bytes=?,expires_at=? WHERE id=?').run(5 * 1024 ** 3, activeExpiry, activeId);
+  let auth = await loginUser('activebuyer');
+  let order = await call('POST', '/api/v1/orders/intent', { plan_id: 'gb20-1m' }, auth);
+  let approved = await call('POST', `/api/admin/orders/${order.body.order.id}/approve`, {}, headers);
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  let user = getDb().prepare('SELECT * FROM users WHERE id=?').get(activeId);
+  assert.equal(user.quota_bytes, (5 + order.body.order.plan.quota_gb) * 1024 ** 3);
+  assert.equal(user.expires_at, activeExpiry + order.body.order.plan.duration_days * 86400000);
+
+  const exhaustedId = insertUser('exhaustedbuyer');
+  getDb().prepare('UPDATE users SET quota_bytes=?,expires_at=? WHERE id=?')
+    .run(20 * 1024 ** 3, Date.now() + 10 * 86400000, exhaustedId);
+  const server = getDb().prepare(`INSERT INTO servers(name,created_at,updated_at) VALUES ('test',?,?)`)
+    .run(Date.now(), Date.now());
+  getDb().prepare(`INSERT INTO user_clients(user_id,server_id,inbound_id,protocol,email,client_key,up_bytes,down_bytes,created_at)
+    VALUES (?,?,1,'vless','exhausted','key',?,?,?)`)
+    .run(exhaustedId, Number(server.lastInsertRowid), 21 * 1024 ** 3, 0, Date.now());
+  auth = await loginUser('exhaustedbuyer');
+  order = await call('POST', '/api/v1/orders/intent', { plan_id: 'gb20-1m' }, auth);
+  approved = await call('POST', `/api/admin/orders/${order.body.order.id}/approve`, {}, headers);
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.activation.clean_start, true);
+  assert.equal(approved.body.activation.usage_reset, true);
+  user = getDb().prepare('SELECT * FROM users WHERE id=?').get(exhaustedId);
+  assert.equal(user.quota_bytes, order.body.order.plan.quota_gb * 1024 ** 3);
+  const usage = getDb().prepare('SELECT up_bytes-base_up AS used FROM user_clients WHERE user_id=?').get(exhaustedId);
+  assert.equal(usage.used, 0);
+});
+
+test('reject is idempotent, cannot later approve, and blocked approval stays pending', async () => {
+  const headers = { Cookie: cookie, 'X-Requested-With': 'panel' };
+  insertUser('rejectbuyer');
+  let auth = await loginUser('rejectbuyer');
+  let order = await call('POST', '/api/v1/orders/intent', { plan_id: 'gb20-1m' }, auth);
+  const rejected = await call('POST', `/api/admin/orders/${order.body.order.id}/reject`, { note: 'رسید نامعتبر' }, headers);
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.order.status, 'rejected');
+  assert.equal(rejected.body.order.review_note, 'رسید نامعتبر');
+  const again = await call('POST', `/api/admin/orders/${order.body.order.id}/reject`, {}, headers);
+  assert.equal(again.body.already, true);
+  const approveRejected = await call('POST', `/api/admin/orders/${order.body.order.id}/approve`, {}, headers);
+  assert.equal(approveRejected.status, 409);
+
+  const blockedId = insertUser('laterblocked');
+  auth = await loginUser('laterblocked');
+  order = await call('POST', '/api/v1/orders/intent', { plan_id: 'gb20-1m' }, auth);
+  getDb().prepare("UPDATE users SET status='blocked' WHERE id=?").run(blockedId);
+  const blocked = await call('POST', `/api/admin/orders/${order.body.order.id}/approve`, {}, headers);
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.error.code, 'USER_BLOCKED');
+  assert.equal(plans.getOrderById(order.body.order.id).status, 'pending_receipt');
+});
