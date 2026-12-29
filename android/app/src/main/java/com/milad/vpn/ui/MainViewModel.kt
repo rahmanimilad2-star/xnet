@@ -509,15 +509,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val announcements = runCatching { Repository.api.announcements() }.getOrDefault(_ui.value.announcements)
             val (acc, bundle) = Repository.api.configs()
             val oldVersion = Repository.session.loadConfigs()?.version
-            Repository.session.saveConfigs(bundle, acc.username)
+            val replaced = Repository.session.saveConfigs(bundle, acc.username)
             Repository.session.saveAccount(acc)
             Repository.publishAccount(acc)
             _ui.value = _ui.value.copy(
                 account = acc,
                 announcements = announcements,
                 configs = Repository.session.loadConfigs()?.configs ?: bundle.configs,
-                subscriptionUsage = bundle.subscriptionUsage,
-                supportTelegram = bundle.supportTelegram,
+                subscriptionUsage = if (replaced) bundle.subscriptionUsage else _ui.value.subscriptionUsage,
+                supportTelegram = if (replaced) bundle.supportTelegram else _ui.value.supportTelegram,
                 blockMessage = null,
                 blockCode = null,
                 info = null,
