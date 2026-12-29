@@ -561,18 +561,22 @@ private fun HamburgerButton(english: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun BrandLockup(english: Boolean, compact: Boolean = false) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         XnetLogo(
-            size = if (compact) 42.dp else 46.dp,
+            size = 44.dp,
             borderColor = MaterialTheme.colorScheme.outlineVariant,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy((-2).dp)) {
-                Text("XNET", fontSize = if (compact) 20.sp else 22.sp, lineHeight = 23.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1)
+            Column(
+                Modifier.height(48.dp),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("XNET", fontSize = if (compact) 20.sp else 21.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1)
                 Text(
                     if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
-                    color = muted(), fontSize = 11.sp, lineHeight = 13.sp,
+                    color = muted(), fontSize = 11.sp, lineHeight = 14.sp,
                     letterSpacing = if (english) 1.sp else 0.sp, maxLines = 1,
                 )
             }
@@ -594,10 +598,13 @@ private fun XnetTopBar(tab: Int, english: Boolean, onMenu: () -> Unit) {
     }
 }
 
+internal enum class AccountDestination { SPLIT_TUNNEL, PRIVACY, APP_UPDATE }
+
 @Composable
 private fun SettingsDrawer(
     english: Boolean, darkMode: Boolean, currentTab: Int,
     onNavigate: (Int) -> Unit,
+    onAccountDestination: (AccountDestination) -> Unit = {},
     onLanguageChange: (Boolean) -> Unit,
     onDarkModeChange: (Boolean) -> Unit,
     onClose: () -> Unit,
@@ -612,16 +619,17 @@ private fun SettingsDrawer(
         val section: Int, val selectedTab: Int? = null, val action: () -> Unit,
     )
     val latestNavigate = rememberUpdatedState(onNavigate)
+    val latestAccountDestination = rememberUpdatedState(onAccountDestination)
     val latestClose = rememberUpdatedState(onClose)
     // Memoized so tab changes / drawer animation frames do not rebuild and
     // re-filter the entry list; actions always call the latest callbacks.
     val entries = remember(english, query, uriHandler) {
         listOf(
             DrawerEntry("حساب کاربری", "Account", Icons.Filled.Person, section = 0, selectedTab = 3) { latestNavigate.value(3) },
-            DrawerEntry("تقسیم تونل", "Split tunneling", Icons.Filled.CallSplit, section = 0) { latestNavigate.value(3) },
-            DrawerEntry("حریم خصوصی", "Privacy", Icons.Filled.Shield, section = 0) { latestNavigate.value(3) },
+            DrawerEntry("تقسیم تونل", "Split tunneling", Icons.Filled.CallSplit, section = 0) { latestAccountDestination.value(AccountDestination.SPLIT_TUNNEL) },
+            DrawerEntry("حریم خصوصی", "Privacy", Icons.Filled.Shield, section = 0) { latestAccountDestination.value(AccountDestination.PRIVACY) },
             DrawerEntry("اعلان‌ها", "Notifications", Icons.Filled.NotificationsNone, section = 1) { latestNavigate.value(0) },
-            DrawerEntry("بررسی آپدیت", "Check for updates", Icons.Filled.Refresh, section = 1) { latestNavigate.value(3) },
+            DrawerEntry("بررسی آپدیت", "Check for updates", Icons.Filled.Refresh, section = 1) { latestAccountDestination.value(AccountDestination.APP_UPDATE) },
             DrawerEntry("پشتیبانی", "Support", Icons.Filled.ChatBubbleOutline, section = 1) {
                 runCatching { uriHandler.openUri("https://t.me/rahmani208") }; latestClose.value()
             },
@@ -1102,6 +1110,8 @@ fun MainScaffold(
     onDarkModeChange: (Boolean) -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var accountDestination by remember { mutableStateOf<AccountDestination?>(null) }
+    var accountDestinationRequest by remember { mutableLongStateOf(0L) }
     var visitedMask by rememberSaveable { mutableIntStateOf((1 shl 0) or (1 shl tab)) }
     val shellUi by vm.shellUi.collectAsStateWithLifecycle()
     val vpnShell by vm.vpnShell.collectAsStateWithLifecycle()
@@ -1186,6 +1196,12 @@ fun MainScaffold(
             SettingsDrawer(
                 english = english, darkMode = darkMode, currentTab = tab,
                 onNavigate = { index -> tab = index; drawerScope.launch { drawerState.close() } },
+                onAccountDestination = { destination ->
+                    accountDestination = destination
+                    accountDestinationRequest++
+                    tab = 3
+                    drawerScope.launch { drawerState.close() }
+                },
                 onLanguageChange = onLanguageChange,
                 onDarkModeChange = onDarkModeChange,
                 onClose = { drawerScope.launch { drawerState.close() } },
@@ -1299,6 +1315,11 @@ fun MainScaffold(
                                         guestMode = guestMode,
                                         onOpenLogin = vm::openLogin,
                                         onLogout = vm::logout,
+                                        destination = accountDestination,
+                                        destinationRequest = accountDestinationRequest,
+                                        onDestinationHandled = { request ->
+                                            if (accountDestinationRequest == request) accountDestination = null
+                                        },
                                         active = tab == 3,
                                     )
                                 }
@@ -2033,10 +2054,10 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                         MaterialTheme.colorScheme.surfaceContainer,
                     ),
                 ),
-            ).padding(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 12.dp else 16.dp),
+            ).padding(horizontal = if (compact) 14.dp else 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(if (compact) 98.dp else 116.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(if (compact) 92.dp else 104.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
                     // Pulse/fraction are read in the draw phase only, so the
                     // infinite glow never recomposes the card or its texts.
@@ -2050,7 +2071,7 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                         radius = size.minDimension / 2f,
                         center = Offset(size.width / 2f, size.height / 2f),
                     )
-                    val stroke = 12.dp.toPx()
+                    val stroke = 11.dp.toPx()
                     val inset = stroke / 2f
                     val arcSize = Size(size.width - stroke, size.height - stroke)
                     // Fine outer ticks make the remaining-volume gauge read like a premium instrument.
@@ -2092,8 +2113,8 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                     Text(if (english) "remaining" else "باقی‌مانده", fontSize = 10.sp, color = muted(), maxLines = 1)
                 }
             }
-            Spacer(Modifier.width(if (compact) 14.dp else 20.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 9.dp else 12.dp)) {
+            Spacer(Modifier.width(if (compact) 14.dp else 16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 9.dp else 10.dp)) {
                 Text(if (english) "Volume" else "حجم اشتراک", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                 UsageLegendRow(XnetConnected, if (english) "Remaining" else "باقی‌مانده", remainingText)
                 UsageLegendRow(Steel, if (english) "Used" else "مصرف‌شده", usedText)
@@ -2536,6 +2557,14 @@ private fun StatusChip(status: String, english: Boolean, stateColor: Color? = nu
     }
 }
 
+@Composable
+private fun SubscriptionHairline() {
+    HorizontalDivider(
+        Modifier.padding(start = 35.dp, end = 2.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
+    )
+}
+
 /** Account: one intentional block replacing the old profile header + traffic cards. */
 @Composable
 fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active: Boolean = true) {
@@ -2597,6 +2626,8 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
                     StatusChip(acc.status, english)
                 }
             }
+
+            SubscriptionHairline()
 
             // Clean information cards
             Column(
@@ -2693,6 +2724,8 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
                     }
                 }
 
+                SubscriptionHairline()
+
                 // Plan
                 Surface(
                     Modifier.fillMaxWidth(),
@@ -2729,6 +2762,8 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
                         }
                     }
                 }
+
+                SubscriptionHairline()
 
                 // Status only: no expiry date, days left or remaining volume (audit 1).
                 Surface(
@@ -3662,6 +3697,9 @@ fun AccountScreen(
     supportTelegram: String = "@rahmani208",
     password: String? = null,
     usernameFallback: String? = null,
+    destination: AccountDestination? = null,
+    destinationRequest: Long = 0L,
+    onDestinationHandled: (Long) -> Unit = {},
     active: Boolean = true,
 ) {
     var confirm by remember { mutableStateOf(false) }
@@ -3669,6 +3707,14 @@ fun AccountScreen(
     val context = LocalContext.current
     val accountListState = rememberLazyListState()
     val compact = LocalXnetCompact.current
+    LaunchedEffect(active, destination, destinationRequest) {
+        if (active && destination != null) {
+            // Let the drawer finish closing and the retained page spring in,
+            // then reveal the VPN settings card that owns all three targets.
+            delay(380)
+            accountListState.animateScrollToItem(4)
+        }
+    }
 
     LazyColumn(
         state = accountListState,
@@ -3735,7 +3781,13 @@ fun AccountScreen(
         }
 
         item(key = "vpn_settings", contentType = "card") {
-            VpnSettingsCard(english, active)
+            VpnSettingsCard(
+                english = english,
+                active = active,
+                destination = destination,
+                destinationRequest = destinationRequest,
+                onDestinationHandled = onDestinationHandled,
+            )
         }
 
         item(key = "support_card", contentType = "card") {
@@ -3866,7 +3918,13 @@ private fun buildDiagnosticsReport(english: Boolean, splitMode: String, splitApp
 }
 
 @Composable
-private fun VpnSettingsCard(english: Boolean, active: Boolean = true) {
+private fun VpnSettingsCard(
+    english: Boolean,
+    active: Boolean = true,
+    destination: AccountDestination? = null,
+    destinationRequest: Long = 0L,
+    onDestinationHandled: (Long) -> Unit = {},
+) {
     val context = LocalContext.current
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -3877,6 +3935,7 @@ private fun VpnSettingsCard(english: Boolean, active: Boolean = true) {
         )
     }
     var splitPackages by remember { mutableStateOf(Repository.session.splitTunnelPackages) }
+    var splitHighlighted by remember { mutableStateOf(false) }
     var showAppPicker by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var diagnosticsCopied by remember { mutableStateOf(false) }
@@ -3989,6 +4048,30 @@ private fun VpnSettingsCard(english: Boolean, active: Boolean = true) {
         }
     }
 
+    LaunchedEffect(active, destination, destinationRequest) {
+        if (!active || destination == null) return@LaunchedEffect
+        delay(520)
+        when (destination) {
+            AccountDestination.SPLIT_TUNNEL -> {
+                splitHighlighted = true
+                delay(1_800)
+                splitHighlighted = false
+            }
+            AccountDestination.PRIVACY -> {
+                Repository.session.onboardingSeen = true
+                showPrivacy = true
+            }
+            AccountDestination.APP_UPDATE -> {
+                if (updateInfo != null || updateUpToDate || updateError != null) {
+                    showUpdateDialog = true
+                } else {
+                    checkAppUpdate()
+                }
+            }
+        }
+        onDestinationHandled(destinationRequest)
+    }
+
     AccountSettingsCard {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -4026,6 +4109,16 @@ private fun VpnSettingsCard(english: Boolean, active: Boolean = true) {
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(CornerShapeMd)
+                .background(
+                    if (splitHighlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                    else XnetTransparent,
+                )
+                .padding(horizontal = if (splitHighlighted) 8.dp else 0.dp),
+        ) {
         SettingRow(
             icon = Icons.Filled.CallSplit,
             title = if (english) "Split tunneling" else "تفکیک ترافیک برنامه‌ها",
@@ -4074,6 +4167,7 @@ private fun VpnSettingsCard(english: Boolean, active: Boolean = true) {
             color = muted(), fontSize = 11.sp,
             modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
         )
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         AccountActionRow(
             icon = Icons.Filled.Shield,
