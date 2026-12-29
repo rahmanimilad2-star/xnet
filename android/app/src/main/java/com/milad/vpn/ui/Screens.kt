@@ -1580,7 +1580,7 @@ private fun phaseLook(vpn: VpnHomeState, english: Boolean): PhaseLook = if (vpn.
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     ui: HomeUiState,
     vpn: VpnHomeState,
     trafficFlow: kotlinx.coroutines.flow.StateFlow<VpnTrafficState>,
@@ -2911,7 +2911,7 @@ internal fun filterPreparedServers(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServersScreen(
+internal fun ServersScreen(
     ui: ServersUiState,
     preparedServers: PreparedServers,
     active: Boolean,
