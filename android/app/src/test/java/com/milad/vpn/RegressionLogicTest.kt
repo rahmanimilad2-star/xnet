@@ -128,6 +128,11 @@ class RegressionLogicTest {
         assertEquals("آلمان", serverLocation("🇩🇪 Frankfurt subscription", "").subtitle)
         assertEquals("لوکیشن XNET", serverLocation("Subscription 92 days", "").title)
         assertFalse(serverLocation("سابسکریپشن آمستردام", "NL").title.contains("سابسکریپشن"))
+        assertEquals("آمریکا Muse", serverLocation("USA Muse subscription 14.69 GB 92 days", "US").title)
+        assertEquals("🇺🇸", serverLocation("Muse", "US").flag)
+        assertEquals("فرانکفورت Premium", serverLocation("Frankfurt Premium username: milad token=secretvalue", "DE").title)
+        assertEquals("آمریکا Muse", serverLocation("آمریکا Muse حجم باقی‌مانده ۱۰ گیگ ۳۰ روز", "").title)
+        assertFalse(serverLocation("USA Muse user@example.com 185.10.20.30", "US").title.contains("@"))
     }
 
     @Test fun serverCountryIsSanitized() {
