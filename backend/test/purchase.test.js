@@ -58,7 +58,10 @@ test('public plans: 15k/GB pricing, unlimited hidden', async () => {
   assert.equal(r.body.payment.activation, 'manual_support');
   assert.equal(r.body.payment.support_telegram, '@rahmani208');
   assert.equal(r.body.payment.configured, false);
-  assert.deepEqual(r.body.custom_plan, { min_gb: 5, max_gb: 200, step_gb: 5, durations_days: [30, 60, 90] });
+  assert.deepEqual(r.body.custom_plan.durations_days, [30, 60, 90]);
+  assert.deepEqual(r.body.custom_plan.durations.map((d) => [d.duration_days, d.multiplier_percent]), [[30, 100], [60, 200], [90, 300]]);
+  assert.deepEqual(r.body.plans.map((p) => [p.name, p.duration_months, p.active, p.sort_order]),
+    [['۲۰ گیگ — ۱ ماهه', 1, true, 10], ['۴۰ گیگ — ۱ ماهه', 1, true, 20], ['۶۰ گیگ — ۲ ماهه', 2, true, 30]]);
   // Payment card/price must never be served from a stale cache.
   assert.equal(r.headers.get('cache-control'), 'no-store');
   const version = await call('GET', '/api/v1/app-version');
@@ -117,7 +120,7 @@ test('custom order intent validates volume/duration and prices per GB', async ()
   const ok = await call('POST', '/api/v1/orders/intent', { quota_gb: 75, duration_days: 90 }, auth);
   assert.equal(ok.status, 200);
   assert.equal(ok.body.order.plan.id, 'custom-75gb-90d');
-  assert.equal(ok.body.order.amount_toman, 75 * 15000);
+  assert.equal(ok.body.order.amount_toman, 75 * 15000 * 3);
   assert.equal(ok.body.order.plan.quota_gb, 75);
   assert.equal(ok.body.order.plan.duration_days, 90);
   for (const body of [
@@ -220,4 +223,93 @@ test('malformed cookie is 401 and malformed path param is 400, not 500', async (
   const router = new Router();
   router.get('/x/:id', () => ({}));
   assert.throws(() => router.match('GET', '/x/%E0%A4%A'), (e) => e.status === 400 && e.code === 'BAD_PATH');
+});
+
+
+test('admin can add/edit/delete plans and edit custom duration pricing', async () => {
+  const headers = { Cookie: cookie, 'X-Requested-With': 'panel' };
+  const cardBefore = settings.get('payment_card_number');
+  const created = await call('POST', '/api/admin/purchase-plans', {
+    name: 'ویژه سه‌ماهه', quota_gb: 100, duration_months: 3,
+    price_toman: 1200000, active: true, sort_order: 5,
+  }, headers);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.plan.duration_days, 90);
+  assert.equal(created.body.plan.duration_months, 3);
+  const id = created.body.plan.id;
+
+  let pub = await call('GET', '/api/v1/plans');
+  assert.equal(pub.body.plans[0].id, id);
+  assert.equal(pub.body.plans[0].name, 'ویژه سه‌ماهه');
+  assert.equal(pub.body.payment.card_number, cardBefore);
+
+  const edited = await call('PUT', `/api/admin/purchase-plans/${id}`, {
+    name: 'ویژه ویرایش‌شده', quota_gb: 120, duration_days: 45,
+    price_toman: 999000, active: false, sort_order: 1,
+  }, headers);
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  pub = await call('GET', '/api/v1/plans');
+  assert.equal(pub.body.plans.some((p) => p.id === id), false);
+
+  const invalid = await call('POST', '/api/admin/purchase-plans', {
+    name: 'بد', quota_gb: 0, duration_days: 30, price_toman: 1000, active: true,
+  }, headers);
+  assert.equal(invalid.status, 400);
+
+  const durations = await call('PUT', '/api/admin/custom-duration-pricing', {
+    durations: [
+      { duration_days: 30, multiplier_percent: 100, active: true, sort_order: 10 },
+      { duration_days: 60, multiplier_percent: 175, active: true, sort_order: 20 },
+      { duration_days: 90, multiplier_percent: 240, active: true, sort_order: 30 },
+    ],
+  }, headers);
+  assert.equal(durations.status, 200, JSON.stringify(durations.body));
+  assert.equal(plans.validateCustomPlan(40, 60).price_toman, 40 * 15000 * 1.75);
+  assert.equal(plans.validateCustomPlan(40, 90).price_toman, 40 * 15000 * 2.4);
+
+  const deleted = await call('DELETE', `/api/admin/purchase-plans/${id}`, undefined, headers);
+  assert.equal(deleted.status, 200);
+  assert.equal(plans.findPlan(id, { activeOnly: false }), null);
+});
+
+test('bulk plan save preserves IDs/order and order keeps snapshot after later edits', async () => {
+  const headers = { Cookie: cookie, 'X-Requested-With': 'panel' };
+  const before = plans.adminPurchaseConfig();
+  const changed = before.plans.map((p) => p.id === 'gb20-1m'
+    ? { ...p, name: 'شروع اقتصادی', quota_gb: 25, duration_days: undefined, duration_months: 2, price_toman: 432100, sort_order: 1 }
+    : p);
+  const saved = await call('PUT', '/api/admin/purchase-plans', {
+    plans: changed,
+    custom_durations: before.custom_durations,
+  }, headers);
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.plans[0].id, 'gb20-1m');
+  assert.equal(saved.body.plans[0].name, 'شروع اقتصادی');
+  assert.equal(saved.body.plans[0].duration_days, 60);
+
+  insertUser('snapshotbuyer');
+  const auth = await loginUser('snapshotbuyer');
+  const order = await call('POST', '/api/v1/orders/intent', { plan_id: 'gb20-1m' }, auth);
+  assert.equal(order.status, 200, JSON.stringify(order.body));
+  assert.equal(order.body.order.amount_toman, 432100);
+  assert.equal(order.body.order.plan.name, 'شروع اقتصادی');
+  assert.equal(order.body.order.plan.quota_gb, 25);
+  assert.equal(order.body.order.plan.duration_days, 60);
+
+  const after = plans.adminPurchaseConfig();
+  await call('PUT', '/api/admin/purchase-plans', {
+    plans: after.plans.map((p) => p.id === 'gb20-1m'
+      ? { ...p, name: 'نام بعدی', quota_gb: 20, duration_days: 30, price_toman: 300000, sort_order: 10 }
+      : p),
+    custom_durations: [
+      { duration_days: 30, multiplier_percent: 100, active: true, sort_order: 10 },
+      { duration_days: 60, multiplier_percent: 200, active: true, sort_order: 20 },
+      { duration_days: 90, multiplier_percent: 300, active: true, sort_order: 30 },
+    ],
+  }, headers);
+  const recent = plans.recentOrderIntents().find((o) => o.id === order.body.order.id);
+  assert.equal(recent.plan_name, 'شروع اقتصادی');
+  assert.equal(recent.plan_snapshot.name, 'شروع اقتصادی');
+  assert.equal(recent.plan_snapshot.quota_gb, 25);
+  assert.equal(recent.amount_toman, 432100);
 });
