@@ -1436,6 +1436,8 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                     )
                 }
                 serverCard()
+                Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
+                HomeUsageChart(ui.account, english, compact)
                 Spacer(Modifier.height(if (compact) 12.dp else 22.dp))
             }
             }
@@ -1657,6 +1659,114 @@ private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, on
                 modifier = Modifier.size(17.dp),
             )
         }
+    }
+}
+
+
+@Composable
+private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean) {
+    val volume = account?.let { SubscriptionUsage.volume(it) } ?: SubscriptionUsage.Volume.Unknown
+    val remainingFraction = when (volume) {
+        is SubscriptionUsage.Volume.Limited -> if (volume.quotaBytes > 0) {
+            (volume.remainingBytes.toDouble() / volume.quotaBytes).coerceIn(0.0, 1.0).toFloat()
+        } else 0f
+        is SubscriptionUsage.Volume.Unlimited -> 1f
+        SubscriptionUsage.Volume.Unknown -> 0f
+    }
+    val reducedMotion = rememberReducedMotion()
+    val animatedFraction by animateFloatAsState(
+        targetValue = remainingFraction,
+        animationSpec = if (reducedMotion) tween(0) else tween(850, easing = FastOutSlowInEasing),
+        label = "homeUsageRemaining",
+    )
+    val usedText = when (volume) {
+        is SubscriptionUsage.Volume.Limited -> formatSessionBytes(volume.usedBytes, english)
+        is SubscriptionUsage.Volume.Unlimited -> formatSessionBytes(volume.usedBytes, english)
+        SubscriptionUsage.Volume.Unknown -> "—"
+    }
+    val remainingText = when (volume) {
+        is SubscriptionUsage.Volume.Limited -> formatSessionBytes(volume.remainingBytes, english)
+        is SubscriptionUsage.Volume.Unlimited -> if (english) "Unlimited" else "نامحدود"
+        SubscriptionUsage.Volume.Unknown -> if (english) "Unknown" else "نامشخص"
+    }
+    val percent = Math.round(remainingFraction * 100f).toInt()
+    val percentText = when (volume) {
+        is SubscriptionUsage.Volume.Unlimited -> "∞"
+        SubscriptionUsage.Volume.Unknown -> "—"
+        else -> if (english) "$percent%" else "${Format.num(percent)}٪"
+    }
+    val description = if (english) {
+        "Volume used $usedText, remaining $remainingText"
+    } else {
+        "حجم مصرف‌شده $usedText، حجم باقی‌مانده $remainingText"
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, XnetConnected.copy(alpha = if (volume is SubscriptionUsage.Volume.Unknown) 0.16f else 0.30f)),
+        shadowElevation = if (isDarkTheme()) 4.dp else 1.dp,
+    ) {
+        Row(
+            Modifier.background(
+                Brush.horizontalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.surfaceContainerLow,
+                        XnetConnected.copy(alpha = if (isDarkTheme()) 0.10f else 0.06f),
+                        MaterialTheme.colorScheme.surfaceContainer,
+                    ),
+                ),
+            ).padding(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 12.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(if (compact) 92.dp else 108.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val stroke = 11.dp.toPx()
+                    val inset = stroke / 2f
+                    val arcSize = Size(size.width - stroke, size.height - stroke)
+                    drawArc(
+                        color = Steel.copy(alpha = 0.24f),
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                    if (animatedFraction > 0f) {
+                        drawArc(
+                            brush = Brush.sweepGradient(listOf(XnetConnected, OkDeep, XnetConnected)),
+                            startAngle = -90f,
+                            sweepAngle = 360f * animatedFraction,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round),
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(percentText, fontSize = if (compact) 19.sp else 22.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(if (english) "remaining" else "باقی‌مانده", fontSize = 10.sp, color = muted(), maxLines = 1)
+                }
+            }
+            Spacer(Modifier.width(if (compact) 14.dp else 20.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 9.dp else 12.dp)) {
+                Text(if (english) "Volume" else "حجم اشتراک", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                UsageLegendRow(XnetConnected, if (english) "Remaining" else "باقی‌مانده", remainingText)
+                UsageLegendRow(Steel, if (english) "Used" else "مصرف‌شده", usedText)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsageLegendRow(color: Color, label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(9.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text(label, modifier = Modifier.weight(1f), color = muted(), fontSize = 12.sp, maxLines = 1)
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
