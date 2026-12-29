@@ -969,3 +969,22 @@ label{color:#b7c9d8}
 /* Current XNET hexagon identity */
 .brand-mark{background:#181d26;border:1px solid rgba(37,189,242,.28);box-shadow:0 8px 24px rgba(37,189,242,.16)}
 .brand-mark img{object-fit:cover}
+
+/* Settings section menu: one panel at a time, no long page scroll */
+.settings-grid{grid-template-columns:minmax(0,1fr)}
+.settings-panel[hidden],.settings-save-bar[hidden],.settings-menu-item[hidden]{display:none!important}
+.settings-menu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:14px}
+.settings-menu-item{appearance:none;border:1px solid rgba(64,99,123,.28);border-radius:12px;background:var(--panel-2);color:var(--text);font:inherit;font-weight:700;min-height:44px;padding:9px 10px;cursor:pointer;white-space:normal;line-height:1.5;transition:background .18s ease,border-color .18s ease,transform .18s ease}
+.settings-menu-item:hover{border-color:rgba(37,189,242,.55);transform:translateY(-1px)}
+.settings-menu-item:focus-visible{outline:2px solid #25bdf2;outline-offset:2px}
+.settings-menu-item.is-active{background:linear-gradient(135deg,#0b84d8,#25bdf2);border-color:transparent;color:#fff;box-shadow:0 8px 22px rgba(37,189,242,.22)}
+.settings-panel{animation:settings-panel-in .2s ease both}
+@keyframes settings-panel-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(max-width:900px){.settings-menu{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){
+  .settings-tools{padding:14px}
+  .settings-menu{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .settings-menu-item{min-height:42px;padding:8px 6px;font-size:13px}
+  .settings-menu-item:last-child{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){.settings-panel{animation:none}.settings-menu-item{transition:none}}

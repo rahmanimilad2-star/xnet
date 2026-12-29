@@ -974,32 +974,29 @@
 
     const checked = (v) => v ? 'checked' : '';
 
-    $('#page').innerHTML = `${pageHead('تنظیمات', 'مدیریت ساده و یکپارچه تنظیمات XNET')}
+    $('#page').innerHTML = `${pageHead('تنظیمات', 'یک بخش را انتخاب کن؛ فقط همان بخش نمایش داده می‌شود')}
       <section class="settings-tools card card-pad">
         <div class="settings-tools-top">
-          <div><strong>تنظیمات را سریع پیدا کن</strong><p class="hint">نام گزینه یا موضوع موردنظر را جست‌وجو کن.</p></div>
+          <div><strong>بخش تنظیمات</strong><p class="hint">روی هر گزینه بزن تا فقط همان بخش باز شود.</p></div>
           <input id="settings-search" type="search" placeholder="جست‌وجو در تنظیمات…" aria-label="جست‌وجو در تنظیمات">
         </div>
-        <div class="settings-shortcuts">
-          <button class="btn sm" type="button" data-settings-jump="runtime-settings-form">امنیت و ورود</button>
-          <button class="btn sm" type="button" data-settings-jump="subscription-settings-form">اشتراک‌ها</button>
-          <button class="btn sm" type="button" data-settings-jump="sync-settings-form">به‌روزرسانی اشتراک‌ها</button>
-          <button class="btn sm" type="button" data-settings-jump="system-settings-form">سیستم</button>
-          <button class="btn sm" type="button" data-settings-jump="purchase-settings-form">خرید و پرداخت</button>
-          <button class="btn sm" type="button" data-settings-jump="app-update-settings-form">بروزرسانی اپ</button>
-          <button class="btn sm" type="button" data-settings-jump="pw-form">حساب مدیر</button>
-        </div>
-        <div class="settings-integrations">
-          <span class="hint">مدیریت اتصال پنل‌ها:</span>
-          <button class="btn sm" type="button" data-open-page="pasarguard">PasarGuard</button>
-          <button class="btn sm" type="button" data-open-page="guard">Guard</button>
-          <button class="btn sm" type="button" data-open-page="monitoring">مانیتورینگ VPS</button>
+        <div class="settings-menu" role="tablist" aria-label="بخش‌های تنظیمات">
+          <button class="settings-menu-item is-active" type="button" role="tab" aria-selected="true" aria-controls="runtime-settings-form" data-settings-tab="runtime-settings-form">امنیت و ورود</button>
+          <button class="settings-menu-item" type="button" role="tab" aria-selected="false" aria-controls="subscription-settings-form" data-settings-tab="subscription-settings-form">اشتراک‌ها</button>
+          <button class="settings-menu-item" type="button" role="tab" aria-selected="false" aria-controls="sync-settings-form" data-settings-tab="sync-settings-form">به‌روزرسانی اشتراک‌ها</button>
+          <button class="settings-menu-item" type="button" role="tab" aria-selected="false" aria-controls="system-settings-form" data-settings-tab="system-settings-form">سیستم</button>
+          <button class="settings-menu-item" type="button" role="tab" aria-selected="false" aria-controls="purchase-settings-form" data-settings-tab="purchase-settings-form">خرید و پرداخت</button>
+          <button class="settings-menu-item" type="button" role="tab" aria-selected="false" aria-controls="app-update-settings-form" data-settings-tab="app-update-settings-form">بروزرسانی اپ</button>
+          <button class="settings-menu-item" type="button" role="tab" aria-selected="false" aria-controls="pw-form" data-settings-tab="pw-form">حساب مدیر</button>
+          <button class="settings-menu-item" type="button" data-open-page="pasarguard">PasarGuard</button>
+          <button class="settings-menu-item" type="button" data-open-page="guard">Guard</button>
+          <button class="settings-menu-item" type="button" data-open-page="monitoring">مانیتورینگ VPS</button>
         </div>
       </section>
       <p id="settings-no-results" class="hint hidden">موردی با این عبارت پیدا نشد.</p>
       <div class="settings-grid">
 
-        <form class="card card-pad" id="runtime-settings-form">
+        <form class="card card-pad settings-panel" id="runtime-settings-form" role="tabpanel" data-settings-panel>
           <div class="section-head">
             <div>
               <h3 class="m0">تنظیمات نشست و امنیت</h3>
@@ -1034,7 +1031,7 @@
           </div>
         </form>
 
-        <form class="card card-pad" id="subscription-settings-form">
+        <form class="card card-pad settings-panel" id="subscription-settings-form" role="tabpanel" data-settings-panel hidden>
           <div class="section-head">
             <div>
               <h3 class="m0">تنظیمات اشتراک</h3>
@@ -1059,7 +1056,7 @@
           </div>
         </form>
 
-        <form class="card card-pad" id="sync-settings-form">
+        <form class="card card-pad settings-panel" id="sync-settings-form" role="tabpanel" data-settings-panel hidden>
           <div class="section-head">
             <div>
               <h3 class="m0">به‌روزرسانی اشتراک‌ها</h3>
@@ -1084,7 +1081,7 @@
           </div>
         </form>
 
-        <form class="card card-pad" id="system-settings-form">
+        <form class="card card-pad settings-panel" id="system-settings-form" role="tabpanel" data-settings-panel hidden>
           <div class="section-head">
             <div>
               <h3 class="m0">سیستم</h3>
@@ -1103,7 +1100,7 @@
 
 
 
-        <form class="card card-pad" id="purchase-settings-form">
+        <form class="card card-pad settings-panel" id="purchase-settings-form" role="tabpanel" data-settings-panel hidden>
           <div class="section-head"><div>
             <h3 class="m0">خرید و پرداخت کارت‌به‌کارت</h3>
             <div class="hint">پلن‌ها در اپ نمایش داده می‌شوند؛ مشتری رسید را برای پشتیبانی می‌فرستد و فعال‌سازی دستی است.</div>
@@ -1132,11 +1129,11 @@
             <div id="custom-duration-rows">${durationsHtml}</div>
             <p class="error" id="purchase-plans-error"></p>
             <div class="form-actions"><button class="btn primary" type="button" id="save-purchase-plans">ذخیره پلن‌ها و قیمت مدت</button></div>
-            <div class="hint">دکمه «ذخیره تنظیمات» پایین صفحه، قیمت هر گیگ و کارت را ذخیره می‌کند؛ پلن‌ها با دکمه بالا ذخیره می‌شوند.</div>
+            <div class="hint">دکمه «ذخیره تنظیمات» قیمت هر گیگ و کارت را ذخیره می‌کند؛ پلن‌ها با دکمه بالا ذخیره می‌شوند.</div>
           </div>
         </form>
 
-        <form class="card card-pad" id="app-update-settings-form">
+        <form class="card card-pad settings-panel" id="app-update-settings-form" role="tabpanel" data-settings-panel hidden>
           <div class="section-head"><div>
             <h3 class="m0">بروزرسانی خودِ اپ</h3>
             <div class="hint">این بخش با بروزرسانی کانفیگ فرق دارد. اپ نسخه نصب‌شده را با این اطلاعات مقایسه می‌کند؛ اگر نسخه جدیدتر باشد، APK مناسب گوشی را دانلود، بررسی و نصب می‌کند.</div>
@@ -1156,7 +1153,7 @@
           <p class="hint">تا وقتی لینک مستقیم APK وارد نشود، اپ نسخه جدید را نشان می‌دهد ولی برای دانلود به کانال راهنمایی می‌کند.</p>
         </form>
 
-        <form class="card card-pad" id="pw-form">
+        <form class="card card-pad settings-panel" id="pw-form" role="tabpanel" data-settings-panel hidden>
           <div class="section-head">
             <div>
               <h3 class="m0">حساب مدیر</h3>
@@ -1191,23 +1188,48 @@
       </div>`;
 
     const settingsSearch = $('#settings-search');
+    const settingsTabs = $$('[data-settings-tab]');
+    const settingsPanels = $$('[data-settings-panel]');
+    const settingsSaveBar = $('.settings-save-bar');
+    let activeSettingsPanel = 'runtime-settings-form';
+    const showSettingsPanel = (id) => {
+      activeSettingsPanel = id;
+      settingsPanels.forEach((panel) => { panel.hidden = panel.id !== id; });
+      settingsTabs.forEach((button) => {
+        const active = button.dataset.settingsTab === id;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-selected', String(active));
+      });
+      if (settingsSaveBar) settingsSaveBar.hidden = id === 'pw-form';
+      $('#settings-no-results')?.classList.add('hidden');
+    };
+    settingsTabs.forEach((button) => button.addEventListener('click', () => {
+      if (settingsSearch) settingsSearch.value = '';
+      settingsTabs.forEach((tab) => { tab.hidden = false; });
+      showSettingsPanel(button.dataset.settingsTab);
+    }));
     settingsSearch?.addEventListener('input', () => {
       const query = settingsSearch.value.trim().toLocaleLowerCase();
-      let visible = 0;
-      $$('.settings-grid > form').forEach((card) => {
-        const haystack = `${card.innerText} ${[...card.querySelectorAll('input[name]')].map((x) => x.name).join(' ')}`.toLocaleLowerCase();
-        card.hidden = !!query && !haystack.includes(query);
-        if (!card.hidden) visible++;
+      if (!query) {
+        settingsTabs.forEach((tab) => { tab.hidden = false; });
+        showSettingsPanel(activeSettingsPanel);
+        return;
+      }
+      const matches = settingsPanels.filter((panel) => {
+        const haystack = `${panel.innerText} ${[...panel.querySelectorAll('input[name]')].map((x) => x.name).join(' ')}`.toLocaleLowerCase();
+        return haystack.includes(query);
       });
-      $('#settings-no-results').classList.toggle('hidden', visible > 0);
+      const matchIds = new Set(matches.map((panel) => panel.id));
+      settingsTabs.forEach((tab) => { tab.hidden = !matchIds.has(tab.dataset.settingsTab); });
+      if (matches.length) {
+        showSettingsPanel(matches[0].id);
+      } else {
+        settingsPanels.forEach((panel) => { panel.hidden = true; });
+        if (settingsSaveBar) settingsSaveBar.hidden = true;
+        $('#settings-no-results')?.classList.remove('hidden');
+      }
     });
-    $$('[data-settings-jump]').forEach((button) => button.addEventListener('click', () => {
-      const target = document.getElementById(button.dataset.settingsJump);
-      if (target?.hidden) { settingsSearch.value = ''; settingsSearch.dispatchEvent(new Event('input')); }
-      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      target?.classList.add('settings-focus');
-      window.setTimeout(() => target?.classList.remove('settings-focus'), 900);
-    }));
+    showSettingsPanel(activeSettingsPanel);
     $$('[data-open-page]').forEach((button) => button.addEventListener('click', () => go(button.dataset.openPage)));
 
     const forms = [
