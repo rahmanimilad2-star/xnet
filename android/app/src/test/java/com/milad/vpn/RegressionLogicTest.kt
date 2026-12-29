@@ -2,7 +2,10 @@ package com.milad.vpn
 
 import com.milad.vpn.data.AppVersionInfo
 import com.milad.vpn.data.PurchaseMath
+import com.milad.vpn.data.PurchaseOrder
 import com.milad.vpn.data.PurchasePlan
+import com.milad.vpn.data.receiptSupportText
+import com.milad.vpn.data.telegramSupportUrl
 import com.milad.vpn.data.SubscriptionItemUsage
 import com.milad.vpn.data.sanitizeDiagnostic
 import com.milad.vpn.data.VpnConfig
@@ -182,6 +185,31 @@ class RegressionLogicTest {
         assertEquals("rahmani208", validSupportHandle("https://evil.example/x"))
         assertEquals("rahmani208", validSupportHandle("../../etc"))
         assertEquals("rahmani208", validSupportHandle(""))
+    }
+
+    @Test fun purchaseOrderCodeAndTelegramReceiptText() {
+        val order = PurchaseOrder.from(
+            JSONObject(
+                """{"id":42,"code":"xnet-abcd2345","username":"milad","amount_toman":260000,
+                    "status":"pending_receipt","created_at":123,"reused":true,
+                    "plan":{"id":"gb20-1m","name":"۲۰ گیگ — ۱ ماهه","quota_gb":20,
+                    "duration_days":30,"unlimited":false,"price_toman":260000,"active":true}}"""
+            )
+        )
+        assertEquals("XNET-ABCD2345", order.code)
+        assertEquals("milad", order.username)
+        assertEquals(260_000L, order.amountToman)
+        assertTrue(order.reused)
+        val text = receiptSupportText(order)
+        assertTrue(text.contains("کد سفارش: XNET-ABCD2345"))
+        assertTrue(text.contains("نام کاربری: milad"))
+        assertTrue(text.contains("پلن: ۲۰ گیگ — ۱ ماهه"))
+        assertTrue(text.contains("مبلغ: 260000 تومان"))
+        val url = telegramSupportUrl("@rahmani208", order)
+        assertTrue(url.startsWith("https://t.me/rahmani208?text="))
+        assertTrue(url.contains("XNET-ABCD2345"))
+        assertFalse(url.contains(" "))
+        assertEquals("https://t.me/rahmani208", telegramSupportUrl("rahmani208", null))
     }
 
     @Test fun diagnosticsRedactLongSecrets() {
