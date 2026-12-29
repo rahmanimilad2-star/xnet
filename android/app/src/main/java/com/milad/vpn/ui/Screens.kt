@@ -106,6 +106,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milad.vpn.R
 import com.milad.vpn.data.Account
+import com.milad.vpn.data.AppUpdateException
+import com.milad.vpn.data.AppUpdater
+import com.milad.vpn.data.AppVersionInfo
 import com.milad.vpn.data.Repository
 import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.data.Announcement
@@ -3557,9 +3560,105 @@ private fun VpnSettingsCard(english: Boolean) {
     var showPrivacy by remember { mutableStateOf(false) }
     var diagnosticsCopied by remember { mutableStateOf(false) }
     var updateChecking by remember { mutableStateOf(false) }
-    var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
+    var updateInfo by remember { mutableStateOf<AppVersionInfo?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
     var updateUpToDate by remember { mutableStateOf(false) }
-    var updateFailed by remember { mutableStateOf(false) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateDownloadedBytes by remember { mutableLongStateOf(0L) }
+    var updateTotalBytes by remember { mutableLongStateOf(0L) }
+    var updateReadyPath by remember { mutableStateOf<String?>(null) }
+    var updateJob by remember { mutableStateOf<Job?>(null) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, updateReadyPath) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            val path = updateReadyPath
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && path != null && AppUpdater.canInstall(context)) {
+                if (AppUpdater.launchInstaller(context, java.io.File(path))) {
+                    updateReadyPath = null
+                    showUpdateDialog = false
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    fun checkAppUpdate() {
+        if (updateChecking || updateDownloading) return
+        updateChecking = true
+        updateError = null
+        updateUpToDate = false
+        scope.launch {
+            try {
+                val info = Repository.api.appVersion()
+                if (info.latestVersionCode <= 0) {
+                    updateError = if (english) "Update source is not configured yet." else "منبع بروزرسانی هنوز در پنل تنظیم نشده است."
+                    showUpdateDialog = true
+                } else if (info.isNewerThan(com.milad.vpn.BuildConfig.VERSION_CODE)) {
+                    updateInfo = info
+                    showUpdateDialog = true
+                    Repository.session.appendDiagnostic("app_update_available code=${info.latestVersionCode}")
+                } else {
+                    updateInfo = null
+                    updateUpToDate = true
+                    showUpdateDialog = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                updateError = if (english) {
+                    "Could not check for an app update. Check your internet and try again."
+                } else {
+                    "بررسی بروزرسانی اپ انجام نشد. اینترنت را بررسی و دوباره تلاش کنید."
+                }
+                showUpdateDialog = true
+                Repository.session.appendDiagnostic("app_update_check_failed")
+            } finally {
+                updateChecking = false
+            }
+        }
+    }
+    fun downloadAppUpdate() {
+        val info = updateInfo ?: return
+        if (updateDownloading) return
+        updateDownloading = true
+        updateError = null
+        updateDownloadedBytes = 0L
+        updateTotalBytes = info.artifactFor(Build.SUPPORTED_ABIS.toList())?.second?.sizeBytes ?: 0L
+        updateJob = scope.launch {
+            try {
+                val apk = AppUpdater.downloadAndVerify(
+                    context = context,
+                    info = info,
+                    installedVersionCode = com.milad.vpn.BuildConfig.VERSION_CODE,
+                ) { downloaded, total ->
+                    updateDownloadedBytes = downloaded
+                    if (total > 0) updateTotalBytes = total
+                }
+                updateReadyPath = apk.absolutePath
+                Repository.session.appendDiagnostic("app_update_download_verified code=${info.latestVersionCode}")
+                if (AppUpdater.canInstall(context)) {
+                    if (AppUpdater.launchInstaller(context, apk)) {
+                        updateReadyPath = null
+                        showUpdateDialog = false
+                    } else {
+                        updateError = if (english) "Android installer could not be opened." else "نصب‌کننده اندروید باز نشد."
+                    }
+                }
+            } catch (e: CancellationException) {
+                updateError = if (english) "Download cancelled." else "دانلود بروزرسانی لغو شد."
+            } catch (e: AppUpdateException) {
+                updateError = e.message
+                Repository.session.appendDiagnostic("app_update_failed code=${e.code}")
+            } catch (_: Exception) {
+                updateError = if (english) "App update failed. Try again." else "بروزرسانی اپ ناموفق بود. دوباره تلاش کنید."
+                Repository.session.appendDiagnostic("app_update_failed")
+            } finally {
+                updateDownloading = false
+                updateJob = null
+            }
+        }
+    }
 
     AccountSettingsCard {
         Row(
@@ -3708,54 +3807,154 @@ private fun VpnSettingsCard(english: Boolean) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         AccountActionRow(
             icon = Icons.Filled.SystemUpdate,
-            title = if (english) "Check for updates" else "بررسی به‌روزرسانی",
+            title = if (english) "App update" else "بروزرسانی اپ",
             subtitle = when {
-                updateChecking -> if (english) "Checking…" else "در حال بررسی…"
-                updateAvailableVersion != null -> if (english) {
-                    "Version $updateAvailableVersion — tap to open @xnet3"
+                updateChecking -> if (english) "Checking for a new app version…" else "در حال بررسی نسخه جدید اپ…"
+                updateDownloading -> if (english) "Downloading the new app version…" else "در حال دانلود نسخه جدید اپ…"
+                updateInfo != null -> if (english) {
+                    "Version ${updateInfo!!.latestVersion} is ready to download"
                 } else {
-                    "نسخهٔ $updateAvailableVersion آماده است — لمس برای @xnet3"
+                    "نسخهٔ ${updateInfo!!.latestVersion} آماده دانلود است"
                 }
                 updateUpToDate -> if (english) {
-                    "You have the latest version (${com.milad.vpn.BuildConfig.VERSION_NAME})"
+                    "Latest app version installed (${com.milad.vpn.BuildConfig.VERSION_NAME})"
                 } else {
-                    "آخرین نسخه را دارید (${com.milad.vpn.BuildConfig.VERSION_NAME})"
+                    "آخرین نسخه اپ نصب است (${com.milad.vpn.BuildConfig.VERSION_NAME})"
                 }
-                updateFailed -> if (english) "Check failed — tap to retry" else "بررسی ناموفق بود — برای تلاش دوباره لمس کنید"
-                else -> if (english) "Installed: ${com.milad.vpn.BuildConfig.VERSION_NAME}" else "نسخه نصب‌شده: ${com.milad.vpn.BuildConfig.VERSION_NAME}"
+                updateError != null -> if (english) "Update failed — tap to retry" else "بروزرسانی ناموفق بود — برای تلاش دوباره لمس کنید"
+                else -> if (english) {
+                    "Installed app: ${com.milad.vpn.BuildConfig.VERSION_NAME} — not config refresh"
+                } else {
+                    "نسخه نصب‌شده اپ: ${com.milad.vpn.BuildConfig.VERSION_NAME} — جدا از بروزرسانی کانفیگ"
+                }
             },
             tint = MaterialTheme.colorScheme.primary,
             onClick = {
                 vibrate(context)
-                if (updateAvailableVersion != null) {
-                    runCatching { uriHandler.openUri("https://t.me/xnet3") }
-                } else if (!updateChecking) {
-                    updateChecking = true
-                    updateFailed = false
-                    updateUpToDate = false
-                    scope.launch {
-                        try {
-                            val info = withContext(Dispatchers.IO) { Repository.api.appVersion() }
-                            if (info.latestVersionCode > com.milad.vpn.BuildConfig.VERSION_CODE) {
-                                updateAvailableVersion = info.latestVersion.ifBlank { info.latestVersionCode.toString() }
-                                Repository.session.appendDiagnostic("update_available")
-                            } else {
-                                updateUpToDate = true
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            updateFailed = true
-                            Repository.session.appendDiagnostic("update_check_failed")
-                        } finally {
-                            updateChecking = false
-                        }
-                    }
-                }
+                if (updateInfo != null || updateUpToDate || updateError != null) showUpdateDialog = true
+                else checkAppUpdate()
             },
         )
     }
 
+    if (showUpdateDialog) {
+        val info = updateInfo
+        val artifact = info?.artifactFor(Build.SUPPORTED_ABIS.toList())
+        val progress = if (updateTotalBytes > 0) {
+            (updateDownloadedBytes.toFloat() / updateTotalBytes.toFloat()).coerceIn(0f, 1f)
+        } else null
+        XnetDialog(
+            title = if (english) "App update" else "بروزرسانی اپ",
+            confirmText = when {
+                updateDownloading -> if (english) "Cancel download" else "لغو دانلود"
+                updateReadyPath != null && !AppUpdater.canInstall(context) ->
+                    if (english) "Allow installs" else "اجازه نصب بده"
+                info != null && artifact != null -> if (english) "Download & install" else "دانلود و نصب"
+                info != null -> if (english) "Open @xnet3" else "باز کردن کانال"
+                else -> if (english) "Check again" else "بررسی دوباره"
+            },
+            onConfirm = {
+                when {
+                    updateDownloading -> updateJob?.cancel()
+                    updateReadyPath != null && !AppUpdater.canInstall(context) ->
+                        AppUpdater.openInstallPermissionSettings(context)
+                    info != null && artifact != null -> downloadAppUpdate()
+                    info != null -> runCatching { uriHandler.openUri(info.channelUrl) }
+                    else -> checkAppUpdate()
+                }
+            },
+            dismissText = if (english) "Close" else "بستن",
+            onDismiss = { if (!updateDownloading) showUpdateDialog = false },
+            confirmEnabled = !updateChecking,
+            icon = { Icon(Icons.Filled.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary) },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (english) {
+                        "This updates the XNET app itself. It does not refresh VPN configs."
+                    } else {
+                        "این دکمه خودِ اپ XNET را بروزرسانی می‌کند و با بروزرسانی کانفیگ‌ها فرق دارد."
+                    },
+                    fontSize = 13.sp,
+                )
+                Text(
+                    if (english) {
+                        "Installed: ${com.milad.vpn.BuildConfig.VERSION_NAME} (${com.milad.vpn.BuildConfig.VERSION_CODE})"
+                    } else {
+                        "نسخه نصب‌شده: ${com.milad.vpn.BuildConfig.VERSION_NAME} (${com.milad.vpn.BuildConfig.VERSION_CODE})"
+                    },
+                    fontSize = 13.sp,
+                )
+                when {
+                    updateChecking -> Text(if (english) "Checking…" else "در حال بررسی…", fontSize = 13.sp)
+                    updateDownloading -> {
+                        if (progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            if (progress != null) {
+                                "${(progress * 100).toInt()}٪ — ${updateDownloadedBytes / 1024 / 1024} / ${updateTotalBytes / 1024 / 1024} MB"
+                            } else if (english) "Downloading…" else "در حال دانلود…",
+                            fontSize = 13.sp,
+                        )
+                    }
+                    updateReadyPath != null -> Text(
+                        if (english) {
+                            "Download verified. Allow XNET to install apps, then Android will open the installer."
+                        } else {
+                            "دانلود بررسی شد. اجازه نصب از XNET را فعال کنید تا نصب‌کننده اندروید باز شود."
+                        },
+                        fontSize = 13.sp,
+                    )
+                    info != null -> {
+                        Text(
+                            if (english) "New version: ${info.latestVersion} (${info.latestVersionCode})"
+                            else "نسخه جدید: ${info.latestVersion} (${info.latestVersionCode})",
+                            fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        )
+                        if (info.notes.isNotBlank()) Text(info.notes, fontSize = 13.sp)
+                        Text(
+                            when {
+                                artifact == null -> if (english) {
+                                    "Direct APK download is not configured yet; use the channel for now."
+                                } else {
+                                    "لینک مستقیم APK هنوز در پنل تنظیم نشده؛ فعلاً از کانال دانلود کنید."
+                                }
+                                artifact.first == "lite" -> if (english) {
+                                    "Lite APK will be downloaded for this arm64 phone."
+                                } else {
+                                    "برای این گوشی arm64 نسخه سبک دانلود می‌شود."
+                                }
+                                else -> if (english) "Universal APK will be downloaded for this phone."
+                                else "برای این گوشی نسخه عمومی دانلود می‌شود."
+                            },
+                            fontSize = 13.sp,
+                        )
+                        if (artifact != null && artifact.second.sizeBytes > 0) {
+                            Text(
+                                if (english) "Size: ${artifact.second.sizeBytes / 1024 / 1024} MB"
+                                else "حجم: ${artifact.second.sizeBytes / 1024 / 1024} مگابایت",
+                                fontSize = 13.sp,
+                            )
+                        }
+                        Text(
+                            if (english) {
+                                "After download, XNET verifies the file and Android asks you to confirm installation."
+                            } else {
+                                "بعد از دانلود، فایل بررسی می‌شود و اندروید برای نصب از شما تأیید می‌گیرد."
+                            },
+                            fontSize = 13.sp,
+                        )
+                    }
+                    updateUpToDate -> Text(
+                        if (english) "You already have the latest app version."
+                        else "همین حالا آخرین نسخه اپ را دارید.",
+                        fontSize = 13.sp,
+                    )
+                }
+                updateError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+            }
+        }
+    }
     if (showAppPicker) {
         SplitTunnelAppPickerDialog(
             english = english,
