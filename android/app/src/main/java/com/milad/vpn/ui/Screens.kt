@@ -3685,7 +3685,7 @@ fun ServerRow(
 
 // ---------------------------------------------------------------------------------- account
 @Composable
-fun AccountScreen(
+internal fun AccountScreen(
     acc: Account?,
     english: Boolean,
     darkMode: Boolean,
