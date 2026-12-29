@@ -1,6 +1,9 @@
 package com.milad.vpn
 
+import com.milad.vpn.data.AppVersionInfo
 import com.milad.vpn.data.PurchaseMath
+import com.milad.vpn.data.PurchasePlan
+import com.milad.vpn.data.SubscriptionItemUsage
 import com.milad.vpn.data.sanitizeDiagnostic
 import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.ui.cleanServerCountry
@@ -11,6 +14,7 @@ import com.milad.vpn.ui.normalizedCardDigits
 import com.milad.vpn.ui.serverKey
 import com.milad.vpn.ui.validSupportHandle
 import com.milad.vpn.vpn.ServerSelector
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,6 +32,40 @@ class RegressionLogicTest {
         assertTrue(PurchaseMath.isValid(75, 90))
         assertFalse(PurchaseMath.isValid(12, 30))
         assertFalse(PurchaseMath.isValid(50, 45))
+    }
+
+    @Test fun modelCompatibilityFieldsRemainAvailable() {
+        val version = AppVersionInfo.from(
+            JSONObject("""{"latest_version":"4.2.5","latest_version_code":91}""")
+        )
+        assertEquals("4.2.5", version.latestVersion)
+        assertEquals(91, version.latestVersionCode)
+        assertEquals("https://t.me/xnet3", version.channelUrl)
+
+        val plan = PurchasePlan.from(
+            JSONObject(
+                """{"id":"gb20-1m","name":"20 GB","quota_gb":20,"duration_days":30,
+                    "unlimited":false,"price_toman":300000,"active":true}"""
+            )
+        )
+        assertEquals(30, plan.durationDays)
+        assertEquals(300_000L, plan.priceToman)
+        assertTrue(plan.isActive)
+
+        val usage = SubscriptionItemUsage(
+            id = 1,
+            name = "location",
+            uploadBytes = 10,
+            downloadBytes = 20,
+            totalBytes = 100,
+            expireAt = System.currentTimeMillis() + 86_400_000L,
+            updatedAt = null,
+        )
+        assertEquals(30L, usage.usedBytes)
+        assertEquals(100L, usage.totalBytes)
+        assertEquals(usage.expireAt, usage.expiryDate)
+        assertEquals(1, usage.daysLeft)
+        assertTrue(usage.isActive)
     }
 
     @Test fun splitTunnelNeverMixesAllowedAndDisallowed() {
