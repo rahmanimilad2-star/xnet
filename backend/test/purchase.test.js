@@ -65,7 +65,10 @@ test('public plans: 15k/GB pricing, unlimited hidden', async () => {
   // Payment card/price must never be served from a stale cache.
   assert.equal(r.headers.get('cache-control'), 'no-store');
   const version = await call('GET', '/api/v1/app-version');
-  assert.deepEqual([version.body.latest_version, version.body.latest_version_code], ['4.2.1', 87]);
+  assert.deepEqual([version.body.latest_version, version.body.latest_version_code], ['4.3.2', 98]);
+  assert.equal(version.body.channel_url, 'https://t.me/xnet3');
+  assert.deepEqual(Object.keys(version.body.universal).sort(), ['sha256', 'size_bytes', 'url']);
+  assert.deepEqual(Object.keys(version.body.lite).sort(), ['sha256', 'size_bytes', 'url']);
 });
 
 test('order intent rejected 503 while payment is unconfigured', async () => {
