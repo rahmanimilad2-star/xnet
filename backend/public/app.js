@@ -986,6 +986,7 @@
           <button class="btn sm" type="button" data-settings-jump="sync-settings-form">به‌روزرسانی اشتراک‌ها</button>
           <button class="btn sm" type="button" data-settings-jump="system-settings-form">سیستم</button>
           <button class="btn sm" type="button" data-settings-jump="purchase-settings-form">خرید و پرداخت</button>
+          <button class="btn sm" type="button" data-settings-jump="app-update-settings-form">بروزرسانی اپ</button>
           <button class="btn sm" type="button" data-settings-jump="pw-form">حساب مدیر</button>
         </div>
         <div class="settings-integrations">
@@ -1135,6 +1136,26 @@
           </div>
         </form>
 
+        <form class="card card-pad" id="app-update-settings-form">
+          <div class="section-head"><div>
+            <h3 class="m0">بروزرسانی خودِ اپ</h3>
+            <div class="hint">این بخش با بروزرسانی کانفیگ فرق دارد. اپ نسخه نصب‌شده را با این اطلاعات مقایسه می‌کند؛ اگر نسخه جدیدتر باشد، APK مناسب گوشی را دانلود، بررسی و نصب می‌کند.</div>
+          </div></div>
+          <div class="form-grid">
+            <label>آخرین نسخه<input name="app_latest_version" class="ltr" value="${esc(s.app_latest_version || '')}" placeholder="4.3.2"></label>
+            <label>کد نسخه<input name="app_latest_version_code" type="number" min="0" step="1" value="${esc(s.app_latest_version_code ?? 0)}"></label>
+            <label>لینک مستقیم APK عمومی (HTTPS)<input name="app_update_universal_url" class="ltr" type="url" value="${esc(s.app_update_universal_url || '')}" placeholder="https://.../XNET-Stable-4.3.2.apk"></label>
+            <label>لینک مستقیم APK سبک arm64 (HTTPS)<input name="app_update_lite_url" class="ltr" type="url" value="${esc(s.app_update_lite_url || '')}" placeholder="https://.../XNET-Lite-arm64-4.3.2.apk"></label>
+            <label>SHA-256 عمومی<input name="app_update_universal_sha256" class="ltr" maxlength="64" value="${esc(s.app_update_universal_sha256 || '')}"></label>
+            <label>SHA-256 سبک<input name="app_update_lite_sha256" class="ltr" maxlength="64" value="${esc(s.app_update_lite_sha256 || '')}"></label>
+            <label>حجم عمومی (بایت)<input name="app_update_universal_size_bytes" type="number" min="0" step="1" value="${esc(s.app_update_universal_size_bytes ?? 0)}"></label>
+            <label>حجم سبک (بایت)<input name="app_update_lite_size_bytes" type="number" min="0" step="1" value="${esc(s.app_update_lite_size_bytes ?? 0)}"></label>
+            <label>توضیح بروزرسانی<input name="app_update_notes" maxlength="1000" value="${esc(s.app_update_notes || '')}" placeholder="مثلاً بهبود سرعت و پایداری"></label>
+            <label class="toggle-row"><input name="app_update_mandatory" type="checkbox" ${checked(s.app_update_mandatory)}><span><strong>بروزرسانی اجباری</strong><small>فقط وقتی واقعاً لازم است فعال شود</small></span></label>
+          </div>
+          <p class="hint">تا وقتی لینک مستقیم APK وارد نشود، اپ نسخه جدید را نشان می‌دهد ولی برای دانلود به کانال راهنمایی می‌کند.</p>
+        </form>
+
         <form class="card card-pad" id="pw-form">
           <div class="section-head">
             <div>
@@ -1195,6 +1216,7 @@
       '#sync-settings-form',
       '#system-settings-form',
       '#purchase-settings-form',
+      '#app-update-settings-form',
     ];
 
     const collect = () => {
