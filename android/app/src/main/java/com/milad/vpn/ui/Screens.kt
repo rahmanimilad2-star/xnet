@@ -911,21 +911,21 @@ internal fun cleanServerCountry(raw: String, english: Boolean = false): String {
 
 @Immutable
 internal data class ServerLocation(val title: String, val subtitle: String, val flag: String, val countryCode: String)
-private data class LocationSpec(val cityEn:String,val cityFa:String,val countryEn:String,val countryFa:String,val code:String,val aliases:List<String>)
+private data class LocationSpec(val cityEn:String,val cityFa:String,val countryEn:String,val countryFa:String,val code:String,val aliases:List<String>,val cityAliases:List<String> = emptyList())
 private val locationSpecs=listOf(
  LocationSpec("Amsterdam","آمستردام","Netherlands","هلند","NL",listOf("amsterdam","netherlands","holland","آمستردام","هلند")),
  LocationSpec("Frankfurt","فرانکفورت","Germany","آلمان","DE",listOf("frankfurt","germany","deutschland","فرانکفورت","آلمان")),
  LocationSpec("Helsinki","هلسینکی","Finland","فنلاند","FI",listOf("helsinki","finland","هلسینکی","فنلاند")),
  LocationSpec("London","لندن","United Kingdom","بریتانیا","GB",listOf("london","england","united kingdom","britain","لندن","انگلستان","بریتانیا")),
  LocationSpec("Paris","پاریس","France","فرانسه","FR",listOf("paris","france","پاریس","فرانسه")),
- LocationSpec("Zurich","زوریخ","Switzerland","سوئیس","CH",listOf("zurich","zürich","switzerland","زوریخ","سوئیس")),
+ LocationSpec("Zurich","زوریخ","Switzerland","سوئیس","CH",listOf("zurich","zürich","switzerland","زوریخ","سوئیس"),listOf("zürich")),
  LocationSpec("Istanbul","استانبول","Turkey","ترکیه","TR",listOf("istanbul","turkey","türkiye","استانبول","ترکیه")),
  LocationSpec("Toronto","تورنتو","Canada","کانادا","CA",listOf("toronto","canada","تورنتو","کانادا")),
- LocationSpec("Vienna","وین","Austria","اتریش","AT",listOf("vienna","wien","austria","وین","اتریش")),
+ LocationSpec("Vienna","وین","Austria","اتریش","AT",listOf("vienna","wien","austria","وین","اتریش"),listOf("wien")),
  LocationSpec("Warsaw","ورشو","Poland","لهستان","PL",listOf("warsaw","poland","ورشو","لهستان")),
  LocationSpec("Stockholm","استکهلم","Sweden","سوئد","SE",listOf("stockholm","sweden","استکهلم","سوئد")),
  LocationSpec("Madrid","مادرید","Spain","اسپانیا","ES",listOf("madrid","spain","مادرید","اسپانیا")),
- LocationSpec("Milan","میلان","Italy","ایتالیا","IT",listOf("milan","milano","italy","میلان","ایتالیا")),
+ LocationSpec("Milan","میلان","Italy","ایتالیا","IT",listOf("milan","milano","italy","میلان","ایتالیا"),listOf("milano")),
  LocationSpec("Prague","پراگ","Czechia","چک","CZ",listOf("prague","czechia","czech","پراگ","چک")),
  LocationSpec("Dublin","دوبلین","Ireland","ایرلند","IE",listOf("dublin","ireland","دوبلین","ایرلند")),
  LocationSpec("Dubai","دبی","UAE","امارات","AE",listOf("dubai","uae","emirates","دبی","امارات")),
@@ -933,7 +933,7 @@ private val locationSpecs=listOf(
  LocationSpec("Tokyo","توکیو","Japan","ژاپن","JP",listOf("tokyo","japan","توکیو","ژاپن")),
  LocationSpec("Sydney","سیدنی","Australia","استرالیا","AU",listOf("sydney","australia","سیدنی","استرالیا")),
  LocationSpec("New York","نیویورک","United States","آمریکا","US",listOf("new york","united states","usa","america","نیویورک","آمریکا")),
- LocationSpec("Los Angeles","لس‌آنجلس","United States","آمریکا","US",listOf("los angeles","united states","usa","america","لس آنجلس","لس‌آنجلس","آمریکا")),
+ LocationSpec("Los Angeles","لس‌آنجلس","United States","آمریکا","US",listOf("los angeles","united states","usa","america","لس آنجلس","لس‌آنجلس","آمریکا"),listOf("لس آنجلس")),
  LocationSpec("Tehran","تهران","Iran","ایران","IR",listOf("tehran","iran","تهران","ایران")),
 )
 private val locationAliasRegexes = locationSpecs
@@ -976,7 +976,10 @@ internal fun serverLocation(rawName:String, rawCountry:String="", english:Boolea
  val spec=locationSpecs.firstOrNull{sp->sp.aliases.any{it in hay}} ?: locationSpecs.firstOrNull{it.code==emojiCode||it.code==explicitCode}
  val label=safeConfigLabel(rawName,spec)
  if(spec!=null){
-  val cityMentioned=spec.aliases.take(2).any{it in hay} || spec.cityEn.lowercase(Locale.ROOT) in hay || spec.cityFa in hay
+  // Only an actual city mention may promote the title to the city. Country
+  // aliases (e.g. "united states") must stay country-level: آمریکا Muse,
+  // not an invented نیویورک Muse.
+  val cityMentioned=(listOf(spec.cityEn.lowercase(Locale.ROOT),spec.cityFa)+spec.cityAliases).any{it in hay}
   val location=if(cityMentioned) (if(english)spec.cityEn else spec.cityFa) else (if(english)spec.countryEn else spec.countryFa)
   return ServerLocation(
    title=listOf(location,label).filter{it.isNotBlank()}.joinToString(" "),
