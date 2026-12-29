@@ -7,6 +7,22 @@ on:
   pull_request:
     paths: [ "android/**", ".github/workflows/android.yml" ]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish this final universal APK and register it in the panel"
+        required: true
+        default: false
+        type: boolean
+      release_notes:
+        description: "In-app update notes"
+        required: false
+        default: "حتماً بروزرسانی کنید؛ نسخه‌های قبلی از کار می‌افتن."
+        type: string
+      mandatory:
+        description: "Mandatory in-app update"
+        required: true
+        default: true
+        type: boolean
 
 jobs:
   # Build/test only. This job never gets write access, and on pull requests
@@ -205,59 +221,97 @@ jobs:
 
       # Hand the signed APKs to the publish job (which alone has write access).
       - name: Upload release handoff artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/xnet-independent-backend-preserve-admin'
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && github.ref == 'refs/heads/codex/xnet-independent-backend-preserve-admin')
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.rename_apk.outputs.artifact_name }}-release-handoff
-          path: |
-            android/app/build/outputs/apk/dist/${{ steps.rename_apk.outputs.apk_name }}
-            android/app/build/outputs/apk/dist/${{ steps.rename_apk.outputs.lite_apk_name }}
+          path: android/app/build/outputs/apk/dist/${{ steps.rename_apk.outputs.apk_name }}
           if-no-files-found: error
           retention-days: 1
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/xnet-independent-backend-preserve-admin'
+    # Final release is explicit: ordinary main pushes only build/test and do
+    # not replace the panel's latest version. Run workflow_dispatch with
+    # publish_release=true once the universal APK is approved as final.
+    if: (github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && github.ref == 'refs/heads/codex/xnet-independent-backend-preserve-admin')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download signed APK
+      - name: Download signed universal APK
         uses: actions/download-artifact@v4
         with:
           name: ${{ needs.build.outputs.artifact_name }}-release-handoff
           path: release-apk
 
-      - name: Publish stable APK to GitHub Releases
+      - name: Publish or reuse GitHub Release and register it in panel
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
           VERSION_CODE: ${{ needs.build.outputs.version_code }}
           APK_NAME: ${{ needs.build.outputs.apk_name }}
-          LITE_APK_NAME: ${{ needs.build.outputs.lite_apk_name }}
+          RELEASE_NOTES: ${{ inputs.release_notes || 'حتماً بروزرسانی کنید؛ نسخه‌های قبلی از کار می‌افتن.' }}
+          MANDATORY: ${{ inputs.mandatory }}
+          PANEL_URL: ${{ vars.XNET_PANEL_URL || 'https://core.xnetify.ir' }}
+          XNET_RELEASE_TOKEN: ${{ secrets.XNET_RELEASE_TOKEN }}
         run: |
+          set -euo pipefail
+          if [ -z "$XNET_RELEASE_TOKEN" ]; then
+            echo "ERROR: GitHub secret XNET_RELEASE_TOKEN is not configured"
+            exit 1
+          fi
           apk_path="release-apk/$APK_NAME"
-          lite_apk_path="release-apk/$LITE_APK_NAME"
           test -s "$apk_path"
-          test -s "$lite_apk_path"
-          sha256sum "$apk_path" > "$apk_path.sha256"
-          sha256sum "$lite_apk_path" > "$lite_apk_path.sha256"
           tag="v$VERSION_NAME"
+          asset_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$APK_NAME"
 
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-            echo "ERROR: refusing to replace existing tag $tag"
-            exit 1
-          fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "ERROR: refusing to replace existing release $tag"
-            exit 1
+            # Current-version path (for example 4.3.3): never replace the
+            # published file. Register the digest/size GitHub actually serves.
+            asset_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
+              --jq ".assets[] | select(.name == \"$APK_NAME\") | {size,digest,browser_download_url}")"
+            test -n "$asset_json"
+            size_bytes="$(jq -r '.size' <<<"$asset_json")"
+            sha256="$(jq -r '.digest // empty' <<<"$asset_json" | sed 's/^sha256://')"
+            asset_url="$(jq -r '.browser_download_url' <<<"$asset_json")"
+            if ! [[ "$sha256" =~ ^[a-f0-9]{64}$ ]]; then
+              echo "ERROR: existing release asset has no SHA-256 digest; refusing inaccurate registration"
+              exit 1
+            fi
+          else
+            sha256="$(sha256sum "$apk_path" | awk '{print $1}')"
+            size_bytes="$(stat -c '%s' "$apk_path")"
+            gh release create "$tag" "$apk_path" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "XNET $VERSION_NAME" \
+              --notes "$RELEASE_NOTES"
           fi
 
-          gh release create "$tag" "$apk_path" "$apk_path.sha256" "$lite_apk_path" "$lite_apk_path.sha256" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "XNET Stable $VERSION_NAME" \
-            --notes "$(printf 'XNET Android stable release %s (versionCode %s).\nCommit: %s' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SHA")"
+          payload="$(jq -n \
+            --arg version "$VERSION_NAME" \
+            --argjson version_code "$VERSION_CODE" \
+            --arg universal_url "$asset_url" \
+            --arg sha256 "$sha256" \
+            --argjson size_bytes "$size_bytes" \
+            --arg notes "$RELEASE_NOTES" \
+            --argjson mandatory "${MANDATORY:-true}" \
+            '{version:$version,version_code:$version_code,universal_url:$universal_url,sha256:$sha256,size_bytes:$size_bytes,notes:$notes,mandatory:$mandatory}')"
 
-          expected_assets="$(printf '%s\n' "$(basename "$apk_path")" "$(basename "$apk_path").sha256" "$(basename "$lite_apk_path")" "$(basename "$lite_apk_path").sha256" | LC_ALL=C sort)"
-          actual_assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
-          test "$actual_assets" = "$expected_assets"
+          curl --fail-with-body --silent --show-error \
+            --request POST "$PANEL_URL/api/internal/app-release" \
+            --header "Authorization: Bearer $XNET_RELEASE_TOKEN" \
+            --header 'Content-Type: application/json' \
+            --data "$payload" | tee registration.json
+
+          curl --fail --silent --show-error "$PANEL_URL/api/v1/app-version" > app-version.json
+          jq -e \
+            --arg version "$VERSION_NAME" \
+            --argjson version_code "$VERSION_CODE" \
+            --arg url "$asset_url" \
+            --arg sha256 "$sha256" \
+            --argjson size_bytes "$size_bytes" \
+            '.latest_version == $version and .latest_version_code == $version_code and .universal.url == $url and .universal.sha256 == $sha256 and .universal.size_bytes == $size_bytes and .lite == .universal' \
+            app-version.json >/dev/null
+          echo "Registered XNET $VERSION_NAME ($VERSION_CODE) in panel"
