@@ -85,7 +85,7 @@ jobs:
         run: |
           expected="$VPN_API_BASE_URL"
           while [[ "$expected" == */ ]]; do expected="${expected%/}"; done
-          mapfile -t build_configs < <(find app/build/generated/source/buildConfig/debug -type f -name BuildConfig.java -print)
+          mapfile -t build_configs < <(find app/build/generated/source/buildConfig/universal/debug -type f -name BuildConfig.java -print)
           if (( ${#build_configs[@]} != 1 )); then
             echo "ERROR: Expected exactly one Debug BuildConfig.java under the debug variant directory; found ${#build_configs[@]}"
             exit 1
@@ -102,7 +102,7 @@ jobs:
           if [[ -z "$version" ]]; then echo "ERROR: Could not read app versionName"; exit 1; fi
           mkdir -p dist
           apk="XNET-${version}-debug.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/$apk"
+          cp app/build/outputs/apk/universal/debug/app-universal-debug.apk "dist/$apk"
           sha256sum "dist/$apk" > "dist/$apk.sha256"
 
   publish_debug:
@@ -195,7 +195,7 @@ jobs:
         run: |
           expected="$VPN_API_BASE_URL"
           while [[ "$expected" == */ ]]; do expected="${expected%/}"; done
-          mapfile -t build_configs < <(find app/build/generated/source/buildConfig/debug -type f -name BuildConfig.java -print)
+          mapfile -t build_configs < <(find app/build/generated/source/buildConfig/universal/debug -type f -name BuildConfig.java -print)
           if (( ${#build_configs[@]} != 1 )); then
             echo "ERROR: Expected exactly one Debug BuildConfig.java under the debug variant directory; found ${#build_configs[@]}"
             exit 1
@@ -213,7 +213,7 @@ jobs:
         run: |
           mkdir -p dist
           apk="XNET-${VERSION_NAME}-debug.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/$apk"
+          cp app/build/outputs/apk/universal/debug/app-universal-debug.apk "dist/$apk"
           test -s "dist/$apk"
           sha256sum "dist/$apk" > "dist/$apk.sha256"
           sha256sum --check "dist/$apk.sha256"
