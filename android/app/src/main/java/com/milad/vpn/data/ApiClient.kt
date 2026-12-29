@@ -109,19 +109,17 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL, private 
         }
 
         val account = Account.from(j.getJSONObject("account"))
-        val accountSubscriptionUsage = subscriptionUsage
-            .singleOrNull()
-            ?.let { sub ->
-                val total = sub.totalBytes ?: 0L
-                val used = sub.usedBytes ?: 0L
-                val unlimited = total <= 0L
-                SubscriptionUsage(
-                    totalBytes = total,
-                    usedBytes = used,
-                    remainingBytes = if (unlimited) null else sub.remainingBytes,
-                    unlimited = unlimited,
-                )
-            }
+        val accountSubscriptionUsage = subscriptionUsage.takeIf { it.isNotEmpty() }?.let { subs ->
+            val total = subs.sumOf { (it.totalBytes ?: 0L).coerceAtLeast(0L) }
+            val used = subs.sumOf { (it.usedBytes ?: 0L).coerceAtLeast(0L) }
+            val unlimited = subs.any { (it.totalBytes ?: 0L) <= 0L }
+            SubscriptionUsage(
+                totalBytes = total,
+                usedBytes = used,
+                remainingBytes = if (unlimited) null else (total - used).coerceAtLeast(0L),
+                unlimited = unlimited,
+            )
+        }
 
         return account.copy(subscriptionUsage = accountSubscriptionUsage) to ConfigBundle(
             configs = list,

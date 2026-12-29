@@ -33,6 +33,34 @@ data class SubscriptionUsage(
     val daysLeft: Int? get() = null
 }
 
+data class VolumeUsage(
+    val known: Boolean,
+    val totalBytes: Long?,
+    val usedBytes: Long?,
+    val remainingBytes: Long?,
+    val unlimited: Boolean,
+    val source: String = "panel",
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("known", known)
+        .put("total_bytes", totalBytes ?: JSONObject.NULL)
+        .put("used_bytes", usedBytes ?: JSONObject.NULL)
+        .put("remaining_bytes", remainingBytes ?: JSONObject.NULL)
+        .put("unlimited", unlimited)
+        .put("source", source)
+
+    companion object {
+        fun from(j: JSONObject) = VolumeUsage(
+            known = j.optBoolean("known", false),
+            totalBytes = if (j.isNull("total_bytes")) null else j.optLong("total_bytes"),
+            usedBytes = if (j.isNull("used_bytes")) null else j.optLong("used_bytes"),
+            remainingBytes = if (j.isNull("remaining_bytes")) null else j.optLong("remaining_bytes"),
+            unlimited = j.optBoolean("unlimited", false),
+            source = j.optString("source", "panel"),
+        )
+    }
+}
+
 data class Account(
     val username: String,
     val status: String,            // ACTIVE | BLOCKED | EXPIRED | QUOTA_EXCEEDED
@@ -53,6 +81,7 @@ data class Account(
     val subscriptionUsage: SubscriptionUsage? = null,
     /** Backend account classification; unknown keeps compatibility with older servers. */
     val accountType: String = "unknown",
+    val volumeUsage: VolumeUsage? = null,
 ) {
     val isActive get() = status == "ACTIVE"
     val totalBytes: Long get() = quotaBytes
@@ -78,6 +107,7 @@ data class Account(
                 .put("remaining_bytes", it.remainingBytes ?: JSONObject.NULL).put("unlimited", it.unlimited)
         } ?: JSONObject.NULL)
         .put("account_type", accountType)
+        .put("volume_usage", volumeUsage?.toJson() ?: JSONObject.NULL)
 
     companion object {
         fun from(j: JSONObject) = Account(
@@ -104,6 +134,7 @@ data class Account(
                 )
             },
             accountType = j.optString("account_type", "unknown").takeIf { it == "free" || it == "paid" } ?: "unknown",
+            volumeUsage = j.optJSONObject("volume_usage")?.let(VolumeUsage::from),
         )
     }
 }
@@ -158,7 +189,7 @@ data class VpnConfig(
 
     companion object {
         fun from(j: JSONObject) = VpnConfig(
-            id = j.getLong("id"),
+            id = j.optLong("id"),
             name = j.optString("name"),
             country = j.optString("country"),
             protocol = j.optString("protocol"),
@@ -210,7 +241,7 @@ data class SubscriptionItemUsage(
 
     companion object {
         fun from(j: JSONObject) = SubscriptionItemUsage(
-            id = j.getLong("id"),
+            id = j.optLong("id"),
             name = j.optString("name"),
             uploadBytes = if (j.isNull("upload_bytes")) null else j.getLong("upload_bytes"),
             downloadBytes = if (j.isNull("download_bytes")) null else j.getLong("download_bytes"),
