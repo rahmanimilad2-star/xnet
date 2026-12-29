@@ -5,6 +5,7 @@ import com.milad.vpn.data.sanitizeDiagnostic
 import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.ui.cleanServerCountry
 import com.milad.vpn.ui.cleanServerDisplayName
+import com.milad.vpn.ui.serverLocation
 import com.milad.vpn.ui.isValidCardNumber
 import com.milad.vpn.ui.normalizedCardDigits
 import com.milad.vpn.ui.serverKey
@@ -75,6 +76,17 @@ class RegressionLogicTest {
         assertEquals("سرور XNET", cleanServerDisplayName("حجم باقی‌مانده: ۱۴٫۶۹ گیگ · ۹۲ روز"))
         assertEquals("سرور XNET", cleanServerDisplayName("14.69 GB remaining"))
         assertEquals("سرور XNET", cleanServerDisplayName("92 days left"))
+    }
+
+    @Test fun serverLocationOnlyShowsLocationAndFlag() {
+        assertEquals("هلند", serverLocation("Subscription 14.69 GB", "NL").title)
+        assertEquals("", serverLocation("Subscription 14.69 GB", "NL").subtitle)
+        assertEquals("آمستردام", serverLocation("Amsterdam subscription", "NL").title)
+        assertEquals("🇳🇱", serverLocation("Subscription", "Netherlands").flag)
+        assertEquals("فرانکفورت", serverLocation("🇩🇪 Frankfurt subscription", "").title)
+        assertEquals("آلمان", serverLocation("🇩🇪 Frankfurt subscription", "").subtitle)
+        assertEquals("لوکیشن XNET", serverLocation("Subscription 92 days", "").title)
+        assertFalse(serverLocation("سابسکریپشن آمستردام", "NL").title.contains("سابسکریپشن"))
     }
 
     @Test fun serverCountryIsSanitized() {
