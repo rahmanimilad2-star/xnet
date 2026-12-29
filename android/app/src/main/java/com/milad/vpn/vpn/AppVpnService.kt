@@ -642,10 +642,10 @@ class AppVpnService : VpnService() {
         }
         if (res == null) return cacheOrStop(null)
         res.getOrNull()?.let { (account, bundle) ->
-            val saved = owner.ifCurrent(generation) { Repository.session.saveConfigs(bundle, account.username) } != null
-            if (!saved) return Refresh.Stopped
+            val saved = owner.ifCurrent(generation) { Repository.session.saveConfigs(bundle, account.username) }
+                ?: return Refresh.Stopped
             Repository.publishAccount(account)
-            return Refresh.Fresh(bundle)
+            return if (saved) Refresh.Fresh(bundle) else Refresh.Cached
         }
         val failure = res.exceptionOrNull()
         val e = failure as? ApiException ?: return cacheOrStop(failure?.message)
@@ -656,7 +656,7 @@ class AppVpnService : VpnService() {
                 Refresh.Stopped
             }
             ServerSelector.RefreshKind.DENIED -> {
-                owner.ifCurrent(generation) { Repository.session.saveConfigs(ConfigBundle(emptyList(), "", ServerSelector.DEFAULT_SYNC_SECONDS)) }
+                owner.ifCurrent(generation) { Repository.session.saveConfigs(ConfigBundle(emptyList(), "", ServerSelector.DEFAULT_SYNC_SECONDS), allowEmpty = true) }
                 shutdown(e.message, e.code, generation)
                 Refresh.Stopped
             }
