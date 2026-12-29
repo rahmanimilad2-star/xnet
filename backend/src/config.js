@@ -41,6 +41,9 @@ const config = {
   telegramRelaySecret: env.TELEGRAM_RELAY_SECRET || '',
   telegramChannelId: env.TELEGRAM_CHANNEL_ID || '@xnet3',
   telegramAdminChatId: env.TELEGRAM_ADMIN_CHAT_ID || '',
+  // Dedicated CI credential for registering a finished app release. It is
+  // intentionally separate from admin/JWT secrets and has no other scope.
+  releaseRegistrationToken: env.RELEASE_REGISTRATION_TOKEN || '',
 };
 
 function validateConfig() {

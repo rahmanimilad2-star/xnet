@@ -70,6 +70,20 @@ function requireAdmin(ctx) {
   ctx.admin = admin;
 }
 
+function requireReleaseRegistration(ctx) {
+  const expected = String(config.releaseRegistrationToken || '');
+  if (expected.length < 32) {
+    throw new HttpError(503, 'RELEASE_REGISTRATION_DISABLED', 'ثبت خودکار نسخه فعال نیست');
+  }
+  const supplied = bearer(ctx.req) || '';
+  // Compare fixed-length digests so neither token length nor prefix leaks
+  // through timing. The token itself is never logged or returned.
+  const digest = (value) => crypto.createHash('sha256').update(value).digest();
+  if (!crypto.timingSafeEqual(digest(supplied), digest(expected))) {
+    throw new HttpError(401, 'UNAUTHORIZED', 'مجوز ثبت نسخه معتبر نیست');
+  }
+}
+
 function loginGuard(ctx, kind, username) {
   limiter.configure(
     settings.get('login_max_attempts'),
@@ -418,6 +432,71 @@ r.get('/api/v1/app-version', (ctx) => {
   };
 });
 
+// CI-only release registration. GitHub Actions calls this after the final
+// universal APK has been published; it mirrors universal metadata into the
+// legacy lite fields because only the universal APK is delivered now.
+r.post('/api/internal/app-release', requireReleaseRegistration, (ctx) => {
+  const version = String(ctx.body.version || '').trim();
+  const versionCode = Number(ctx.body.version_code);
+  const url = String(ctx.body.universal_url || '').trim();
+  const sha256 = String(ctx.body.sha256 || '').trim().toLowerCase();
+  const sizeBytes = Number(ctx.body.size_bytes);
+  const notes = String(ctx.body.notes || '').trim();
+  const mandatory = ctx.body.mandatory;
+
+  if (!/^\d+\.\d+\.\d+$/.test(version) ||
+      !Number.isInteger(versionCode) || versionCode < 1 ||
+      !Number.isInteger(sizeBytes) || sizeBytes < 1 ||
+      !/^[a-f0-9]{64}$/.test(sha256) ||
+      typeof mandatory !== 'boolean') {
+    throw new HttpError(400, 'VALIDATION', 'مشخصات نسخه نهایی کامل یا معتبر نیست');
+  }
+
+  const current = settings.getAll();
+  const currentCode = Number(current.app_latest_version_code) || 0;
+  if (versionCode < currentCode ||
+      (versionCode === currentCode && current.app_latest_version &&
+       current.app_latest_version !== version)) {
+    throw new HttpError(409, 'RELEASE_DOWNGRADE', 'ثبت نسخه قدیمی‌تر از نسخه فعلی مجاز نیست');
+  }
+
+  let result;
+  try {
+    result = settings.update({
+      app_latest_version: version,
+      app_latest_version_code: versionCode,
+      app_update_mandatory: mandatory,
+      app_update_universal_url: url,
+      app_update_lite_url: url,
+      app_update_universal_sha256: sha256,
+      app_update_lite_sha256: sha256,
+      app_update_universal_size_bytes: sizeBytes,
+      app_update_lite_size_bytes: sizeBytes,
+      app_update_notes: notes,
+    });
+  } catch (e) {
+    throw new HttpError(400, 'VALIDATION', e.message);
+  }
+  audit('ci:github-actions', 'app_release.registered', `app:${version}`, {
+    version,
+    version_code: versionCode,
+    mandatory,
+    size_bytes: sizeBytes,
+  }, ctx.ip);
+  return {
+    ok: true,
+    latest_version: result.settings.app_latest_version,
+    latest_version_code: result.settings.app_latest_version_code,
+    mandatory: result.settings.app_update_mandatory,
+    universal: {
+      url: result.settings.app_update_universal_url,
+      sha256: result.settings.app_update_universal_sha256,
+      size_bytes: result.settings.app_update_universal_size_bytes,
+    },
+    notes: result.settings.app_update_notes,
+  };
+});
+
 // Public purchase catalogue: prices + card-to-card details set by admin in panel.
 r.get('/api/v1/plans', (ctx) => {
   // Contains the live payment card/price: never serve a stale cached copy.
@@ -694,6 +773,16 @@ r.put('/api/admin/settings', requireAdmin, (ctx) => {
     'payment_card_number',
     'payment_card_holder',
     'support_telegram',
+    'app_latest_version',
+    'app_latest_version_code',
+    'app_update_mandatory',
+    'app_update_universal_url',
+    'app_update_lite_url',
+    'app_update_universal_sha256',
+    'app_update_lite_sha256',
+    'app_update_universal_size_bytes',
+    'app_update_lite_size_bytes',
+    'app_update_notes',
   ];
 
   const values = {};
