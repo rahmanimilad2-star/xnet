@@ -950,3 +950,22 @@ label{color:#b7c9d8}
   .settings-integrations .btn:last-child{grid-column:1/-1}
   .settings-grid .card{padding:16px}
 }
+
+/* Editable purchase plans */
+#purchase-settings-form{grid-column:1/-1}
+.purchase-editor{margin-top:18px;padding-top:16px;border-top:1px solid rgba(64,99,123,.22)}
+.purchase-editor-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:16px 0 10px}
+.purchase-editor-head .hint{margin-top:4px}
+.purchase-plan-row,.custom-duration-row{display:grid;gap:10px;align-items:end;padding:13px;margin-bottom:10px;border:1px solid var(--border);border-radius:12px;background:var(--panel-2)}
+.purchase-plan-row{grid-template-columns:minmax(170px,1.5fr) repeat(5,minmax(105px,1fr)) auto auto auto}
+.custom-duration-row{grid-template-columns:repeat(3,minmax(130px,1fr)) auto auto}
+.purchase-plan-row label,.custom-duration-row label{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12px;color:var(--muted)}
+.purchase-plan-row input,.purchase-plan-row select,.custom-duration-row input{width:100%;min-width:0}
+.purchase-check{flex-direction:row!important;align-items:center;white-space:nowrap;padding-bottom:9px}
+.purchase-check input{width:auto}
+@media(max-width:1100px){.purchase-plan-row{grid-template-columns:repeat(3,minmax(0,1fr))}.custom-duration-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.purchase-editor-head{flex-direction:column}.purchase-editor-head .btn{width:100%}.purchase-plan-row,.custom-duration-row{grid-template-columns:1fr 1fr}.purchase-plan-row label:first-child{grid-column:1/-1}}
+
+/* Current XNET hexagon identity */
+.brand-mark{background:#181d26;border:1px solid rgba(37,189,242,.28);box-shadow:0 8px 24px rgba(37,189,242,.16)}
+.brand-mark img{object-fit:cover}

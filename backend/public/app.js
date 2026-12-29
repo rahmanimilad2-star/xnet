@@ -945,10 +945,32 @@
   pages.settings = async () => {
     const r = await api('GET', '/api/admin/settings');
     const s = r.settings || {};
-    let purchase = { plans: [], payment: {} };
-    try { purchase = await api('GET', '/api/v1/plans'); } catch {}
-    const fmtToman = (n) => Number(n || 0).toLocaleString('fa-IR');
-    const plansHtml = (purchase.plans || []).map((pl) => `<div class="hint">${esc(pl.title_fa)} — ${fmtToman(pl.price_toman)} تومان</div>`).join('');
+    let purchase = { plans: [], custom_durations: [] };
+    try { purchase = await api('GET', '/api/admin/purchase-plans'); } catch {}
+    const planRowHtml = (pl = {}) => {
+      const months = pl.duration_days && pl.duration_days % 30 === 0;
+      const durationValue = months ? pl.duration_days / 30 : (pl.duration_days || 30);
+      return `<div class="purchase-plan-row" data-plan-row data-plan-id="${esc(pl.id || '')}">
+        <label>نام اشتراک<input data-plan-field="name" value="${esc(pl.name || pl.title_fa || '')}" maxlength="80" placeholder="مثلاً ویژه ۱ ماهه"></label>
+        <label>حجم (گیگ)<input data-plan-field="quota_gb" type="number" min="1" max="100000" step="1" value="${esc(pl.quota_gb ?? 20)}" ${pl.unlimited ? 'disabled' : ''}></label>
+        <label>مدت<input data-plan-field="duration_value" type="number" min="0.1" max="3650" step="0.1" value="${esc(durationValue)}"></label>
+        <label>واحد مدت<select data-plan-field="duration_unit"><option value="months" ${months ? 'selected' : ''}>ماه</option><option value="days" ${months ? '' : 'selected'}>روز</option></select></label>
+        <label>قیمت (تومان)<input data-plan-field="price_toman" type="number" min="0" max="1000000000000" step="1" value="${esc(pl.price_toman ?? 0)}"></label>
+        <label>ترتیب نمایش<input data-plan-field="sort_order" type="number" min="-10000" max="10000" step="1" value="${esc(pl.sort_order ?? 0)}"></label>
+        <label class="purchase-check"><input data-plan-field="active" type="checkbox" ${pl.active === false ? '' : 'checked'}> فعال در اپ</label>
+        <label class="purchase-check"><input data-plan-field="unlimited" type="checkbox" ${pl.unlimited ? 'checked' : ''}> نامحدود</label>
+        <button class="btn danger sm" type="button" data-delete-plan>حذف پلن</button>
+      </div>`;
+    };
+    const durationRowHtml = (d = {}) => `<div class="custom-duration-row" data-duration-row>
+        <label>مدت (روز)<input data-duration-field="duration_days" type="number" min="1" max="3650" step="1" value="${esc(d.duration_days || 30)}"></label>
+        <label>ضریب قیمت (درصد)<input data-duration-field="multiplier_percent" type="number" min="1" max="10000" step="1" value="${esc(d.multiplier_percent || 100)}"></label>
+        <label>ترتیب<input data-duration-field="sort_order" type="number" min="-10000" max="10000" step="1" value="${esc(d.sort_order ?? 0)}"></label>
+        <label class="purchase-check"><input data-duration-field="active" type="checkbox" ${d.active === false ? '' : 'checked'}> فعال</label>
+        <button class="btn danger sm" type="button" data-delete-duration>حذف مدت</button>
+      </div>`;
+    const plansHtml = (purchase.plans || []).map(planRowHtml).join('');
+    const durationsHtml = (purchase.custom_durations || []).map(durationRowHtml).join('');
 
     const checked = (v) => v ? 'checked' : '';
 
@@ -1100,7 +1122,17 @@
               <input name="support_telegram" class="ltr" value="${esc(s.support_telegram || '@rahmani208')}">
             </label>
           </div>
-          <div style="margin-top:10px"><strong>پلن‌های فعال</strong>${plansHtml || '<div class="hint">—</div>'}</div>
+          <div class="purchase-editor">
+            <div class="purchase-editor-head"><div><strong>پلن‌های اشتراک</strong><div class="hint">نام، حجم، مدت، قیمت، فعال‌بودن و ترتیب هر پلن را تغییر بده؛ بعد از ذخیره، اپ همان‌ها را نشان می‌دهد.</div></div>
+            <button class="btn sm" type="button" id="add-purchase-plan">افزودن پلن</button></div>
+            <div id="purchase-plan-rows">${plansHtml}</div>
+            <div class="purchase-editor-head"><div><strong>قیمت مدت حجم دلخواه</strong><div class="hint">فرمول: حجم × قیمت هر گیگ × ضریب مدت. مثلاً ضریب ۲۰۰٪ یعنی دو برابر قیمت یک‌ماهه.</div></div>
+            <button class="btn sm" type="button" id="add-custom-duration">افزودن مدت</button></div>
+            <div id="custom-duration-rows">${durationsHtml}</div>
+            <p class="error" id="purchase-plans-error"></p>
+            <div class="form-actions"><button class="btn primary" type="button" id="save-purchase-plans">ذخیره پلن‌ها و قیمت مدت</button></div>
+            <div class="hint">دکمه «ذخیره تنظیمات» پایین صفحه، قیمت هر گیگ و کارت را ذخیره می‌کند؛ پلن‌ها با دکمه بالا ذخیره می‌شوند.</div>
+          </div>
         </form>
 
         <form class="card card-pad" id="pw-form">
@@ -1208,6 +1240,75 @@
       }
     });
 
+
+    const purchaseForm = $('#purchase-settings-form');
+    purchaseForm?.addEventListener('click', (e) => {
+      const deletePlan = e.target.closest('[data-delete-plan]');
+      if (deletePlan) { if (confirm('این پلن حذف شود؟')) deletePlan.closest('[data-plan-row]')?.remove(); return; }
+      const deleteDuration = e.target.closest('[data-delete-duration]');
+      if (deleteDuration) { if (confirm('این مدت حذف شود؟')) deleteDuration.closest('[data-duration-row]')?.remove(); }
+    });
+    purchaseForm?.addEventListener('change', (e) => {
+      if (e.target.matches('[data-plan-field="unlimited"]')) {
+        const quota = e.target.closest('[data-plan-row]')?.querySelector('[data-plan-field="quota_gb"]');
+        if (quota) quota.disabled = e.target.checked;
+      }
+    });
+    $('#add-purchase-plan')?.addEventListener('click', () => {
+      const rows = $$('[data-plan-row]', purchaseForm);
+      $('#purchase-plan-rows').insertAdjacentHTML('beforeend', planRowHtml({
+        name: 'پلن جدید', quota_gb: 20, duration_days: 30, price_toman: 300000,
+        active: true, sort_order: (rows.length + 1) * 10,
+      }));
+    });
+    $('#add-custom-duration')?.addEventListener('click', () => {
+      const rows = $$('[data-duration-row]', purchaseForm);
+      $('#custom-duration-rows').insertAdjacentHTML('beforeend', durationRowHtml({
+        duration_days: 30, multiplier_percent: 100, active: true, sort_order: (rows.length + 1) * 10,
+      }));
+    });
+    $('#save-purchase-plans')?.addEventListener('click', async () => {
+      const button = $('#save-purchase-plans');
+      const error = $('#purchase-plans-error');
+      error.textContent = '';
+      const field = (row, name) => row.querySelector(`[data-plan-field="${name}"]`);
+      const plans = $$('[data-plan-row]', purchaseForm).map((row) => {
+        const durationValue = Number(field(row, 'duration_value').value);
+        const unit = field(row, 'duration_unit').value;
+        return {
+          id: row.dataset.planId || undefined,
+          name: field(row, 'name').value.trim(),
+          quota_gb: field(row, 'unlimited').checked ? null : Number(field(row, 'quota_gb').value),
+          duration_days: unit === 'months' ? Math.round(durationValue * 30) : Math.round(durationValue),
+          price_toman: Number(field(row, 'price_toman').value),
+          sort_order: Number(field(row, 'sort_order').value),
+          active: field(row, 'active').checked,
+          unlimited: field(row, 'unlimited').checked,
+        };
+      });
+      const custom_durations = $$('[data-duration-row]', purchaseForm).map((row) => {
+        const dField = (name) => row.querySelector(`[data-duration-field="${name}"]`);
+        return {
+          duration_days: Number(dField('duration_days').value),
+          multiplier_percent: Number(dField('multiplier_percent').value),
+          sort_order: Number(dField('sort_order').value),
+          active: dField('active').checked,
+        };
+      });
+      try {
+        button.disabled = true;
+        button.textContent = 'در حال ذخیره…';
+        const saved = await api('PUT', '/api/admin/purchase-plans', { plans, custom_durations });
+        $('#purchase-plan-rows').innerHTML = (saved.plans || []).map(planRowHtml).join('');
+        $('#custom-duration-rows').innerHTML = (saved.custom_durations || []).map(durationRowHtml).join('');
+        toast('پلن‌ها ذخیره شدند و در اپ به‌روز می‌شوند');
+        button.textContent = 'ذخیره شد ✓';
+        window.setTimeout(() => { if (button.isConnected) button.textContent = 'ذخیره پلن‌ها و قیمت مدت'; }, 1800);
+      } catch (err) {
+        error.textContent = err.message;
+        button.textContent = 'ذخیره پلن‌ها و قیمت مدت';
+      } finally { button.disabled = false; }
+    });
 
     $('#pw-form').addEventListener('submit', async (e) => {
       e.preventDefault();
