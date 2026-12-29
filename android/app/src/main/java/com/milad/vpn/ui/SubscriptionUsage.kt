@@ -5,7 +5,7 @@ import com.milad.vpn.data.Account
 /**
  * Display mapping for the Home "subscription usage" card.
  * The backend is the only authority: used_bytes, quota_bytes, remaining_bytes, unlimited, usage_known,
- * expires_at, days_left and status come from /api/v1/configs (/api/v1/account) and are shown as-is.
+ * volume_usage comes from /api/v1/configs (/api/v1/account) and is shown as-is; expiry is not shown.
  * For subscription-only users (usage_known = false) the backend may add account.subscription_userinfo
  * (display only, never status). No clock, no subtraction, no per-config sums here.
  */
@@ -27,14 +27,28 @@ object SubscriptionUsage {
         data class DaysLeft(val days: Int) : Time
     }
 
-    fun volume(acc: Account): Volume = when {
-        // Panel doesn't measure this user: show the backend's upstream Subscription-Userinfo values if it sent them.
-        !acc.usageKnown -> acc.subscriptionUserinfo?.let { u ->
-            if (u.unlimited) Volume.Unlimited(u.usedBytes)
-            else u.remainingBytes?.let { Volume.Limited(u.usedBytes, u.totalBytes, it) }
-        } ?: Volume.Unknown
-        acc.unlimited -> Volume.Unlimited(acc.usedBytes)
-        else -> acc.remainingBytes?.let { Volume.Limited(acc.usedBytes, acc.quotaBytes, it) } ?: Volume.Unknown
+    fun volume(acc: Account): Volume {
+        acc.volumeUsage?.let { usage ->
+            if (!usage.known) return Volume.Unknown
+            val used = usage.usedBytes ?: return Volume.Unknown
+            if (usage.unlimited) return Volume.Unlimited(used)
+            val total = usage.totalBytes ?: return Volume.Unknown
+            val remaining = usage.remainingBytes ?: return Volume.Unknown
+            return Volume.Limited(used, total, remaining)
+        }
+        // Compatibility with an older backend/cache.
+        acc.subscriptionUsage?.let { usage ->
+            return if (usage.unlimited) Volume.Unlimited(usage.usedBytes)
+            else usage.remainingBytes?.let { Volume.Limited(usage.usedBytes, usage.totalBytes, it) } ?: Volume.Unknown
+        }
+        return when {
+            !acc.usageKnown -> acc.subscriptionUserinfo?.let { u ->
+                if (u.unlimited) Volume.Unlimited(u.usedBytes)
+                else u.remainingBytes?.let { Volume.Limited(u.usedBytes, u.totalBytes, it) }
+            } ?: Volume.Unknown
+            acc.unlimited -> Volume.Unlimited(acc.usedBytes)
+            else -> acc.remainingBytes?.let { Volume.Limited(acc.usedBytes, acc.quotaBytes, it) } ?: Volume.Unknown
+        }
     }
 
     /** From the backend's expires_at / days_left / status. days_left is max(0, ceil(...)) on the server, so 0 = expired. */
