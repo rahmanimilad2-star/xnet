@@ -61,8 +61,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.text.NumberFormat
 import java.util.Locale
 
-private fun toman(n: Long?): String =
-    if (n == null) "—" else NumberFormat.getNumberInstance(Locale("fa", "IR")).format(n)
+private val faNumberFormat: NumberFormat by lazy { NumberFormat.getNumberInstance(Locale("fa", "IR")) }
+private fun toman(n: Long?): String = if (n == null) "—" else faNumberFormat.format(n)
 
 private fun durationLabel(days: Int, english: Boolean): String =
     if (days % 30 == 0) {
@@ -108,7 +108,7 @@ internal fun validSupportHandle(raw: String): String {
 private enum class OrderState { IDLE, SENDING, SENT, FAILED, GUEST }
 
 /** Instant first frame: known owner pricing/quick plans render before any network reply. */
-private fun defaultPlans() = PlansResponse(
+private val defaultPlansCache: PlansResponse by lazy { PlansResponse(
     pricePerGbToman = 15_000,
     plans = listOf(
         PurchasePlan("gb20-1m", "۲۰ گیگ — ۱ ماهه", 20, 30, false, 300_000, sortOrder = 10),
@@ -116,7 +116,8 @@ private fun defaultPlans() = PlansResponse(
         PurchasePlan("gb60-2m", "۶۰ گیگ — ۲ ماهه", 60, 60, false, 900_000, sortOrder = 30),
     ),
     payment = PaymentInfo("card_to_card", "", "", "@rahmani208", false, ""),
-)
+) }
+private fun defaultPlans(): PlansResponse = defaultPlansCache
 
 @Composable
 private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
@@ -160,7 +161,7 @@ private fun PurchaseSummaryRow(label: String, value: String) {
 @Composable
 fun PurchaseScreen(english: Boolean) {
     var data by remember { mutableStateOf(Repository.cachedPlans ?: defaultPlans()) }
-    var refreshing by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
     // Cached/default pricing is display-only: continuing requires a live refresh
     // in this visit, so a stale price can never be paid against.
@@ -196,7 +197,12 @@ fun PurchaseScreen(english: Boolean) {
         }
         refreshing = false
     }
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        // Cached/default catalogue paints instantly; network + spinner start
+        // after the page transition so they cannot steal its first frames.
+        delay(if (reduced) 60 else 320)
+        refresh()
+    }
     LaunchedEffect(volumeGb, durationDays, selectedPlanId) {
         if (orderState != OrderState.SENDING) orderState = OrderState.IDLE
         copied = false; paymentOpen = false
@@ -206,7 +212,7 @@ fun PurchaseScreen(english: Boolean) {
     LaunchedEffect(paymentOpen) {
         if (paymentOpen) {
             // Bring the payment block into view: status? + volume + duration + summary precede it.
-            val paymentIndex = (if (refreshing || loadFailed) 1 else 0) + 4
+            val paymentIndex = (if (loadFailed) 1 else 0) + 4
             if (reduced) listState.scrollToItem(paymentIndex)
             else listState.animateScrollToItem(paymentIndex)
         } else copied = false
@@ -257,8 +263,8 @@ fun PurchaseScreen(english: Boolean) {
         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (refreshing || loadFailed) {
-            item(key = "status") {
+        if (loadFailed) {
+            item(key = "status", contentType = "status") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (refreshing) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = accentText())
@@ -280,7 +286,7 @@ fun PurchaseScreen(english: Boolean) {
             }
         }
 
-        item(key = "plans") {
+        item(key = "plans", contentType = "plans") {
             Text(
                 if (english) "Subscription plans" else "پلن‌های اشتراک",
                 color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold,
@@ -310,7 +316,7 @@ fun PurchaseScreen(english: Boolean) {
                             shape = XnetCardShape,
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                            shadowElevation = if (selected) 5.dp else 1.dp,
+                            shadowElevation = if (selected) 2.dp else 0.dp,
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -338,7 +344,7 @@ fun PurchaseScreen(english: Boolean) {
             }
         }
 
-        item(key = "volume") {
+        item(key = "volume", contentType = "volume") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 XnetLogo(size = 38.dp, borderColor = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(Modifier.width(10.dp))
@@ -353,7 +359,7 @@ fun PurchaseScreen(english: Boolean) {
             Spacer(Modifier.height(10.dp))
             Surface(
                 Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF123A63), Color(0xFF20232B), Color(0xFF12352B))), XnetCardShape), shape = XnetCardShape,
-                color = Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 8.dp,
+                color = Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 2.dp,
             ) {
                 Row(
                     Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -370,7 +376,7 @@ fun PurchaseScreen(english: Boolean) {
                             targetState = volumeGb,
                             transitionSpec = {
                                 if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                else (slideInVertically(spring(dampingRatio = 0.82f, stiffness = 460f)) { it / 2 } + fadeIn(tween(150))) togetherWith
+                                else (slideInVertically(tween(140)) { it / 2 } + fadeIn(tween(150))) togetherWith
                                     (slideOutVertically(tween(130)) { -it / 2 } + fadeOut(tween(120)))
                             },
                             label = "volume",
@@ -432,7 +438,7 @@ fun PurchaseScreen(english: Boolean) {
             )
         }
 
-        item(key = "duration") {
+        item(key = "duration", contentType = "duration") {
             Text(if (english) "Custom duration" else "مدت حجم دلخواه", color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Surface(
@@ -467,8 +473,8 @@ fun PurchaseScreen(english: Boolean) {
             }
         }
 
-        item(key = "summary") {
-          Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 5.dp) {
+        item(key = "summary", contentType = "summary") {
+          Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 2.dp) {
            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             PurchaseSummaryRow(
                 if (english) "Plan" else "پلن",
@@ -491,7 +497,7 @@ fun PurchaseScreen(english: Boolean) {
                 targetState = price,
                 transitionSpec = {
                     if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    else (slideInVertically(spring(dampingRatio = 0.82f, stiffness = 440f)) { it / 2 } + fadeIn(tween(160))) togetherWith
+                    else (slideInVertically(tween(140)) { it / 2 } + fadeIn(tween(160))) togetherWith
                         (slideOutVertically(tween(140)) { -it / 2 } + fadeOut(tween(130)))
                 },
                 label = "price",
@@ -537,8 +543,8 @@ fun PurchaseScreen(english: Boolean) {
         }
 
         if (paymentOpen) {
-            item(key = "payment") {
-                Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 6.dp) {
+            item(key = "payment", contentType = "payment") {
+                Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 2.dp) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (english) "Card-to-card payment" else "پرداخت کارت‌به‌کارت", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                     // Order result is always stated; failure offers an explicit retry,

@@ -1045,23 +1045,27 @@ fun MainScaffold(
                         ) {
                                 val pageReducedMotion = LocalReducedMotion.current
                                 val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                                AnimatedContent(
-                                    targetState = tab,
-                                    transitionSpec = {
-                                        if (pageReducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                        else {
-                                            val forward = targetState > initialState
-                                            // Tabs run right-to-left in RTL: forward enters from the left.
-                                            val sign = if (forward xor rtl) 1 else -1
-                                            (slideInHorizontally(spring(dampingRatio = 0.92f, stiffness = 300f)) { sign * it / 8 } +
-                                                fadeIn(tween(240)) + scaleIn(spring(dampingRatio = 0.88f, stiffness = 420f), initialScale = 0.985f)) togetherWith
-                                                (slideOutHorizontally(tween(220)) { -sign * it / 11 } +
-                                                    fadeOut(tween(150)) + scaleOut(tween(170), targetScale = 0.99f))
-                                        }
-                                    },
-                                    label = "pageTransition",
-                                ) { currentTab ->
-                                when (currentTab) {
+                                val density = LocalDensity.current
+                                var previousTab by remember { mutableIntStateOf(tab) }
+                                val forward = tab >= previousTab
+                                val pageSign = if (forward xor rtl) 1f else -1f
+                                val pageProgress = remember(tab) { Animatable(if (pageReducedMotion) 1f else 0f) }
+                                LaunchedEffect(tab) {
+                                    if (!pageReducedMotion) pageProgress.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
+                                }
+                                SideEffect { previousTab = tab }
+                                // Only the destination is composed. AnimatedContent kept the
+                                // heavy outgoing Servers LazyColumn alive beside Purchase
+                                // for the whole spring/scale transition, causing the lag.
+                                key(tab) {
+                                    Box(
+                                        Modifier.fillMaxSize().graphicsLayer {
+                                            val progress = pageProgress.value
+                                            alpha = 0.35f + 0.65f * progress
+                                            translationX = pageSign * (1f - progress) * with(density) { 24.dp.toPx() }
+                                        },
+                                    ) {
+                                when (tab) {
                                     0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 3 }, announcements = ui.announcements, onOpenSettings = { drawerScope.launch { drawerState.open() } }) { vm.toggle(onStartVpn) }
                                     1 -> ServersScreen(
                                         ui, english, vm::selectConfig,
@@ -1083,6 +1087,7 @@ fun MainScaffold(
                                         onLogout = vm::logout,
                                     )
                                 }
+                                    }
                                 }
                         }
                     }
@@ -2593,7 +2598,9 @@ fun ServersScreen(
     }
     // A malformed/legacy cache can contain repeated IDs. Keep rendering deterministic
     // and provide a unique Bundle-saveable key for every visible row.
-    val serverConfigs = ui.configs.distinctBy { it.id to it.outbound }
+    val serverConfigs = remember(ui.configs) { ui.configs.distinctBy { it.id to it.outbound } }
+    val serverKeys = remember(serverConfigs) { serverConfigs.associateWith { serverKey(it) } }
+    val serverLocations = remember(serverConfigs, english) { serverConfigs.associateWith { serverLocation(it.name, it.country, english) } }
     val connectedConfig = serverConfigs.firstOrNull { it.id == connectedId }
     val serverListState = rememberLazyListState()
     val compact = LocalXnetCompact.current
@@ -2613,32 +2620,37 @@ fun ServersScreen(
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { pingJob?.cancel() } }
 
+    fun keyOf(config: VpnConfig): String = serverKeys[config] ?: serverKey(config)
     fun isFavorite(config: VpnConfig): Boolean =
-        serverKey(config) in favorites || legacyServerKey(config) in favorites
+        keyOf(config) in favorites || legacyServerKey(config) in favorites
 
     val needle = normalizeDigits(query.trim()).lowercase(Locale.ROOT)
-    val filtered = if (needle.isEmpty()) serverConfigs else serverConfigs.filter { c ->
-        serverLocation(c.name, c.country, english).let { needle in it.title.lowercase(Locale.ROOT) || needle in it.subtitle.lowercase(Locale.ROOT) || needle in it.countryCode.lowercase(Locale.ROOT) }
-    }
-    val visibleConfigs = when (sort) {
-        ServerSort.DEFAULT -> filtered
-        ServerSort.FASTEST -> filtered.sortedWith(
-            compareBy<VpnConfig> { pingResults[serverKey(it)]?.takeIf { ms -> ms > 0 } ?: Long.MAX_VALUE }
-                .thenBy { it.priority }
-                .thenBy { it.name.lowercase(Locale.ROOT) },
-        )
-        ServerSort.FAVORITES -> filtered.sortedByDescending { isFavorite(it) }
-        ServerSort.NAME -> filtered.sortedBy {
-            serverLocation(it.name, it.country, english).title.lowercase(Locale.ROOT)
+    // Location parsing and SHA-256 keys are precomputed once per config list;
+    // filtering/sorting no longer repeats regex + hashing on every frame.
+    val visibleConfigs by remember(serverConfigs, serverLocations, needle, sort, favorites) {
+        derivedStateOf {
+            val filtered = if (needle.isEmpty()) serverConfigs else serverConfigs.filter { c ->
+                serverLocations[c]!!.let { needle in it.title.lowercase(Locale.ROOT) || needle in it.subtitle.lowercase(Locale.ROOT) || needle in it.countryCode.lowercase(Locale.ROOT) }
+            }
+            when (sort) {
+                ServerSort.DEFAULT -> filtered
+                ServerSort.FASTEST -> filtered.sortedWith(
+                    compareBy<VpnConfig> { pingResults[keyOf(it)]?.takeIf { ms -> ms > 0 } ?: Long.MAX_VALUE }
+                        .thenBy { it.priority }
+                        .thenBy { it.name.lowercase(Locale.ROOT) },
+                )
+                ServerSort.FAVORITES -> filtered.sortedByDescending { isFavorite(it) }
+                ServerSort.NAME -> filtered.sortedBy { serverLocations[it]!!.title.lowercase(Locale.ROOT) }
+                ServerSort.COUNTRY -> filtered.sortedWith(
+                    compareBy<VpnConfig> { serverLocations[it]!!.subtitle.lowercase(Locale.ROOT) }
+                        .thenBy { serverLocations[it]!!.title.lowercase(Locale.ROOT) },
+                )
+            }
         }
-        ServerSort.COUNTRY -> filtered.sortedWith(
-            compareBy<VpnConfig> { serverLocation(it.name, it.country, english).subtitle.lowercase(Locale.ROOT) }
-                .thenBy { serverLocation(it.name, it.country, english).title.lowercase(Locale.ROOT) },
-        )
     }
 
     fun toggleFavorite(config: VpnConfig) {
-        val key = serverKey(config)
+        val key = keyOf(config)
         val next = if (isFavorite(config)) {
             favorites - key - legacyServerKey(config)
         } else favorites + key
@@ -2659,8 +2671,8 @@ fun ServersScreen(
         pinging = true
         pingDone = 0
         pingTotal = targets.size
-        pingTargets = targets.mapTo(mutableSetOf()) { serverKey(it) }
-        targets.forEach { pingResults.remove(serverKey(it)) }
+        pingTargets = targets.mapTo(mutableSetOf()) { keyOf(it) }
+        targets.forEach { pingResults.remove(keyOf(it)) }
         pingJob = scope.launch {
             try {
                 val gate = Semaphore(6)
@@ -2675,7 +2687,7 @@ fun ServersScreen(
                                 ensureActive()
                                 withContext(Dispatchers.Main) {
                                     if (generation == pingGeneration) {
-                                        pingResults[serverKey(config)] = delay?.ms?.takeIf { it > 0 } ?: -1L
+                                        pingResults[keyOf(config)] = delay?.ms?.takeIf { it > 0 } ?: -1L
                                         pingDone++
                                     }
                                 }
@@ -2783,18 +2795,18 @@ fun ServersScreen(
             AutoConnectionCard(
                 english = english, selected = ui.selectedConfigId < 0,
                 active = connectedId != null && ui.selectedConfigId < 0,
-                viaName = connectedConfig?.let { serverLocation(it.name, it.country, english).title },
+                viaName = connectedConfig?.let { serverLocations[it]?.title },
                 cardSurface = serversCardSurface,
             ) { onSelect(-1) }
         }
         itemsIndexed(
             items = visibleConfigs,
-            key = { _, config -> serverKey(config) },
+            key = { _, config -> keyOf(config) },
             contentType = { _, _ -> "server" },
         ) { _, c ->
-            val key = serverKey(c)
+            val key = keyOf(c)
             val probed = pingResults[key]
-            val loc = serverLocation(c.name, c.country, english)
+            val loc = serverLocations[c]!!
             ServerRow(
                 flag = loc.flag,
                 title = loc.title,
