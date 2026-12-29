@@ -100,11 +100,24 @@ test('unmapped account with no stored counters reports usage as unknown', () => 
   assert.equal(account.download_bytes, 0);
 });
 
-test('user account view hides remaining volume and days', () => {
+test('user account view exposes only volume usage, without expiry or days', () => {
   const user = makeUser('user-safe-view');
   const stored = db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
   const account = accountView(stored);
   assert.equal(account.status, 'ACTIVE');
   for (const k of ['quota_bytes','used_bytes','remaining_bytes','expires_at','days_left']) assert.equal(k in account, false, k);
   assert.equal(account.subscription_userinfo, null);
+  assert.deepEqual(account.volume_usage, { known: false, total_bytes: null, used_bytes: null, remaining_bytes: null, unlimited: false, source: 'panel' });
+});
+
+
+test('mapped user account view exposes PasarGuard volume without expiry', () => {
+  const user = db.prepare("SELECT * FROM users WHERE username='mapped-active'").get();
+  const account = accountView(user);
+  assert.deepEqual(account.volume_usage, {
+    known: true, total_bytes: 10 * 1024 ** 3, used_bytes: 3 * 1024 ** 3,
+    remaining_bytes: 7 * 1024 ** 3, unlimited: false, source: 'pasarguard',
+  });
+  assert.equal('expires_at' in account, false);
+  assert.equal('days_left' in account, false);
 });

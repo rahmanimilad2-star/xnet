@@ -94,10 +94,14 @@ test('refresh stores userinfo; account exposes backend-computed values; status/q
   const a = (await call('GET', '/api/v1/account', { auth: token })).body.account;
   assert.equal(a.subscription_userinfo, null);
   for (const k of ['quota_bytes', 'used_bytes', 'remaining_bytes', 'expires_at', 'days_left']) assert.equal(k in a, false, k);
+  assert.deepEqual(a.volume_usage, { known: true, total_bytes: 20 * GB, used_bytes: 4 * GB, remaining_bytes: 16 * GB, unlimited: false, source: 'subscription' });
   assert.equal(a.status, before.status);
   // also delivered in /configs account
   const c = await call('GET', '/api/v1/configs', { auth: token });
   assert.equal(c.status, 200); assert.equal(c.body.account.subscription_userinfo, null);
+  assert.equal(c.body.account.volume_usage.remaining_bytes, 16 * GB);
+  assert.equal('name' in c.body.subscription_usage[0], false);
+  assert.equal('expire_at' in c.body.subscription_usage[0], false);
 });
 
 test('scheduled sync refreshes a single-user subscription and its usage without an app request', async () => {
@@ -168,7 +172,7 @@ test('panel still governs: panel expiry -> EXPIRED even though upstream says unl
   assert.equal((await call('GET', '/api/v1/configs', { auth: token })).status, 200);
 });
 
-test('a subscription shared by several users, or several subscriptions: nothing is exposed', async () => {
+test('shared subscription is not exposed; exclusively-owned subscriptions are summed for volume only', async () => {
   const a = await makeUser('user_sb', 10, 30); const b = await makeUser('user_sc', 10, 30);
   await addSub('shared', [a, b]);
   header = userinfo({ up: 1, down: 1, total: 10, expire: 0 });
@@ -179,7 +183,9 @@ test('a subscription shared by several users, or several subscriptions: nothing 
   const td = await login('user_sd');
   assert.equal((await call('POST', '/api/v1/subscriptions/refresh', { auth: td })).status, 200);
   assert.equal(getDb().prepare('SELECT COUNT(*) n FROM subscription_userinfo WHERE user_id=?').get(d).n, 2);
-  assert.equal((await call('GET', '/api/v1/account', { auth: td })).body.account.subscription_userinfo, null);
+  const accountD = (await call('GET', '/api/v1/account', { auth: td })).body.account;
+  assert.equal(accountD.subscription_userinfo, null);
+  assert.deepEqual(accountD.volume_usage, { known: true, total_bytes: 20, used_bytes: 4, remaining_bytes: 16, unlimited: false, source: 'subscription' });
 });
 
 test('legacy XUI email no longer marks traffic as measured; upstream usage stays display-only', async () => {
@@ -190,7 +196,8 @@ test('legacy XUI email no longer marks traffic as measured; upstream usage stays
   header = userinfo({ up: 1, down: 2, total: 100, expire: 0 });
   assert.equal((await call('POST', '/api/v1/subscriptions/refresh', { auth: t })).status, 200);
   const a = (await call('GET', '/api/v1/account', { auth: t })).body.account;
-  assert.equal(a.usage_known, false);
+  assert.equal(a.usage_known, true);
+  assert.deepEqual(a.volume_usage, { known: true, total_bytes: 100, used_bytes: 3, remaining_bytes: 97, unlimited: false, source: 'subscription' });
   assert.equal('used_bytes' in a, false);
   assert.equal(a.subscription_userinfo, null);
 });
