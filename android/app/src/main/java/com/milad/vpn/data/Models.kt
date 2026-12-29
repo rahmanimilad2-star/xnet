@@ -25,7 +25,13 @@ data class SubscriptionUsage(
     val usedBytes: Long,
     val remainingBytes: Long?,
     val unlimited: Boolean,
-)
+) {
+    // Compatibility aliases for older UI/API call sites. These are internal
+    // model values only; remaining volume/days are not rendered to users.
+    val isActive: Boolean get() = unlimited || totalBytes <= 0L || usedBytes < totalBytes
+    val expiryDate: Long? get() = null
+    val daysLeft: Int? get() = null
+}
 
 data class Account(
     val username: String,
@@ -49,6 +55,8 @@ data class Account(
     val accountType: String = "unknown",
 ) {
     val isActive get() = status == "ACTIVE"
+    val totalBytes: Long get() = quotaBytes
+    val expiryDate: Long? get() = expiresAt
 
     fun toJson(): JSONObject = JSONObject()
         .put("username", username)
@@ -110,6 +118,9 @@ data class SubscriptionUserinfo(
     val daysLeft: Int?,
     val updatedAt: Long?,
 ) {
+    val expiryDate: Long? get() = expireAt
+    val isActive: Boolean get() = daysLeft?.let { it > 0 } ?: true
+
     fun toJson(): JSONObject = JSONObject()
         .put("used_bytes", usedBytes)
         .put("total_bytes", totalBytes)
@@ -180,6 +191,14 @@ data class SubscriptionItemUsage(
             return (total - used).coerceAtLeast(0L)
         }
 
+    val expiryDate: Long? get() = expireAt
+    val daysLeft: Int?
+        get() = expireAt?.let { expiry ->
+            val remainingMs = expiry - System.currentTimeMillis()
+            if (remainingMs <= 0L) 0 else ((remainingMs + 86_399_999L) / 86_400_000L).toInt()
+        }
+    val isActive: Boolean get() = daysLeft?.let { it > 0 } ?: true
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("name", name)
@@ -219,6 +238,7 @@ data class PurchasePlan(
     val active: Boolean = true, val sortOrder: Int = 0,
 ) {
     val name: String get() = titleFa
+    val isActive: Boolean get() = active
     companion object {
         fun from(j: JSONObject) = PurchasePlan(
             id = j.getString("id"),
@@ -240,6 +260,8 @@ data class CustomDurationPricing(
     val active: Boolean = true,
     val sortOrder: Int = 0,
 ) {
+    val isActive: Boolean get() = active
+
     companion object {
         fun from(j: JSONObject) = CustomDurationPricing(
             durationDays = j.optInt("duration_days"),
@@ -304,6 +326,20 @@ data class PlansResponse(
                 customStepGb = custom.optInt("step_gb", PurchaseMath.STEP_GB).coerceAtLeast(1),
             )
         }
+    }
+}
+
+data class AppVersionInfo(
+    val latestVersion: String,
+    val latestVersionCode: Int,
+    val channelUrl: String,
+) {
+    companion object {
+        fun from(j: JSONObject) = AppVersionInfo(
+            latestVersion = j.optString("latest_version"),
+            latestVersionCode = j.optInt("latest_version_code"),
+            channelUrl = j.optString("channel_url", "https://t.me/xnet3"),
+        )
     }
 }
 
