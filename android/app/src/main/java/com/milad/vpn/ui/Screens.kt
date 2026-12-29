@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -1147,6 +1148,8 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
     val labels = navLabels(english)
     val icons = navIcons
     val reducedMotion = LocalReducedMotion.current
+    val fontScale = LocalDensity.current.fontScale
+    val barHeight = (if (compact) 66.dp else 70.dp) * fontScale.coerceIn(1f, 1.5f)
     Box(
         Modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
@@ -1160,8 +1163,7 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
             shadowElevation = 0.dp,
         ) {
             BoxWithConstraints(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-                    .heightIn(min = if (compact) 66.dp else 70.dp)
+                Modifier.fillMaxWidth().height(barHeight)
                     .padding(horizontal = 6.dp, vertical = 5.dp),
             ) {
                 val slotWidth = maxWidth / labels.size
