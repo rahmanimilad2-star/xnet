@@ -360,16 +360,52 @@ data class PlansResponse(
     }
 }
 
+data class AppUpdateArtifact(
+    val url: String = "",
+    val sha256: String = "",
+    val sizeBytes: Long = 0,
+) {
+    val isUsable: Boolean get() = url.startsWith("https://", ignoreCase = true) &&
+        url.substringBefore('?').endsWith(".apk", ignoreCase = true)
+    companion object {
+        fun from(j: JSONObject?) = AppUpdateArtifact(
+            url = j?.optString("url").orEmpty().trim(),
+            sha256 = j?.optString("sha256").orEmpty().trim().lowercase(),
+            sizeBytes = (j?.optLong("size_bytes") ?: 0L).coerceAtLeast(0L),
+        )
+    }
+}
+
 data class AppVersionInfo(
     val latestVersion: String,
     val latestVersionCode: Int,
     val channelUrl: String,
+    val mandatory: Boolean = false,
+    val universal: AppUpdateArtifact = AppUpdateArtifact(),
+    val lite: AppUpdateArtifact = AppUpdateArtifact(),
+    val notes: String = "",
 ) {
+    fun isNewerThan(installedVersionCode: Int): Boolean =
+        latestVersionCode > installedVersionCode
+
+    /** arm64 phones get the smaller Lite APK; every other ABI gets Universal. */
+    fun artifactFor(supportedAbis: List<String>): Pair<String, AppUpdateArtifact>? = when {
+        "arm64-v8a" in supportedAbis && lite.isUsable -> "lite" to lite
+        universal.isUsable -> "universal" to universal
+        "arm64-v8a" in supportedAbis && lite.isUsable -> "lite" to lite
+        else -> null
+    }
+
     companion object {
         fun from(j: JSONObject) = AppVersionInfo(
-            latestVersion = j.optString("latest_version"),
+            latestVersion = j.optString("latest_version").trim(),
             latestVersionCode = j.optInt("latest_version_code"),
-            channelUrl = j.optString("channel_url", "https://t.me/xnet3"),
+            channelUrl = j.optString("channel_url", "https://t.me/xnet3")
+                .takeIf { it.startsWith("https://", ignoreCase = true) } ?: "https://t.me/xnet3",
+            mandatory = j.optBoolean("mandatory"),
+            universal = AppUpdateArtifact.from(j.optJSONObject("universal")),
+            lite = AppUpdateArtifact.from(j.optJSONObject("lite")),
+            notes = j.optString("notes").trim().take(1000),
         )
     }
 }
