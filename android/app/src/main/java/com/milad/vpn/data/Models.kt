@@ -215,13 +215,38 @@ class ApiException(val httpStatus: Int, val code: String, override val message: 
 data class PurchasePlan(
     val id: String, val titleFa: String, val quotaGb: Int?,
     val durationDays: Int, val unlimited: Boolean, val priceToman: Long?,
+    val durationMonths: Double? = if (durationDays % 30 == 0) durationDays / 30.0 else null,
+    val active: Boolean = true, val sortOrder: Int = 0,
 ) {
+    val name: String get() = titleFa
     companion object {
         fun from(j: JSONObject) = PurchasePlan(
-            id = j.getString("id"), titleFa = j.optString("title_fa"),
+            id = j.getString("id"),
+            titleFa = j.optString("name").ifBlank { j.optString("title_fa") },
             quotaGb = if (j.isNull("quota_gb")) null else j.optInt("quota_gb"),
             durationDays = j.optInt("duration_days"), unlimited = j.optBoolean("unlimited"),
             priceToman = if (j.isNull("price_toman")) null else j.optLong("price_toman"),
+            durationMonths = if (j.isNull("duration_months")) null else j.optDouble("duration_months").takeIf { it > 0 },
+            active = if (j.has("active")) j.optBoolean("active", true) else j.optBoolean("enabled", true),
+            sortOrder = j.optInt("sort_order"),
+        )
+    }
+}
+
+data class CustomDurationPricing(
+    val durationDays: Int,
+    val multiplierPercent: Int,
+    val durationMonths: Double? = if (durationDays % 30 == 0) durationDays / 30.0 else null,
+    val active: Boolean = true,
+    val sortOrder: Int = 0,
+) {
+    companion object {
+        fun from(j: JSONObject) = CustomDurationPricing(
+            durationDays = j.optInt("duration_days"),
+            multiplierPercent = j.optInt("multiplier_percent", 100),
+            durationMonths = if (j.isNull("duration_months")) null else j.optDouble("duration_months").takeIf { it > 0 },
+            active = j.optBoolean("active", true),
+            sortOrder = j.optInt("sort_order"),
         )
     }
 }
@@ -240,36 +265,66 @@ data class PaymentInfo(
     }
 }
 
-data class PlansResponse(val pricePerGbToman: Long, val plans: List<PurchasePlan>, val payment: PaymentInfo) {
+data class PlansResponse(
+    val pricePerGbToman: Long,
+    val plans: List<PurchasePlan>,
+    val payment: PaymentInfo,
+    val customDurations: List<CustomDurationPricing> = PurchaseMath.DEFAULT_DURATIONS,
+    val customMinGb: Int = PurchaseMath.MIN_GB,
+    val customMaxGb: Int = PurchaseMath.MAX_GB,
+    val customStepGb: Int = PurchaseMath.STEP_GB,
+) {
     companion object {
         fun from(j: JSONObject): PlansResponse {
             val arr = j.optJSONArray("plans")
-            val plans = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { runCatching { PurchasePlan.from(arr.getJSONObject(it)) }.getOrNull() }
-            return PlansResponse(j.optLong("price_per_gb_toman", 15000), plans,
-                PaymentInfo.from(j.optJSONObject("payment") ?: JSONObject()))
+            val plans = if (arr == null) emptyList() else (0 until arr.length())
+                .mapNotNull { runCatching { PurchasePlan.from(arr.getJSONObject(it)) }.getOrNull() }
+                .filter { it.active && (it.priceToman ?: 0) > 0 && it.durationDays > 0 }
+                .sortedWith(compareBy<PurchasePlan> { it.sortOrder }.thenBy { it.id })
+            val custom = j.optJSONObject("custom_plan") ?: JSONObject()
+            val durationArr = custom.optJSONArray("durations")
+            val durations = if (durationArr == null) {
+                val days = custom.optJSONArray("durations_days")
+                if (days == null) PurchaseMath.DEFAULT_DURATIONS else (0 until days.length()).mapNotNull { i ->
+                    days.optInt(i).takeIf { it > 0 }?.let { CustomDurationPricing(it, it * 100 / 30, sortOrder = i * 10) }
+                }
+            } else {
+                (0 until durationArr.length()).mapNotNull {
+                    runCatching { CustomDurationPricing.from(durationArr.getJSONObject(it)) }.getOrNull()
+                }.filter { it.active && it.durationDays > 0 && it.multiplierPercent > 0 }
+                    .sortedWith(compareBy<CustomDurationPricing> { it.sortOrder }.thenBy { it.durationDays })
+            }
+            return PlansResponse(
+                pricePerGbToman = j.optLong("price_per_gb_toman", 15000),
+                plans = plans,
+                payment = PaymentInfo.from(j.optJSONObject("payment") ?: JSONObject()),
+                customDurations = durations.ifEmpty { PurchaseMath.DEFAULT_DURATIONS },
+                customMinGb = custom.optInt("min_gb", PurchaseMath.MIN_GB).coerceAtLeast(1),
+                customMaxGb = custom.optInt("max_gb", PurchaseMath.MAX_GB).coerceAtLeast(1),
+                customStepGb = custom.optInt("step_gb", PurchaseMath.STEP_GB).coerceAtLeast(1),
+            )
         }
     }
 }
-
-
-data class AppVersionInfo(val latestVersion: String, val latestVersionCode: Int, val channelUrl: String) {
-    companion object {
-        fun from(j: JSONObject) = AppVersionInfo(
-            j.optString("latest_version"), j.optInt("latest_version_code"),
-            j.optString("channel_url", "https://t.me/xnet3"),
-        )
-    }
-}
-
 
 /** Pure purchase math shared by UI and unit tests (backend validates again). */
 object PurchaseMath {
     const val MIN_GB = 5
     const val MAX_GB = 200
     const val STEP_GB = 5
-    val DURATIONS = listOf(30, 60, 90)
+    val DEFAULT_DURATIONS = listOf(
+        CustomDurationPricing(30, 100, sortOrder = 10),
+        CustomDurationPricing(60, 200, sortOrder = 20),
+        CustomDurationPricing(90, 300, sortOrder = 30),
+    )
+    val DURATIONS = DEFAULT_DURATIONS.map { it.durationDays }
     fun normalizeVolume(gb: Int): Int = ((gb.coerceIn(MIN_GB, MAX_GB) + STEP_GB / 2) / STEP_GB * STEP_GB).coerceIn(MIN_GB, MAX_GB)
     fun priceToman(gb: Int, pricePerGb: Long): Long = normalizeVolume(gb).toLong() * pricePerGb.coerceAtLeast(0)
+    fun customPriceToman(gb: Int, pricePerGb: Long, multiplierPercent: Int): Long =
+        (priceToman(gb, pricePerGb) * multiplierPercent.coerceAtLeast(0) + 50) / 100
     fun isValid(gb: Int, durationDays: Int): Boolean =
         gb in MIN_GB..MAX_GB && gb % STEP_GB == 0 && durationDays in DURATIONS
+    fun isValid(gb: Int, pricing: CustomDurationPricing?): Boolean =
+        pricing != null && pricing.active && gb in MIN_GB..MAX_GB && gb % STEP_GB == 0 &&
+            pricing.durationDays > 0 && pricing.multiplierPercent > 0
 }
