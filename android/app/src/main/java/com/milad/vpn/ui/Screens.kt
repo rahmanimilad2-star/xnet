@@ -39,6 +39,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -197,12 +200,12 @@ fun AppRoot(
     darkMode: Boolean,
     onDarkModeChange: (Boolean) -> Unit,
 ) {
-    val ui by vm.ui.collectAsStateWithLifecycle()
+    val loginUi by vm.loginUi.collectAsStateWithLifecycle()
     AppTheme(darkTheme = darkMode) {
-        if (!ui.loggedIn) {
+        if (!loginUi.loggedIn) {
             LoginScreen(
-                loading = ui.loading,
-                error = if (english && ui.loginErrorCode == "ALREADY_ACTIVE") "This account is already active on another device." else ui.loginError,
+                loading = loginUi.loading,
+                error = if (english && loginUi.loginErrorCode == "ALREADY_ACTIVE") "This account is already active on another device." else loginUi.loginError,
                 english = english,
                 offlineAvailable = vm.canContinueOffline,
                 onLogin = vm::login,
@@ -212,7 +215,7 @@ fun AppRoot(
                 onReturnToGuest = vm::returnToGuest,
             )
         } else {
-            MainScaffold(vm, ui, onStartVpn, english, darkMode, onLanguageChange, onDarkModeChange)
+            MainScaffold(vm, onStartVpn, english, darkMode, onLanguageChange, onDarkModeChange)
         }
     }
 }
@@ -768,66 +771,108 @@ internal fun normalizeDigits(raw: String): String = buildString(raw.length) {
  * UUIDs, IPs, dates, URLs/hosts, labelled secrets and long token-like runs.
  * Applied before any display, search or sort use of upstream-provided text.
  */
+// Compiled once for the process: server presentation is prepared in the
+// background and must never allocate dozens of Regex objects per config.
+private object ServerTextRegex {
+    val r1 = Regex("(?i)\\b[a-z][a-z0-9+.-]*://\\S+")
+    val r2 = Regex("(?i)\\b[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+\\b")
+    val r3 = Regex("(?<![\\w.])@[A-Za-z0-9_]{3,32}\\b")
+    val r4 = Regex("(?i)\\{?\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b\\}?")
+    val r5 = Regex("\\b\\d{1,3}(\\.\\d{1,3}){3}(:\\d{1,5})?\\b")
+    val r6 = Regex("(?i)\\[[0-9a-f:]+(?:%[a-z0-9_-]+)?](:\\d{1,5})?")
+    val r7 = Regex("(?i)\\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}\\b")
+    val r8 = Regex("\\b\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}([T ]\\d{1,2}:\\d{2}(:\\d{2})?)?\\b")
+    val r9 = Regex("\\b\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}\\b")
+    val r10 = Regex("(?i)\\b\\d{1,2}\\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\s+\\d{4}\\b")
+    val r11 = Regex("(?i)\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\s+\\d{1,2},?\\s+\\d{4}\\b")
+    val r12 = Regex("(?i)\\b(token|password|passwd|secret|uuid|guid|api[-_ ]?key|auth|session|username|user|id)\\s*[:：=#]?\\s*[\"']?\\S+[\"']?")
+    val r13 = Regex("(?:نام\\s*کاربری|یوزرنیم|رمز(?:\\s*عبور)?|توکن)\\s*[:：=#]?\\s*[\"']?\\S+[\"']?")
+    val r14 = Regex("\\b[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}(\\.[A-Za-z0-9_-]{4,})?\\b")
+    val r15 = Regex("(?i)\\b(?=[a-z0-9.-]*[a-z])[a-z0-9-]+(\\.[a-z0-9-]+)+\\b(?::\\d{1,5})?(?:/\\S*)?")
+    val r16 = Regex("\\b[A-Za-z0-9+/=_-]{16,}\\b")
+    val r17 = Regex("(?i)\\b[0-9a-f]{8}([-_][0-9a-f]{4,})+\\b")
+    val r18 = Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0F]")
+    val r19 = Regex("(?i)(remaining|quota|volume|حجم\\s*باقی.?مانده|باقی.?مانده)\\s*[:：]?\\s*[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا)?")
+    val r20 = Regex("(?i)[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|kb)\\b")
+    val r21 = Regex("[\\d.,]+\\s*(?:گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا|کیلوبایت)")
+    val r22 = Regex("(?i)[\\d.,]+\\s*(?:day|days)\\b")
+    val r23 = Regex("[\\d.,]+\\s*روز")
+    val r24 = Regex("(?i)\\b(remaining|quota|volume|expires?|expiry|left|subscription|subsc[ri]ption|vless|vmess|trojan|shadowsocks|ss|direct|tunnel)\\b")
+    val r25 = Regex("حجم|باقی.?مانده|انقضا|اعتبار")
+    val r26 = Regex("[|/\\\\_\\-–—:：]+")
+    val r27 = Regex("\\s+")
+    val r28 = Regex("(?i)[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|day|days)\\b")
+    val r29 = Regex("[\\d.,]+\\s*(?:روز|گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا)")
+    val r30 = Regex("(?i)\\b(gb|mb|tb|day|days)\\b|گیگابایت|گیگ|روز|حجم|باقی.?مانده")
+    val r31 = Regex("[\uD83C-\uDBFF\uDC00-\uDFFF\u2600-\u27BF\uFE0F]")
+    val r32 = Regex("(?i)(remaining|quota|volume|traffic|data|used|total|حجم\\s*باقی.?مانده|باقی.?مانده|مصرف.?شده)\\s*[:：]?\\s*[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|kb|گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا)?")
+    val r33 = Regex("(?i)[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|kb|day|days)\\b")
+    val r34 = Regex("[\\d.,]+\\s*(?:گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا|کیلوبایت|روز)")
+    val r35 = Regex("(?i)\\b(remaining|quota|volume|traffic|expires?|expiry|left|used|total|subscription|subsc[ri]ption|account|server|config|tunnel|direct|vless|vmess|trojan|shadowsocks|ss)\\b")
+    val r36 = Regex("سابسکریپشن|اشتراک|سرور|کانفیگ|حجم|باقی.?مانده|انقضا|اعتبار")
+    val r37 = Regex("[|/\\\\_\\-–—:：()\\[\\]{}]+")
+    val r38 = Regex("(?i)subscription|subsc[ri]ption|سابسکریپشن|اشتراک|server|سرور|xnet|config|کانفیگ|tunnel|direct|vless|vmess|trojan|shadowsocks")
+}
 internal fun stripSensitiveServerText(raw: String): String {
     var value = normalizeDigits(raw)
     value = value
         // URLs and scheme links (vless://… etc.)
-        .replace(Regex("(?i)\\b[a-z][a-z0-9+.-]*://\\S+"), " ")
+        .replace(ServerTextRegex.r1, " ")
         // Emails and standalone @handles
-        .replace(Regex("(?i)\\b[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+\\b"), " ")
-        .replace(Regex("(?<![\\w.])@[A-Za-z0-9_]{3,32}\\b"), " ")
+        .replace(ServerTextRegex.r2, " ")
+        .replace(ServerTextRegex.r3, " ")
         // UUIDs, including the braced form some panels emit
-        .replace(Regex("(?i)\\{?\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b\\}?"), " ")
+        .replace(ServerTextRegex.r4, " ")
         // IPv4 (with optional port) and bracketed / bare IPv6
-        .replace(Regex("\\b\\d{1,3}(\\.\\d{1,3}){3}(:\\d{1,5})?\\b"), " ")
-        .replace(Regex("(?i)\\[[0-9a-f:]+(?:%[a-z0-9_-]+)?](:\\d{1,5})?"), " ")
-        .replace(Regex("(?i)\\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}\\b"), " ")
+        .replace(ServerTextRegex.r5, " ")
+        .replace(ServerTextRegex.r6, " ")
+        .replace(ServerTextRegex.r7, " ")
         // Dates: ISO, slashed/dotted numeric, and month-name forms
-        .replace(Regex("\\b\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}([T ]\\d{1,2}:\\d{2}(:\\d{2})?)?\\b"), " ")
-        .replace(Regex("\\b\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}\\b"), " ")
+        .replace(ServerTextRegex.r8, " ")
+        .replace(ServerTextRegex.r9, " ")
         .replace(
-            Regex("(?i)\\b\\d{1,2}\\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\s+\\d{4}\\b"),
+            ServerTextRegex.r10,
             " ",
         )
         .replace(
-            Regex("(?i)\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\s+\\d{1,2},?\\s+\\d{4}\\b"),
+            ServerTextRegex.r11,
             " ",
         )
         // Labelled secrets: token/password/uuid/id/… followed by a value
         .replace(
-            Regex("(?i)\\b(token|password|passwd|secret|uuid|guid|api[-_ ]?key|auth|session|username|user|id)\\s*[:：=#]?\\s*[\"']?\\S+[\"']?"),
+            ServerTextRegex.r12,
             " ",
         )
         // Persian labels have no ASCII word boundary, so keep them separate.
         .replace(
-            Regex("(?:نام\\s*کاربری|یوزرنیم|رمز(?:\\s*عبور)?|توکن)\\s*[:：=#]?\\s*[\"']?\\S+[\"']?"),
+            ServerTextRegex.r13,
             " ",
         )
         // JWTs and other dotted token runs
-        .replace(Regex("\\b[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}(\\.[A-Za-z0-9_-]{4,})?\\b"), " ")
+        .replace(ServerTextRegex.r14, " ")
         // Hostnames / domains (letter-bearing, so decimals like 14.69 survive
         // for the quota stripping in cleanServerDisplayName)
-        .replace(Regex("(?i)\\b(?=[a-z0-9.-]*[a-z])[a-z0-9-]+(\\.[a-z0-9-]+)+\\b(?::\\d{1,5})?(?:/\\S*)?"), " ")
+        .replace(ServerTextRegex.r15, " ")
         // Long token-like runs (hex/base64/ids), incl. separated groups
-        .replace(Regex("\\b[A-Za-z0-9+/=_-]{16,}\\b"), " ")
-        .replace(Regex("(?i)\\b[0-9a-f]{8}([-_][0-9a-f]{4,})+\\b"), " ")
+        .replace(ServerTextRegex.r16, " ")
+        .replace(ServerTextRegex.r17, " ")
     return value
 }
 
 /** Display-only cleanup: never expose upstream quota, expiry, username or protocol in a server name. */
 internal fun cleanServerDisplayName(raw: String, country: String = "", english: Boolean = false): String {
     var value = stripSensitiveServerText(raw)
-        .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0F]"), " ")
-        .replace(Regex("(?i)(remaining|quota|volume|حجم\\s*باقی.?مانده|باقی.?مانده)\\s*[:：]?\\s*[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا)?"), " ")
-        .replace(Regex("(?i)[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|kb)\\b"), " ")
-        .replace(Regex("[\\d.,]+\\s*(?:گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا|کیلوبایت)"), " ")
-        .replace(Regex("(?i)[\\d.,]+\\s*(?:day|days)\\b"), " ")
+        .replace(ServerTextRegex.r18, " ")
+        .replace(ServerTextRegex.r19, " ")
+        .replace(ServerTextRegex.r20, " ")
+        .replace(ServerTextRegex.r21, " ")
+        .replace(ServerTextRegex.r22, " ")
         // Java/Kotlin \b is ASCII-only by default: it never matches after روز.
-        .replace(Regex("[\\d.,]+\\s*روز"), " ")
-        .replace(Regex("(?i)\\b(remaining|quota|volume|expires?|expiry|left|subscription|subsc[ri]ption|vless|vmess|trojan|shadowsocks|ss|direct|tunnel)\\b"), " ")
-        .replace(Regex("حجم|باقی.?مانده|انقضا|اعتبار"), " ")
-        .replace(Regex("[|/\\\\_\\-–—:：]+"), " ")
-        .replace(Regex("\\s+"), " ").trim()
+        .replace(ServerTextRegex.r23, " ")
+        .replace(ServerTextRegex.r24, " ")
+        .replace(ServerTextRegex.r25, " ")
+        .replace(ServerTextRegex.r26, " ")
+        .replace(ServerTextRegex.r27, " ").trim()
     val known = listOf(
         "Frankfurt", "Germany", "Amsterdam", "Netherlands", "Helsinki", "Finland", "London", "England",
         "Zurich", "Switzerland", "Turkey", "Istanbul", "France", "Paris", "Canada", "Toronto",
@@ -852,18 +897,19 @@ internal fun cleanServerDisplayName(raw: String, country: String = "", english: 
  */
 internal fun cleanServerCountry(raw: String, english: Boolean = false): String {
     val value = stripSensitiveServerText(raw)
-        .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0F]"), " ")
-        .replace(Regex("(?i)[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|day|days)\\b"), " ")
-        .replace(Regex("[\\d.,]+\\s*(?:روز|گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا)"), " ")
-        .replace(Regex("(?i)\\b(gb|mb|tb|day|days)\\b|گیگابایت|گیگ|روز|حجم|باقی.?مانده"), " ")
-        .replace(Regex("[|/\\\\_\\-–—:：]+"), " ")
-        .replace(Regex("\\s+"), " ").trim()
+        .replace(ServerTextRegex.r18, " ")
+        .replace(ServerTextRegex.r28, " ")
+        .replace(ServerTextRegex.r29, " ")
+        .replace(ServerTextRegex.r30, " ")
+        .replace(ServerTextRegex.r26, " ")
+        .replace(ServerTextRegex.r27, " ").trim()
     if (value.isBlank() || value.length > 32) return ""
     if (!value.all { it.isLetter() || it == ' ' || it == '·' }) return ""
     if (value.none { it.isLetter() }) return ""
     return value
 }
 
+@Immutable
 internal data class ServerLocation(val title: String, val subtitle: String, val flag: String, val countryCode: String)
 private data class LocationSpec(val cityEn:String,val cityFa:String,val countryEn:String,val countryFa:String,val code:String,val aliases:List<String>)
 private val locationSpecs=listOf(
@@ -890,6 +936,10 @@ private val locationSpecs=listOf(
  LocationSpec("Los Angeles","لس‌آنجلس","United States","آمریکا","US",listOf("los angeles","united states","usa","america","لس آنجلس","لس‌آنجلس","آمریکا")),
  LocationSpec("Tehran","تهران","Iran","ایران","IR",listOf("tehran","iran","تهران","ایران")),
 )
+private val locationAliasRegexes = locationSpecs
+    .flatMap { it.aliases + listOf(it.cityEn, it.cityFa, it.countryEn, it.countryFa, it.code) }
+    .distinct().sortedByDescending { it.length }
+    .map { alias -> Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(alias) + "(?![\\p{L}\\p{N}])") }
 private fun flagEmojiCode(raw:String):String {
  var i=0
  while(i+1<raw.length){
@@ -900,19 +950,16 @@ private fun flagEmojiCode(raw:String):String {
 }
 private fun safeConfigLabel(rawName:String, spec:LocationSpec?):String {
  var value=stripSensitiveServerText(rawName)
-  .replace(Regex("[\uD83C-\uDBFF\uDC00-\uDFFF\u2600-\u27BF\uFE0F]")," ")
-  .replace(Regex("(?i)(remaining|quota|volume|traffic|data|used|total|حجم\\s*باقی.?مانده|باقی.?مانده|مصرف.?شده)\\s*[:：]?\\s*[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|kb|گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا)?")," ")
-  .replace(Regex("(?i)[\\d.,]+\\s*(?:gb|mb|tb|gib|mib|tib|kb|day|days)\\b")," ")
-  .replace(Regex("[\\d.,]+\\s*(?:گیگابایت|گیگ|مگابایت|مگ|ترابایت|ترا|کیلوبایت|روز)")," ")
-  .replace(Regex("(?i)\\b(remaining|quota|volume|traffic|expires?|expiry|left|used|total|subscription|subsc[ri]ption|account|server|config|tunnel|direct|vless|vmess|trojan|shadowsocks|ss)\\b")," ")
-  .replace(Regex("سابسکریپشن|اشتراک|سرور|کانفیگ|حجم|باقی.?مانده|انقضا|اعتبار")," ")
+  .replace(ServerTextRegex.r31," ")
+  .replace(ServerTextRegex.r32," ")
+  .replace(ServerTextRegex.r33," ")
+  .replace(ServerTextRegex.r34," ")
+  .replace(ServerTextRegex.r35," ")
+  .replace(ServerTextRegex.r36," ")
  // Remove every known location word; what remains is the owner's safe label (e.g. Muse).
- locationSpecs.flatMap{it.aliases+listOf(it.cityEn,it.cityFa,it.countryEn,it.countryFa,it.code)}
-  .distinct().sortedByDescending{it.length}.forEach { alias ->
-   value=value.replace(Regex("(?i)(?<![\\p{L}\\p{N}])"+Regex.escape(alias)+"(?![\\p{L}\\p{N}])")," ")
-  }
- value=value.replace(Regex("[|/\\\\_\\-–—:：()\\[\\]{}]+")," ")
-  .replace(Regex("\\s+")," ").trim()
+ locationAliasRegexes.forEach { aliasRegex -> value = value.replace(aliasRegex, " ") }
+ value=value.replace(ServerTextRegex.r37," ")
+  .replace(ServerTextRegex.r27," ").trim()
  val tokens=value.split(' ').filter{it.isNotBlank()}.filter { token ->
   token.length<=18 && token.any{it.isLetter()} &&
   token.all{it.isLetterOrDigit()||it=='·'||it=='.'} &&
@@ -936,7 +983,7 @@ internal fun serverLocation(rawName:String, rawCountry:String="", english:Boolea
    subtitle=if(cityMentioned) (if(english)spec.countryEn else spec.countryFa) else "",
    flag=flagOf(spec.code), countryCode=spec.code)
  }
- val generic=Regex("(?i)subscription|subsc[ri]ption|سابسکریپشن|اشتراک|server|سرور|xnet|config|کانفیگ|tunnel|direct|vless|vmess|trojan|shadowsocks")
+ val generic=ServerTextRegex.r38
  val title=when{
   label.isNotBlank() && cleanCountry.isNotBlank() && !label.equals(cleanCountry,true) -> "$cleanCountry $label"
   label.isNotBlank() -> label
@@ -947,10 +994,104 @@ internal fun serverLocation(rawName:String, rawCountry:String="", english:Boolea
  return ServerLocation(title, cleanCountry.takeUnless{it.equals(title,true)||title.startsWith(it+" ")}.orEmpty(), flagOf(code), code)
 }
 
+
+/**
+ * Immutable, UI-ready server row. All expensive work (SHA-256 identity,
+ * sensitive-name cleanup, location/flag lookup and lowercase search/sort
+ * text) is done once in [prepareServers], off the main thread. A tab tap
+ * therefore only reveals already-composed rows; it never parses configs.
+ */
+@Immutable
+internal data class PreparedServer(
+    val config: VpnConfig,
+    val key: String,
+    val legacyKey: String,
+    val location: ServerLocation,
+    val searchText: String,
+    val sortTitle: String,
+    val sortSubtitle: String,
+    val sortName: String,
+)
+
+@Immutable
+internal data class PreparedServers(
+    val items: List<PreparedServer> = emptyList(),
+    val english: Boolean = false,
+    val ready: Boolean = false,
+)
+
+internal fun prepareServers(configs: List<VpnConfig>, english: Boolean): PreparedServers {
+    val items = configs.distinctBy { it.id to it.outbound }.map { config ->
+        val location = serverLocation(config.name, config.country, english)
+        PreparedServer(
+            config = config,
+            key = serverKey(config),
+            legacyKey = legacyServerKey(config),
+            location = location,
+            searchText = listOf(location.title, location.subtitle, location.countryCode)
+                .joinToString(" ").lowercase(Locale.ROOT),
+            sortTitle = location.title.lowercase(Locale.ROOT),
+            sortSubtitle = location.subtitle.lowercase(Locale.ROOT),
+            sortName = config.name.lowercase(Locale.ROOT),
+        )
+    }
+    return PreparedServers(items = items, english = english, ready = true)
+}
+
+@Composable
+private fun RetainedPage(
+    active: Boolean,
+    directionSign: Float,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val density = LocalDensity.current
+    val progress = remember { Animatable(if (active) 1f else 0f) }
+    var firstEffect by remember { mutableStateOf(true) }
+    LaunchedEffect(active, reducedMotion) {
+        if (firstEffect) {
+            // The initially visible page must not spring on app entry; a
+            // pre-built inactive page still springs on its first real tap.
+            firstEffect = false
+            progress.snapTo(if (active) 1f else 0f)
+        } else if (active) {
+            if (reducedMotion) progress.snapTo(1f)
+            else {
+                // Spring is preserved, but it now moves an already-composed
+                // page in the draw/layer phase instead of coinciding with a
+                // full Home/Servers rebuild on the tap frame.
+                progress.snapTo(0f)
+                progress.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 460f))
+            }
+        } else {
+            progress.snapTo(0f)
+        }
+    }
+    var widthPx by remember { mutableIntStateOf(0) }
+    Box(
+        modifier.fillMaxSize()
+            .onSizeChanged { widthPx = it.width }
+            .zIndex(if (active) 1f else 0f)
+            .then(if (active) Modifier else Modifier.clearAndSetSemantics { })
+            .graphicsLayer {
+                val value = progress.value
+                alpha = if (active) (0.55f + 0.45f * value).coerceIn(0f, 1f) else 0f
+                // Inactive retained pages are translated fully off-screen:
+                // alpha alone would leave them hit-testable over the active
+                // page, while consuming touches could block the active page.
+                translationX = if (active) {
+                    directionSign * (1f - value) * with(density) { 16.dp.toPx() }
+                } else {
+                    widthPx.toFloat().coerceAtLeast(1f)
+                }
+            },
+    ) { content() }
+}
+
 @Composable
 fun MainScaffold(
     vm: MainViewModel,
-    ui: UiState,
     onStartVpn: () -> Unit,
     english: Boolean,
     darkMode: Boolean,
@@ -958,20 +1099,46 @@ fun MainScaffold(
     onDarkModeChange: (Boolean) -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val vpn by vm.vpn.collectAsStateWithLifecycle()
+    var visitedMask by rememberSaveable { mutableIntStateOf((1 shl 0) or (1 shl tab)) }
+    val shellUi by vm.shellUi.collectAsStateWithLifecycle()
+    val vpnShell by vm.vpnShell.collectAsStateWithLifecycle()
+    val configs by vm.configs.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     val context = LocalContext.current
     val compact = LocalXnetCompact.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
-    // Keep snackbar collectors alive while the underlying state is cleared by background sync.
-    // The old key-based effects were cancelled by info=null / error=null updates, often before
-    // the snackbar had a chance to finish showing.
-    val latestInfo = rememberUpdatedState(ui.info)
+    // Prepare every server row once, off the main thread, as soon as cached
+    // configs are available. Keeping the previous ready list during a config
+    // refresh preserves the instant-cache behaviour; only a language change
+    // clears it because titles/flags are language-specific.
+    var preparedServers by remember { mutableStateOf(PreparedServers(english = english)) }
+    LaunchedEffect(configs, english) {
+        if (preparedServers.english != english) {
+            preparedServers = PreparedServers(english = english)
+        }
+        preparedServers = withContext(Dispatchers.Default) { prepareServers(configs, english) }
+    }
+
+    LaunchedEffect(tab) {
+        visitedMask = visitedMask or (1 shl tab)
+        focusManager.clearFocus()
+    }
+    // Pre-compose Servers shortly after Home is interactive and its rows are
+    // prepared, so even the first Home -> Servers tap only reveals the page.
+    LaunchedEffect(preparedServers.ready) {
+        if (preparedServers.ready && visitedMask and (1 shl 1) == 0) {
+            delay(700)
+            visitedMask = visitedMask or (1 shl 1)
+        }
+    }
+
+    val latestInfo = rememberUpdatedState(shellUi.info)
     val latestVpnError = rememberUpdatedState(
-        vpn.error?.let {
-            if (vpn.isQuotaExceeded) {
+        vpnShell.error?.let {
+            if (vpnShell.isQuotaExceeded) {
                 if (english) VpnStatus.QUOTA_MESSAGE_EN else VpnStatus.QUOTA_MESSAGE_FA
             } else it
         },
@@ -1000,11 +1167,15 @@ fun MainScaffold(
                 }
         }
     }
-    LaunchedEffect(vpn.stopCode) { if (vpn.stopCode != null) vm.refreshNow() }
+    LaunchedEffect(vpnShell.stopCode) { if (vpnShell.stopCode != null) vm.refreshNow() }
 
-    // Expanded (audit 9): >=840dp gets a NavigationRail and a wider content column;
-    // phones/foldables below that keep the labelled bottom bar. Safe-area insets (10)
-    // are applied on the content side so a side notch never covers cards or the rail.
+    val openServers = remember { { tab = 1 } }
+    val openAccount = remember { { tab = 3 } }
+    val openSettings = remember(drawerScope, drawerState) {
+        { drawerScope.launch { drawerState.open() }; Unit }
+    }
+    val toggleVpn = remember(vm, onStartVpn) { { vm.toggle(onStartVpn) } }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = true,
@@ -1024,7 +1195,6 @@ fun MainScaffold(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { XnetSystemSnackbarHost(snack, english) },
-            // xnet-ui-polish-v1: we handle system bars ourselves (edge-to-edge)
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (!expanded) XnetBottomBar(tab, english, compact) { index ->
@@ -1041,68 +1211,106 @@ fun MainScaffold(
                 Box(
                     Modifier.weight(1f).fillMaxHeight()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                        // Home paints its background behind the status bar and pads its own content
-                        .then(if (tab == 0) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)))
-                        // With a rail there is no bottom bar to absorb the bottom inset.
                         .then(if (expanded) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier),
                 ) {
-                    Column(Modifier.fillMaxSize()) {
-                    if (tab != 0) XnetTopBar(tab, english) { drawerScope.launch { drawerState.open() } }
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         Box(
                             Modifier.fillMaxHeight()
                                 .widthIn(max = if (expanded) 840.dp else 560.dp)
                                 .fillMaxWidth(),
                         ) {
-                                val pageReducedMotion = LocalReducedMotion.current
-                                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                                val density = LocalDensity.current
-                                var previousTab by remember { mutableIntStateOf(tab) }
+                            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                            var previousTab by remember { mutableIntStateOf(tab) }
+                            // Captured once per destination so updating
+                            // previousTab cannot flip the spring mid-flight.
+                            val pageSign = remember(tab, rtl) {
                                 val forward = tab >= previousTab
-                                val pageSign = if (forward xor rtl) 1f else -1f
-                                val pageProgress = remember(tab) { Animatable(if (pageReducedMotion) 1f else 0f) }
-                                LaunchedEffect(tab) {
-                                    if (!pageReducedMotion) pageProgress.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 460f))
+                                if (forward xor rtl) 1f else -1f
+                            }
+                            SideEffect { previousTab = tab }
+
+                            // Retained pages: Home and Servers stay composed
+                            // after first use/pre-build. Inactive pages are
+                            // invisible, non-touchable and semantics-free;
+                            // their decorative animations receive active=false.
+                            if (visitedMask and (1 shl 0) != 0) {
+                                RetainedPage(active = tab == 0, directionSign = pageSign) {
+                                    val homeUi by vm.homeUi.collectAsStateWithLifecycle()
+                                    val vpnHome by vm.vpnHome.collectAsStateWithLifecycle()
+                                    HomeScreen(
+                                        ui = homeUi,
+                                        vpn = vpnHome,
+                                        trafficFlow = vm.vpnTraffic,
+                                        preparedServers = preparedServers,
+                                        active = tab == 0,
+                                        english = english,
+                                        onOpenServers = openServers,
+                                        onOpenAccount = openAccount,
+                                        announcements = homeUi.announcements,
+                                        onOpenSettings = openSettings,
+                                        onToggle = toggleVpn,
+                                    )
                                 }
-                                SideEffect { previousTab = tab }
-                                // Only the destination is composed. AnimatedContent kept the
-                                // heavy outgoing Servers LazyColumn alive beside Purchase
-                                // for the whole spring/scale transition, causing the lag.
-                                key(tab) {
-                                    Box(
-                                        Modifier.fillMaxSize().graphicsLayer {
-                                            val progress = pageProgress.value
-                                            compositingStrategy = CompositingStrategy.ModulateAlpha
-                                            alpha = (0.55f + 0.45f * progress).coerceIn(0f, 1f)
-                                            translationX = pageSign * (1f - progress) * with(density) { 16.dp.toPx() }
-                                        },
-                                    ) {
-                                when (tab) {
-                                    0 -> HomeScreen(ui, vpn, english, onOpenServers = { tab = 1 }, onOpenAccount = { tab = 3 }, announcements = ui.announcements, onOpenSettings = { drawerScope.launch { drawerState.open() } }) { vm.toggle(onStartVpn) }
-                                    1 -> ServersScreen(
-                                        ui, english, vm::selectConfig,
-                                        connectedId = if (vpn.phase == Phase.CONNECTED) vpn.configId else null,
-                                        pingMs = vpn.pingMs,
+                            }
+                            if (visitedMask and (1 shl 1) != 0) {
+                                RetainedPage(active = tab == 1, directionSign = pageSign, modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = 64.dp)) {
+                                    val serversUi by vm.serversUi.collectAsStateWithLifecycle()
+                                    val vpnServers by vm.vpnServers.collectAsStateWithLifecycle()
+                                    ServersScreen(
+                                        ui = serversUi,
+                                        preparedServers = preparedServers,
+                                        active = tab == 1,
+                                        english = english,
+                                        onSelect = vm::selectConfig,
+                                        connectedId = vpnServers.connectedId,
+                                        pingMs = vpnServers.pingMs,
                                         onRefresh = vm::refreshAccountNow,
                                         onImportConfig = vm::importConfig,
                                         onDeleteConfig = vm::deleteManualConfig,
                                     )
-                                    2 -> PurchaseScreen(english)
-                                    else -> AccountScreen(
-                                        acc = ui.account, english = english, darkMode = darkMode,
-                                        supportTelegram = ui.supportTelegram,
-                                        usernameFallback = com.milad.vpn.data.Repository.session.username,
-                                        password = remember(ui.account?.username) { com.milad.vpn.data.Repository.session.password },
+                                }
+                            }
+                            if (visitedMask and (1 shl 2) != 0) {
+                                RetainedPage(active = tab == 2, directionSign = pageSign, modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = 64.dp)) {
+                                    PurchaseScreen(english = english, active = tab == 2)
+                                }
+                            }
+                            if (visitedMask and (1 shl 3) != 0) {
+                                RetainedPage(active = tab == 3, directionSign = pageSign, modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = 64.dp)) {
+                                    val accountUi by vm.accountUi.collectAsStateWithLifecycle()
+                                    val usernameFallback = remember {
+                                        com.milad.vpn.data.Repository.session.username
+                                    }
+                                    val password = remember {
+                                        com.milad.vpn.data.Repository.session.password
+                                    }
+                                    val guestMode = remember {
+                                        com.milad.vpn.data.Repository.session.guestMode
+                                    }
+                                    AccountScreen(
+                                        acc = accountUi.account, english = english, darkMode = darkMode,
+                                        supportTelegram = accountUi.supportTelegram,
+                                        usernameFallback = usernameFallback,
+                                        password = password,
                                         onLanguageChange = onLanguageChange, onDarkModeChange = onDarkModeChange,
-                                        guestMode = com.milad.vpn.data.Repository.session.guestMode,
+                                        guestMode = guestMode,
                                         onOpenLogin = vm::openLogin,
                                         onLogout = vm::logout,
+                                        active = tab == 3,
                                     )
                                 }
-                                    }
+                            }
+                            if (tab != 0) {
+                                Box(
+                                    Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                                        .background(MaterialTheme.colorScheme.background)
+                                        .zIndex(2f),
+                                ) {
+                                    XnetTopBar(tab, english) { drawerScope.launch { drawerState.open() } }
                                 }
+                            }
                         }
-                    }
                     }
                 }
             }
@@ -1359,7 +1567,7 @@ private fun formatSessionBytes(bytes: Long, english: Boolean): String {
 private data class PhaseLook(val label: String, val color: Color, val deep: Color)
 
 @Composable
-private fun phaseLook(vpn: VpnStatus, english: Boolean): PhaseLook = if (vpn.phase == Phase.DISCONNECTED && vpn.isQuotaExceeded) {
+private fun phaseLook(vpn: VpnHomeState, english: Boolean): PhaseLook = if (vpn.phase == Phase.DISCONNECTED && vpn.isQuotaExceeded) {
     PhaseLook(if (english) "Renewal needed" else "نیاز به تمدید", XnetWarning, BadDeep)
 } else if (vpn.isError) {
     PhaseLook(if (english) "Error" else "خطا", XnetWarning, BadDeep)
@@ -1372,17 +1580,32 @@ private fun phaseLook(vpn: VpnStatus, english: Boolean): PhaseLook = if (vpn.pha
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () -> Unit, onOpenAccount: () -> Unit = {}, announcements: List<Announcement> = emptyList(), onOpenSettings: () -> Unit = {}, onToggle: () -> Unit) {
+fun HomeScreen(
+    ui: HomeUiState,
+    vpn: VpnHomeState,
+    trafficFlow: kotlinx.coroutines.flow.StateFlow<VpnTrafficState>,
+    preparedServers: PreparedServers,
+    active: Boolean,
+    english: Boolean,
+    onOpenServers: () -> Unit,
+    onOpenAccount: () -> Unit = {},
+    announcements: List<Announcement> = emptyList(),
+    onOpenSettings: () -> Unit = {},
+    onToggle: () -> Unit,
+) {
     val look = phaseLook(vpn, english)
-    val accent by animateColorAsState(look.color, tween(220), label = "homeAccent")
-    val shown = remember(ui.configs, ui.selectedConfigId, vpn.phase, vpn.configId) {
-        ui.configs.firstOrNull { it.id == ui.selectedConfigId }
-            ?: if (vpn.phase == Phase.CONNECTED) ui.configs.firstOrNull { it.id == vpn.configId } else null
+    // Read only by HomeBackdrop's Canvas, so colour animation does not
+    // recompose the retained Home page.
+    val accent = animateColorAsState(look.color, tween(220), label = "homeAccent")
+    val shown = remember(preparedServers, ui.selectedConfigId, vpn.phase, vpn.configId) {
+        preparedServers.items.firstOrNull { it.config.id == ui.selectedConfigId }
+            ?: if (vpn.phase == Phase.CONNECTED) preparedServers.items.firstOrNull { it.config.id == vpn.configId } else null
     }
-    val location = remember(shown, english) { shown?.let { cachedServerPresentation(it, english).second } }
+    val location = shown?.location
     val name = location?.title ?: if (ui.selectedConfigId < 0) (if (english) "Auto select" else "انتخاب خودکار") else (if (english) "Selected location" else "لوکیشن انتخاب‌شده")
     val details = location?.subtitle.orEmpty()
     var showAnnouncementList by remember { mutableStateOf(false) }
+    LaunchedEffect(active) { if (!active) showAnnouncementList = false }
     var readRevision by remember { mutableIntStateOf(0) }
     val unreadAnnouncements = remember(announcements, readRevision) {
         announcements.count { !com.milad.vpn.data.Repository.session.isAnnouncementRead(it.id) }
@@ -1391,7 +1614,8 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
         announcements.firstOrNull { !com.milad.vpn.data.Repository.session.isAnnouncementRead(it.id) }
             ?: announcements.firstOrNull()
     }
-    LaunchedEffect(announcements) {
+    LaunchedEffect(announcements, active) {
+        if (!active) return@LaunchedEffect
         val urgent = announcements.firstOrNull {
             it.kind == "urgent" && !com.milad.vpn.data.Repository.session.isAnnouncementRead(it.id)
         }
@@ -1440,6 +1664,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                     if (announcements.isNotEmpty()) {
                         NotificationBell(
                             unreadCount = unreadAnnouncements,
+                            active = active,
                             english = english,
                             onClick = { showAnnouncementList = true },
                         )
@@ -1449,20 +1674,13 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 Column(Modifier.fillMaxWidth().padding(top = if (compact) 18.dp else 28.dp, bottom = if (compact) 8.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(hint, color = muted(), fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2)
                     Spacer(Modifier.height(if (compact) 5.dp else 10.dp))
-                    ConnectionXControl(vpn.phase, look, english, onToggle, controlSize, warning = vpn.isError || vpn.isQuotaExceeded)
+                    ConnectionXControl(vpn.phase, look, english, onToggle, controlSize, warning = vpn.isError || vpn.isQuotaExceeded, active = active)
                     if (vpn.phase == Phase.CONNECTED) {
-                        var tick by remember { mutableIntStateOf(0) }
-                        LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
-                        key(tick) { Text(Format.duration(vpn.connectedSince), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-                        val rxText = formatSessionBytes(vpn.sessionRxBytes, english)
-                        val txText = formatSessionBytes(vpn.sessionTxBytes, english)
-                        Text(
-                            "↓ $rxText  ·  ↑ $txText",
-                            color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                            modifier = Modifier.semantics {
-                                contentDescription = if (english) "Downloaded $rxText, uploaded $txText this session"
-                                    else "دانلود این اتصال $rxText، آپلود $txText"
-                            },
+                        SessionTrafficText(
+                            connectedSince = vpn.connectedSince,
+                            trafficFlow = trafficFlow,
+                            active = active,
+                            english = english,
                         )
                     }
                 }
@@ -1475,6 +1693,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 ) {
                     AnnouncementTicker(
                         announcement = tickerAnnouncement,
+                        active = active,
                         english = english,
                         onClick = { showAnnouncementList = true },
                     )
@@ -1490,7 +1709,7 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
                 }
                 serverCard()
                 Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
-                HomeUsageChart(ui.account, english, compact)
+                HomeUsageChart(ui.account, english, compact, active)
                 Spacer(Modifier.height(if (compact) 12.dp else 22.dp))
             }
             }
@@ -1553,12 +1772,51 @@ fun HomeScreen(ui: UiState, vpn: VpnStatus, english: Boolean, onOpenServers: () 
     }
 }
 
+
 @Composable
-private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> Unit) {
+private fun SessionTrafficText(
+    connectedSince: Long?,
+    trafficFlow: kotlinx.coroutines.flow.StateFlow<VpnTrafficState>,
+    active: Boolean,
+    english: Boolean,
+) {
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(active) {
+        if (active) while (true) { delay(1000); tick++ }
+    }
+    // Only this small text collects the 2-second traffic flow, and only while
+    // Home is visible; retained inactive Home does no traffic work.
+    val traffic = if (active) {
+        trafficFlow.collectAsStateWithLifecycle().value
+    } else {
+        VpnTrafficState()
+    }
+    key(tick) {
+        Text(
+            Format.duration(connectedSince),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+    val rxText = formatSessionBytes(traffic.sessionRxBytes, english)
+    val txText = formatSessionBytes(traffic.sessionTxBytes, english)
+    Text(
+        "↓ $rxText  ·  ↑ $txText",
+        color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+        modifier = Modifier.semantics {
+            contentDescription = if (english) "Downloaded $rxText, uploaded $txText this session"
+                else "دانلود این اتصال $rxText، آپلود $txText"
+        },
+    )
+}
+
+@Composable
+private fun NotificationBell(unreadCount: Int, active: Boolean, english: Boolean, onClick: () -> Unit) {
     val reducedMotion = rememberReducedMotion()
     var pulse by remember(unreadCount) { mutableStateOf(false) }
-    LaunchedEffect(unreadCount, reducedMotion) {
-        if (unreadCount > 0 && !reducedMotion) repeat(3) {
+    LaunchedEffect(unreadCount, reducedMotion, active) {
+        if (active && unreadCount > 0 && !reducedMotion) repeat(3) {
             pulse = true
             delay(170)
             pulse = false
@@ -1621,24 +1879,30 @@ private fun NotificationBell(unreadCount: Int, english: Boolean, onClick: () -> 
 }
 
 @Composable
-private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, onClick: () -> Unit) {
+private fun AnnouncementTicker(announcement: Announcement?, active: Boolean, english: Boolean, onClick: () -> Unit) {
     if (announcement == null) return
     val reducedMotion = rememberReducedMotion()
-    val motion = rememberInfiniteTransition(label = "announcementTickerMotion")
-    val iconTiltAnimated = motion.animateFloat(
-        initialValue = -4f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "announcementTickerIcon",
-    )
-    val textDriftAnimated = motion.animateFloat(
-        initialValue = -3f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "announcementTickerTextDrift",
-    )
+    // No infinite transition exists at all while Home is retained inactive.
+    val iconTiltAnimated: State<Float> = if (active && !reducedMotion) {
+        val motion = rememberInfiniteTransition(label = "announcementTickerMotion")
+        motion.animateFloat(
+            initialValue = -4f,
+            targetValue = 4f,
+            animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "announcementTickerIcon",
+        )
+    } else remember { mutableFloatStateOf(0f) }
+    val textDriftAnimated: State<Float> = if (active && !reducedMotion) {
+        val motion = rememberInfiniteTransition(label = "announcementTickerTextMotion")
+        motion.animateFloat(
+            initialValue = -3f,
+            targetValue = 3f,
+            animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "announcementTickerTextDrift",
+        )
+    } else remember { mutableFloatStateOf(0f) }
     val unread = !com.milad.vpn.data.Repository.session.isAnnouncementRead(announcement.id)
-    val animateTicker = unread && !reducedMotion
+    val animateTicker = active && unread && !reducedMotion
     val accent = MaterialTheme.colorScheme.primary
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -1709,7 +1973,7 @@ private fun AnnouncementTicker(announcement: Announcement?, english: Boolean, on
 
 
 @Composable
-private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean) {
+private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean, active: Boolean) {
     val volume = account?.let { SubscriptionUsage.volume(it) } ?: SubscriptionUsage.Volume.Unknown
     val remainingFraction = when (volume) {
         is SubscriptionUsage.Volume.Limited -> if (volume.quotaBytes > 0) {
@@ -1719,7 +1983,9 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
         SubscriptionUsage.Volume.Unknown -> 0f
     }
     val reducedMotion = rememberReducedMotion()
-    val animatedFraction by animateFloatAsState(
+    // Retained Home keeps this Animatable-backed state, so returning does
+    // not restart from zero. It is read in draw/layer/small-text scopes only.
+    val animatedFractionState = animateFloatAsState(
         targetValue = remainingFraction,
         animationSpec = if (reducedMotion) tween(0) else tween(850, easing = FastOutSlowInEasing),
         label = "homeUsageRemaining",
@@ -1734,19 +2000,15 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
         is SubscriptionUsage.Volume.Unlimited -> if (english) "Unlimited" else "نامحدود"
         SubscriptionUsage.Volume.Unknown -> if (english) "Unknown" else "نامشخص"
     }
-    val percent = Math.round(animatedFraction * 100f).toInt()
-    val pulseTransition = rememberInfiniteTransition(label = "homeUsagePulse")
-    val pulse = pulseTransition.animateFloat(
-        initialValue = 0.72f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "homeUsageGlow",
-    )
+    val pulse: State<Float> = if (active && !reducedMotion) {
+        val pulseTransition = rememberInfiniteTransition(label = "homeUsagePulse")
+        pulseTransition.animateFloat(
+            initialValue = 0.72f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "homeUsageGlow",
+        )
+    } else remember { mutableFloatStateOf(0.86f) }
     val tickAngles = remember { List(36) { Math.toRadians((it * 10 - 90).toDouble()) } }
-    val percentText = when (volume) {
-        is SubscriptionUsage.Volume.Unlimited -> "∞"
-        SubscriptionUsage.Volume.Unknown -> "—"
-        else -> if (english) "$percent%" else "${Format.num(percent)}٪"
-    }
     val description = if (english) {
         "Volume used $usedText, remaining $remainingText"
     } else {
@@ -1795,7 +2057,7 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                         val inner = outer - if (tick % 9 == 0) 6.dp.toPx() else 3.5.dp.toPx()
                         val center = Offset(size.width / 2f, size.height / 2f)
                         drawLine(
-                            color = if (tick / 36f <= animatedFraction) XnetConnected.copy(alpha = 0.55f) else Steel.copy(alpha = 0.22f),
+                            color = if (tick / 36f <= animatedFractionState.value) XnetConnected.copy(alpha = 0.55f) else Steel.copy(alpha = 0.22f),
                             start = Offset(center.x + (kotlin.math.cos(angle) * inner).toFloat(), center.y + (kotlin.math.sin(angle) * inner).toFloat()),
                             end = Offset(center.x + (kotlin.math.cos(angle) * outer).toFloat(), center.y + (kotlin.math.sin(angle) * outer).toFloat()),
                             strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round,
@@ -1810,11 +2072,11 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                         size = arcSize,
                         style = Stroke(width = stroke, cap = StrokeCap.Round),
                     )
-                    if (animatedFraction > 0f) {
+                    if (animatedFractionState.value > 0f) {
                         drawArc(
                             brush = Brush.sweepGradient(listOf(OkDeep, XnetConnected, Color(0xFF8DFFC7), XnetConnected)),
                             startAngle = -90f,
-                            sweepAngle = 360f * animatedFraction,
+                            sweepAngle = 360f * animatedFractionState.value,
                             useCenter = false,
                             topLeft = Offset(inset, inset),
                             size = arcSize,
@@ -1823,7 +2085,7 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(percentText, fontSize = if (compact) 19.sp else 22.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                    HomeUsagePercentText(animatedFractionState, volume, english, compact)
                     Text(if (english) "remaining" else "باقی‌مانده", fontSize = 10.sp, color = muted(), maxLines = 1)
                 }
             }
@@ -1837,7 +2099,7 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                     Box(
                         Modifier.fillMaxWidth().fillMaxHeight()
                             .graphicsLayer {
-                                scaleX = animatedFraction.coerceIn(0f, 1f)
+                                scaleX = animatedFractionState.value.coerceIn(0f, 1f)
                                 transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
                             }
                             .clip(RoundedCornerShape(50))
@@ -1847,6 +2109,28 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
             }
         }
     }
+}
+
+
+@Composable
+private fun HomeUsagePercentText(
+    fraction: State<Float>,
+    volume: SubscriptionUsage.Volume,
+    english: Boolean,
+    compact: Boolean,
+) {
+    val percent = Math.round(fraction.value * 100f).toInt()
+    val text = when (volume) {
+        is SubscriptionUsage.Volume.Unlimited -> "∞"
+        SubscriptionUsage.Volume.Unknown -> "—"
+        else -> if (english) "$percent%" else "${Format.num(percent)}٪"
+    }
+    Text(
+        text,
+        fontSize = if (compact) 19.sp else 22.sp,
+        fontWeight = FontWeight.ExtraBold,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
 }
 
 @Composable
@@ -1905,7 +2189,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
  * the connecting phases and is fully static with reduced motion.
  */
 @Composable
-private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, onClick: () -> Unit, buttonSize: Dp = 224.dp, warning: Boolean = false) {
+private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, onClick: () -> Unit, buttonSize: Dp = 224.dp, warning: Boolean = false, active: Boolean = true) {
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
     val busy = phase == Phase.CONNECTING || phase == Phase.RECONNECTING
@@ -1922,8 +2206,8 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
 
     // One progress value drives arc + pulse + sway, and only while connecting.
     val progress = remember { Animatable(0f) }
-    LaunchedEffect(busy, reducedMotion) {
-        if (busy && !reducedMotion) {
+    LaunchedEffect(busy, reducedMotion, active) {
+        if (active && busy && !reducedMotion) {
             progress.snapTo(0f)
             progress.animateTo(
                 targetValue = 1f,
@@ -2053,7 +2337,7 @@ private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, 
                 slash = XnetWhite.copy(alpha = xAlpha),
                 cross = xColor.copy(alpha = .48f),
                 modifier = Modifier.align(Alignment.Center).offset(y = (-buttonSize * 0.045f)).size(buttonSize * 0.58f).graphicsLayer {
-                        if (busy && !reducedMotion) {
+                        if (active && busy && !reducedMotion) {
                             val wave = kotlin.math.sin(progress.value * 2f * kotlin.math.PI.toFloat())
                             scaleX = 1f + 0.025f * wave; scaleY = scaleX; rotationZ = 2.5f * wave
                         }
@@ -2251,12 +2535,15 @@ private fun StatusChip(status: String, english: Boolean, stateColor: Color? = nu
 
 /** Account: one intentional block replacing the old profile header + traffic cards. */
 @Composable
-fun SubscriptionPanel(acc: Account, password: String?, english: Boolean) {
+fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active: Boolean = true) {
     val context = LocalContext.current
     // Never saveable: a revealed password must not survive rotation/process
     // death, and it auto-hides after 15 seconds on screen.
     var reveal by remember { mutableStateOf(false) }
-    LaunchedEffect(reveal) { if (reveal) { delay(15_000); reveal = false } }
+    LaunchedEffect(reveal, active) {
+        if (!active) reveal = false
+        else if (reveal) { delay(15_000); reveal = false }
+    }
     LaunchedEffect(password) { reveal = false }
 
     Surface(
@@ -2579,7 +2866,7 @@ fun SubscriptionStrip(
 /** Persian digits in Persian UI, plain digits in English UI (Format.num always emits Persian digits). */
 private fun localNum(n: Number, english: Boolean): String = if (english) n.toString() else Format.num(n)
 
-private enum class ServerSort { DEFAULT, FASTEST, FAVORITES, NAME, COUNTRY }
+internal enum class ServerSort { DEFAULT, FASTEST, FAVORITES, NAME, COUNTRY }
 
 /**
  * Stable favorite/ping/list identity: deterministic across processes and list
@@ -2596,21 +2883,40 @@ internal fun serverKey(config: VpnConfig): String {
 /** Pre-hash favorite key format, still honoured so saved favorites survive. */
 private fun legacyServerKey(config: VpnConfig): String = "${config.id}:${config.outbound.hashCode()}"
 
-private data class ServerPresentationKey(val config: VpnConfig, val english: Boolean)
-private val serverPresentationCache = object : LinkedHashMap<ServerPresentationKey, Pair<String, ServerLocation>>(128, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ServerPresentationKey, Pair<String, ServerLocation>>?) = size > 768
-}
-private fun cachedServerPresentation(config: VpnConfig, english: Boolean): Pair<String, ServerLocation> =
-    synchronized(serverPresentationCache) {
-        serverPresentationCache.getOrPut(ServerPresentationKey(config, english)) {
-            serverKey(config) to serverLocation(config.name, config.country, english)
+/** Pure filtering/sorting over precomputed rows; no parsing or hashing here. */
+internal fun filterPreparedServers(
+    items: List<PreparedServer>,
+    needle: String,
+    sort: ServerSort,
+    favorites: Set<String>,
+    pingResults: Map<String, Long>,
+): List<PreparedServer> {
+    val filtered = if (needle.isEmpty()) items else items.filter { needle in it.searchText }
+    return when (sort) {
+        ServerSort.DEFAULT -> filtered
+        ServerSort.FASTEST -> filtered.sortedWith(
+            compareBy<PreparedServer> { pingResults[it.key]?.takeIf { ms -> ms > 0 } ?: Long.MAX_VALUE }
+                .thenBy { it.config.priority }
+                .thenBy { it.sortName },
+        )
+        ServerSort.FAVORITES -> filtered.sortedByDescending {
+            it.key in favorites || it.legacyKey in favorites
         }
+        ServerSort.NAME -> filtered.sortedBy { it.sortTitle }
+        ServerSort.COUNTRY -> filtered.sortedWith(
+            compareBy<PreparedServer> { it.sortSubtitle }.thenBy { it.sortTitle },
+        )
     }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServersScreen(
-    ui: UiState, english: Boolean, onSelect: (Long) -> Unit,
+    ui: ServersUiState,
+    preparedServers: PreparedServers,
+    active: Boolean,
+    english: Boolean,
+    onSelect: (Long) -> Unit,
     connectedId: Long? = null, pingMs: Long? = null,
     onRefresh: () -> Unit = {},
     onImportConfig: suspend (String) -> String? = { "Import is unavailable" },
@@ -2621,6 +2927,7 @@ fun ServersScreen(
     val serversCardSurface = MaterialTheme.colorScheme.surfaceContainerHigh
     var showImport by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
+    LaunchedEffect(active) { if (!active) showImport = false }
     if (showImport) {
         ConfigImportDialog(
             english = english, value = importText,
@@ -2629,17 +2936,12 @@ fun ServersScreen(
             onImport = { onImportConfig(importText) },
         )
     }
-    // A malformed/legacy cache can contain repeated IDs. Keep rendering deterministic
-    // and provide a unique Bundle-saveable key for every visible row.
-    val serverConfigs = remember(ui.configs) { ui.configs.distinctBy { it.id to it.outbound } }
-    // Cached across tab switches: returning to Servers does not repeat
-    // SHA-256 + regex location parsing for every config on the first frame.
-    val serverPresentation = remember(serverConfigs, english) {
-        serverConfigs.associateWith { cachedServerPresentation(it, english) }
+    // Rows arrive fully prepared from Dispatchers.Default. This composition
+    // never distincts, hashes, regex-parses or lowercases the config list.
+    val preparedItems = preparedServers.items
+    val connectedConfig = remember(preparedItems, connectedId) {
+        preparedItems.firstOrNull { it.config.id == connectedId }
     }
-    val serverKeys = remember(serverPresentation) { serverPresentation.mapValues { it.value.first } }
-    val serverLocations = remember(serverPresentation) { serverPresentation.mapValues { it.value.second } }
-    val connectedConfig = serverConfigs.firstOrNull { it.id == connectedId }
     val serverListState = rememberLazyListState()
     val compact = LocalXnetCompact.current
 
@@ -2657,40 +2959,30 @@ fun ServersScreen(
     var pingGeneration by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { pingJob?.cancel() } }
+    LaunchedEffect(active) {
+        if (!active && pinging) {
+            pingJob?.cancel()
+            pinging = false
+            pingTargets = emptySet()
+        }
+    }
+    val latestSelect = rememberUpdatedState(onSelect)
+    val latestDelete = rememberUpdatedState(onDeleteConfig)
 
-    fun keyOf(config: VpnConfig): String = serverKeys[config] ?: serverKey(config)
-    fun isFavorite(config: VpnConfig): Boolean =
-        keyOf(config) in favorites || legacyServerKey(config) in favorites
+    fun isFavorite(item: PreparedServer): Boolean =
+        item.key in favorites || item.legacyKey in favorites
 
     val needle = normalizeDigits(query.trim()).lowercase(Locale.ROOT)
-    // Location parsing and SHA-256 keys are precomputed once per config list;
-    // filtering/sorting no longer repeats regex + hashing on every frame.
-    val visibleConfigs by remember(serverConfigs, serverLocations, needle, sort, favorites) {
+    val visibleServers by remember(preparedItems, needle, sort, favorites) {
         derivedStateOf {
-            val filtered = if (needle.isEmpty()) serverConfigs else serverConfigs.filter { c ->
-                serverLocations[c]!!.let { needle in it.title.lowercase(Locale.ROOT) || needle in it.subtitle.lowercase(Locale.ROOT) || needle in it.countryCode.lowercase(Locale.ROOT) }
-            }
-            when (sort) {
-                ServerSort.DEFAULT -> filtered
-                ServerSort.FASTEST -> filtered.sortedWith(
-                    compareBy<VpnConfig> { pingResults[keyOf(it)]?.takeIf { ms -> ms > 0 } ?: Long.MAX_VALUE }
-                        .thenBy { it.priority }
-                        .thenBy { it.name.lowercase(Locale.ROOT) },
-                )
-                ServerSort.FAVORITES -> filtered.sortedByDescending { isFavorite(it) }
-                ServerSort.NAME -> filtered.sortedBy { serverLocations[it]!!.title.lowercase(Locale.ROOT) }
-                ServerSort.COUNTRY -> filtered.sortedWith(
-                    compareBy<VpnConfig> { serverLocations[it]!!.subtitle.lowercase(Locale.ROOT) }
-                        .thenBy { serverLocations[it]!!.title.lowercase(Locale.ROOT) },
-                )
-            }
+            filterPreparedServers(preparedItems, needle, sort, favorites, pingResults)
         }
     }
 
-    fun toggleFavorite(config: VpnConfig) {
-        val key = keyOf(config)
-        val next = if (isFavorite(config)) {
-            favorites - key - legacyServerKey(config)
+    fun toggleFavorite(item: PreparedServer) {
+        val key = item.key
+        val next = if (isFavorite(item)) {
+            favorites - key - item.legacyKey
         } else favorites + key
         favorites = next
         Repository.session.favoriteConfigKeys = next
@@ -2703,29 +2995,29 @@ fun ServersScreen(
             pingTargets = emptySet()
             return
         }
-        val targets = visibleConfigs.take(80)
+        val targets = visibleServers.take(80)
         if (targets.isEmpty()) return
         val generation = ++pingGeneration
         pinging = true
         pingDone = 0
         pingTotal = targets.size
-        pingTargets = targets.mapTo(mutableSetOf()) { keyOf(it) }
-        targets.forEach { pingResults.remove(keyOf(it)) }
+        pingTargets = targets.mapTo(mutableSetOf()) { it.key }
+        targets.forEach { pingResults.remove(it.key) }
         pingJob = scope.launch {
             try {
                 val gate = Semaphore(6)
                 coroutineScope {
-                    targets.map { config ->
+                    targets.map { item ->
                         async(Dispatchers.IO) {
                             gate.withPermit {
                                 ensureActive()
                                 // Native probe is not interruptible; a cancel while it
                                 // runs discards the result instead of publishing it.
-                                val delay = runCatching { XrayCore.probe(config.outbound) }.getOrNull()
+                                val delay = runCatching { XrayCore.probe(item.config.outbound) }.getOrNull()
                                 ensureActive()
                                 withContext(Dispatchers.Main) {
                                     if (generation == pingGeneration) {
-                                        pingResults[keyOf(config)] = delay?.ms?.takeIf { it > 0 } ?: -1L
+                                        pingResults[item.key] = delay?.ms?.takeIf { it > 0 } ?: -1L
                                         pingDone++
                                     }
                                 }
@@ -2750,6 +3042,7 @@ fun ServersScreen(
     ) {
         item(key = "server_controls", contentType = "controls") {
             var actionsOpen by remember { mutableStateOf(false) }
+            LaunchedEffect(active) { if (!active) actionsOpen = false }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box {
@@ -2781,7 +3074,7 @@ fun ServersScreen(
                                     )
                                 },
                                 leadingIcon = { Icon(Icons.Filled.Speed, null) },
-                                enabled = pinging || visibleConfigs.isNotEmpty(),
+                                enabled = pinging || visibleServers.isNotEmpty(),
                                 onClick = { actionsOpen = false; vibrate(context); pingVisible() },
                             )
                             HorizontalDivider()
@@ -2833,18 +3126,24 @@ fun ServersScreen(
             AutoConnectionCard(
                 english = english, selected = ui.selectedConfigId < 0,
                 active = connectedId != null && ui.selectedConfigId < 0,
-                viaName = connectedConfig?.let { serverLocations[it]?.title },
+                viaName = connectedConfig?.location?.title,
                 cardSurface = serversCardSurface,
             ) { onSelect(-1) }
         }
         itemsIndexed(
-            items = visibleConfigs,
-            key = { _, config -> keyOf(config) },
+            items = visibleServers,
+            key = { _, item -> item.key },
             contentType = { _, _ -> "server" },
-        ) { _, c ->
-            val key = keyOf(c)
+        ) { _, item ->
+            val c = item.config
+            val key = item.key
             val probed = pingResults[key]
-            val loc = serverLocations[c]!!
+            val loc = item.location
+            // Stable row callbacks: a ping/selection tick does not allocate
+            // fresh lambdas for every visible row or defeat row skipping.
+            val rowSelect = remember(key) { { latestSelect.value(c.id) } }
+            val rowDelete = remember(key) { { latestDelete.value(c.id) } }
+            val rowFavorite = remember(key, favorites) { { toggleFavorite(item) } }
             ServerRow(
                 flag = loc.flag,
                 title = loc.title,
@@ -2861,12 +3160,14 @@ fun ServersScreen(
                 selectedLabel = if (english) "SELECTED" else "انتخاب‌شده",
                 spaced = english, english = english,
                 deletable = c.id in ui.manualConfigIds,
-                onDelete = { onDeleteConfig(c.id) },
-                favorite = isFavorite(c),
-                onToggleFavorite = { toggleFavorite(c) },
-            ) { onSelect(c.id) }
+                onDelete = rowDelete,
+                favorite = isFavorite(item),
+                onToggleFavorite = rowFavorite,
+                active = active,
+                onClick = rowSelect,
+            )
         }
-        if (serverConfigs.isNotEmpty() && visibleConfigs.isEmpty()) {
+        if (preparedServers.ready && preparedItems.isNotEmpty() && visibleServers.isEmpty()) {
             item(key = "servers_no_match", contentType = "empty_state") {
                 Text(
                     if (english) "No server matches your search." else "سروری با این جست‌وجو پیدا نشد.",
@@ -2876,8 +3177,21 @@ fun ServersScreen(
                 )
             }
         }
-        if (serverConfigs.isEmpty()) item(key = "servers_empty", contentType = "empty_state") {
-            ServersEmptyState(ui, english, refreshing = ui.isRefreshing, onRefresh = { vibrate(context); onRefresh() })
+        if (!preparedServers.ready && preparedItems.isEmpty()) {
+            item(key = "servers_preparing", contentType = "loading") {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(if (english) "Preparing servers…" else "در حال آماده‌سازی سرورها…", color = muted(), fontSize = 13.sp)
+                }
+            }
+        }
+        if (preparedServers.ready && preparedItems.isEmpty()) item(key = "servers_empty", contentType = "empty_state") {
+            ServersEmptyState(ui.blockMessage, english, refreshing = ui.isRefreshing, onRefresh = { vibrate(context); onRefresh() })
         }
     }
 }
@@ -3040,9 +3354,9 @@ private fun ServerActionIcon(
 /** Empty list: error card when the backend sent a blockMessage, otherwise the neutral empty state.
  * Always offers a way out (audit 15): refresh the account or contact support. */
 @Composable
-private fun ServersEmptyState(ui: UiState, english: Boolean, refreshing: Boolean = false, onRefresh: () -> Unit = {}) {
+private fun ServersEmptyState(blockMessage: String?, english: Boolean, refreshing: Boolean = false, onRefresh: () -> Unit = {}) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-    val isError = ui.blockMessage != null
+    val isError = blockMessage != null
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().clip(CornerShapeLg)
@@ -3064,7 +3378,7 @@ private fun ServersEmptyState(ui: UiState, english: Boolean, refreshing: Boolean
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            ui.blockMessage ?: if (english) "No server available yet" else "فعلاً سروری در دسترس نیست",
+            blockMessage ?: if (english) "No server available yet" else "فعلاً سروری در دسترس نیست",
             color = if (isError) scheme.error else scheme.onSurface,
             fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
         )
@@ -3130,6 +3444,7 @@ fun ServerRow(
     onDelete: () -> Unit = {},
     favorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
+    active: Boolean = true,
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -3161,6 +3476,7 @@ fun ServerRow(
         label = "deleteIconReveal",
     )
     var confirmDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(active) { if (!active) confirmDelete = false }
     val accent = if (connected) XnetConnected else scheme.primary
     val cardSurface = when {
         connected -> XnetConnected.copy(alpha = if (isDarkTheme()) 0.16f else 0.10f)
@@ -3343,8 +3659,10 @@ fun AccountScreen(
     supportTelegram: String = "@rahmani208",
     password: String? = null,
     usernameFallback: String? = null,
+    active: Boolean = true,
 ) {
     var confirm by remember { mutableStateOf(false) }
+    LaunchedEffect(active) { if (!active) confirm = false }
     val context = LocalContext.current
     val accountListState = rememberLazyListState()
     val compact = LocalXnetCompact.current
@@ -3361,7 +3679,7 @@ fun AccountScreen(
             Text(if (english) "Account & subscription" else "حساب و اشتراک", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
         }
         if (acc != null) {
-            item(key = "subscription_panel", contentType = "card") { SubscriptionPanel(acc, password, english) }
+            item(key = "subscription_panel", contentType = "card") { SubscriptionPanel(acc, password, english, active) }
         } else {
             item(key = "account_fallback", contentType = "card") {
                 AccountIdentityFallback(usernameFallback, english, onOpenLogin, guestMode)
@@ -3414,7 +3732,7 @@ fun AccountScreen(
         }
 
         item(key = "vpn_settings", contentType = "card") {
-            VpnSettingsCard(english)
+            VpnSettingsCard(english, active)
         }
 
         item(key = "support_card", contentType = "card") {
@@ -3545,7 +3863,7 @@ private fun buildDiagnosticsReport(english: Boolean, splitMode: String, splitApp
 }
 
 @Composable
-private fun VpnSettingsCard(english: Boolean) {
+private fun VpnSettingsCard(english: Boolean, active: Boolean = true) {
     val context = LocalContext.current
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -3569,6 +3887,14 @@ private fun VpnSettingsCard(english: Boolean) {
     var updateTotalBytes by remember { mutableLongStateOf(0L) }
     var updateReadyPath by remember { mutableStateOf<String?>(null) }
     var updateJob by remember { mutableStateOf<Job?>(null) }
+    val latestActive = rememberUpdatedState(active)
+    LaunchedEffect(active) {
+        if (!active) {
+            showAppPicker = false
+            showPrivacy = false
+            showUpdateDialog = false
+        }
+    }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, updateReadyPath) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -3593,15 +3919,15 @@ private fun VpnSettingsCard(english: Boolean) {
                 val info = Repository.api.appVersion()
                 if (info.latestVersionCode <= 0) {
                     updateError = if (english) "Update source is not configured yet." else "منبع بروزرسانی هنوز در پنل تنظیم نشده است."
-                    showUpdateDialog = true
+                    showUpdateDialog = latestActive.value
                 } else if (info.isNewerThan(com.milad.vpn.BuildConfig.VERSION_CODE)) {
                     updateInfo = info
-                    showUpdateDialog = true
+                    showUpdateDialog = latestActive.value
                     Repository.session.appendDiagnostic("app_update_available code=${info.latestVersionCode}")
                 } else {
                     updateInfo = null
                     updateUpToDate = true
-                    showUpdateDialog = true
+                    showUpdateDialog = latestActive.value
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -3611,7 +3937,7 @@ private fun VpnSettingsCard(english: Boolean) {
                 } else {
                     "بررسی بروزرسانی اپ انجام نشد. اینترنت را بررسی و دوباره تلاش کنید."
                 }
-                showUpdateDialog = true
+                showUpdateDialog = latestActive.value
                 Repository.session.appendDiagnostic("app_update_check_failed")
             } finally {
                 updateChecking = false
@@ -3831,7 +4157,7 @@ private fun VpnSettingsCard(english: Boolean) {
             tint = MaterialTheme.colorScheme.primary,
             onClick = {
                 vibrate(context)
-                if (updateInfo != null || updateUpToDate || updateError != null) showUpdateDialog = true
+                if (updateInfo != null || updateUpToDate || updateError != null) showUpdateDialog = latestActive.value
                 else checkAppUpdate()
             },
         )

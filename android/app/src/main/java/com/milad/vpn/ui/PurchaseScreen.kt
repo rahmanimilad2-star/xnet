@@ -159,7 +159,7 @@ private fun PurchaseSummaryRow(label: String, value: String) {
 }
 
 @Composable
-fun PurchaseScreen(english: Boolean) {
+fun PurchaseScreen(english: Boolean, active: Boolean = true) {
     var data by remember { mutableStateOf(Repository.cachedPlans ?: defaultPlans()) }
     var refreshing by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -197,20 +197,23 @@ fun PurchaseScreen(english: Boolean) {
         }
         refreshing = false
     }
-    LaunchedEffect(Unit) {
-        // Cached/default catalogue paints instantly; network + spinner start
-        // after the page transition so they cannot steal its first frames.
-        delay(if (reduced) 60 else 320)
-        refresh()
+    LaunchedEffect(active) {
+        // Retained Purchase refreshes its live price on every return, while
+        // cached/default catalogue still paints instantly. Network starts
+        // after the spring transition so it cannot steal its first frames.
+        if (active) {
+            delay(if (reduced) 60 else 320)
+            refresh()
+        }
     }
     LaunchedEffect(volumeGb, durationDays, selectedPlanId) {
         if (orderState != OrderState.SENDING) orderState = OrderState.IDLE
         copied = false; paymentOpen = false
     }
     // The copied confirmation (and the sensitive-clipboard hint) resets itself.
-    LaunchedEffect(copied) { if (copied) { delay(3_000); copied = false } }
-    LaunchedEffect(paymentOpen) {
-        if (paymentOpen) {
+    LaunchedEffect(copied, active) { if (active && copied) { delay(3_000); copied = false } }
+    LaunchedEffect(paymentOpen, active) {
+        if (active && paymentOpen) {
             // Bring the payment block into view: status? + volume + duration + summary precede it.
             val paymentIndex = (if (loadFailed) 1 else 0) + 4
             if (reduced) listState.scrollToItem(paymentIndex)

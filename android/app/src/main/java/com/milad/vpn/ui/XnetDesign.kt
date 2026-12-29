@@ -286,11 +286,12 @@ internal fun glassBorder(strength: Float = 1f): BorderStroke =
 // ----------------------------------------------------------------------------------- backdrop
 /** Calm true-black backdrop: one barely-visible neutral lift, no grid or decorative noise. */
 @Composable
-internal fun HomeBackdrop(accent: Color, strength: Float) {
+internal fun HomeBackdrop(accent: androidx.compose.runtime.State<Color>, strength: Float) {
     val dark = isDarkTheme()
     val lift = if (dark) Color.White.copy(alpha = 0.035f) else Color.Black.copy(alpha = 0.025f)
-    val halo = accent.copy(alpha = (if (dark) 0.055f else 0.035f) * strength.coerceIn(0f, 1f))
     Canvas(Modifier.fillMaxSize()) {
+        // Accent is read in draw phase only.
+        val halo = accent.value.copy(alpha = (if (dark) 0.055f else 0.035f) * strength.coerceIn(0f, 1f))
         drawRect(
             brush = Brush.verticalGradient(
                 if (dark) listOf(Color(0xFF1D2533), Color(0xFF15171D), Color(0xFF12141A))

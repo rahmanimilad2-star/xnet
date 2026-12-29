@@ -20,8 +20,13 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -45,6 +50,64 @@ data class UiState(
     val blockCode: String? = null,
     val info: String? = null,
 )
+
+
+/** Fine-grained UI slices: a traffic/account/ping tick must not recompose every retained page. */
+@Immutable
+data class ShellUiState(val loggedIn: Boolean = false, val info: String? = null)
+
+@Immutable
+data class LoginUiState(
+    val loggedIn: Boolean = false,
+    val loading: Boolean = false,
+    val loginError: String? = null,
+    val loginErrorCode: String? = null,
+)
+
+@Immutable
+data class HomeUiState(
+    val account: Account? = null,
+    val announcements: List<Announcement> = emptyList(),
+    val selectedConfigId: Long = -1L,
+)
+
+@Immutable
+data class ServersUiState(
+    val selectedConfigId: Long = -1L,
+    val manualConfigIds: Set<Long> = emptySet(),
+    val blockMessage: String? = null,
+    val isRefreshing: Boolean = false,
+)
+
+@Immutable
+data class AccountUiState(
+    val account: Account? = null,
+    val supportTelegram: String = "@rahmani208",
+)
+
+@Immutable
+data class VpnShellState(
+    val error: String? = null,
+    val stopCode: String? = null,
+    val isQuotaExceeded: Boolean = false,
+)
+
+@Immutable
+data class VpnHomeState(
+    val phase: Phase = Phase.DISCONNECTED,
+    val configId: Long? = null,
+    val connectedSince: Long? = null,
+    val pingMs: Long? = null,
+    val detail: String? = null,
+    val isError: Boolean = false,
+    val isQuotaExceeded: Boolean = false,
+)
+
+@Immutable
+data class VpnTrafficState(val sessionRxBytes: Long = 0L, val sessionTxBytes: Long = 0L)
+
+@Immutable
+data class VpnServersState(val connectedId: Long? = null, val pingMs: Long? = null)
 
 private val DENIAL_CODES = setOf("QUOTA_EXCEEDED", "EXPIRED", "BLOCKED", "NO_CONFIG")
 
@@ -73,6 +136,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui
     val vpn = VpnState.status
+
+    val shellUi: StateFlow<ShellUiState> = _ui
+        .map { ShellUiState(it.loggedIn, it.info) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ShellUiState(_ui.value.loggedIn, _ui.value.info))
+    val loginUi: StateFlow<LoginUiState> = _ui
+        .map { LoginUiState(it.loggedIn, it.loading, it.loginError, it.loginErrorCode) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, LoginUiState(_ui.value.loggedIn, _ui.value.loading, _ui.value.loginError, _ui.value.loginErrorCode))
+    val homeUi: StateFlow<HomeUiState> = _ui
+        .map { HomeUiState(it.account, it.announcements, it.selectedConfigId) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState(_ui.value.account, _ui.value.announcements, _ui.value.selectedConfigId))
+    val serversUi: StateFlow<ServersUiState> = _ui
+        .map { ServersUiState(it.selectedConfigId, it.manualConfigIds, it.blockMessage, it.isRefreshing) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ServersUiState(_ui.value.selectedConfigId, _ui.value.manualConfigIds, _ui.value.blockMessage, _ui.value.isRefreshing))
+    val accountUi: StateFlow<AccountUiState> = _ui
+        .map { AccountUiState(it.account, it.supportTelegram) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AccountUiState(_ui.value.account, _ui.value.supportTelegram))
+    val configs: StateFlow<List<VpnConfig>> = _ui
+        .map { it.configs }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, _ui.value.configs)
+
+    val vpnShell: StateFlow<VpnShellState> = vpn
+        .map { VpnShellState(it.error, it.stopCode, it.isQuotaExceeded) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, VpnShellState(vpn.value.error, vpn.value.stopCode, vpn.value.isQuotaExceeded))
+    val vpnHome: StateFlow<VpnHomeState> = vpn
+        .map { VpnHomeState(it.phase, it.configId, it.connectedSince, it.pingMs, it.detail, it.isError, it.isQuotaExceeded) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, VpnHomeState(vpn.value.phase, vpn.value.configId, vpn.value.connectedSince, vpn.value.pingMs, vpn.value.detail, vpn.value.isError, vpn.value.isQuotaExceeded))
+    val vpnTraffic: StateFlow<VpnTrafficState> = vpn
+        .map { VpnTrafficState(it.sessionRxBytes, it.sessionTxBytes) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, VpnTrafficState(vpn.value.sessionRxBytes, vpn.value.sessionTxBytes))
+    val vpnServers: StateFlow<VpnServersState> = vpn
+        .map { VpnServersState(if (it.phase == Phase.CONNECTED) it.configId else null, it.pingMs) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, VpnServersState(if (vpn.value.phase == Phase.CONNECTED) vpn.value.configId else null, vpn.value.pingMs))
     private var syncJob: Job? = null
     private var manualRefreshJob: Job? = null
     private var returnToGuestAfterLoginScreen = false
