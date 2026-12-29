@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -115,7 +117,7 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val reduced = LocalReducedMotion.current
     val scale by animateFloatAsState(if (selected) 1.04f else 1f, if (reduced) tween(0) else spring(dampingRatio = 0.72f, stiffness = 520f), label = "chipScale")
     val bg by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
+        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
         if (reduced) tween(0) else spring(dampingRatio = 0.9f, stiffness = 500f), label = "chipBg",
     )
     Surface(
@@ -130,7 +132,7 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
         Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
             Text(
                 label,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             )
         }
@@ -271,8 +273,8 @@ fun PurchaseScreen(english: Boolean) {
             }
             Spacer(Modifier.height(10.dp))
             Surface(
-                Modifier.fillMaxWidth(), shape = XnetCardShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 0.dp,
+                Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF123A63), Color(0xFF20232B), Color(0xFF12352B))), XnetCardShape), shape = XnetCardShape,
+                color = Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 8.dp,
             ) {
                 Row(
                     Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -390,6 +392,8 @@ fun PurchaseScreen(english: Boolean) {
         }
 
         item(key = "summary") {
+          Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 5.dp) {
+           Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             PurchaseSummaryRow(if (english) "Volume" else "حجم", if (english) "$volumeGb GB" else "${toman(volumeGb.toLong())} گیگ")
             PurchaseSummaryRow(if (english) "Duration" else "مدت", if (english) "$durationDays days" else "${toman(durationDays.toLong())} روز")
             PurchaseSummaryRow(if (english) "Payment" else "پرداخت", if (english) "Card-to-card" else "کارت‌به‌کارت")
@@ -439,11 +443,14 @@ fun PurchaseScreen(english: Boolean) {
                     color = warnText(), fontSize = 11.sp, textAlign = TextAlign.Center,
                 )
             }
+           }
+          }
         }
 
         if (paymentOpen) {
             item(key = "payment") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 6.dp) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (english) "Card-to-card payment" else "پرداخت کارت‌به‌کارت", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                     // Order result is always stated; failure offers an explicit retry,
                     // and guest mode explains why no order could be recorded.
@@ -536,6 +543,7 @@ fun PurchaseScreen(english: Boolean) {
                             fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         )
                     }
+                }
                 }
             }
         }

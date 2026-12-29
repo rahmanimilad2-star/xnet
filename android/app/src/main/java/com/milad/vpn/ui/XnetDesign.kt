@@ -48,7 +48,11 @@ internal val WarnDeep = Color(0xFFEA580C)
 internal val Bad = Color(0xFFEF4444)
 internal val BadDeep = Color(0xFFB91C1C)
 /** Logo artwork sits on black in both themes. */
-internal val XnetLogoBackground = Color.Black
+internal val XnetLogoBackground = Color(0xFF101216)
+internal val XnetIdle = Color(0xFF17191F)
+internal val XnetConnecting = Color(0xFF0EA5C6)
+internal val XnetConnected = Color(0xFF16C784)
+internal val XnetWarning = Color(0xFFE5484D)
 internal val XnetTransparent = Color.Transparent
 internal val XnetWhite = Color.White
 
@@ -137,19 +141,19 @@ private val XnetDark = darkColorScheme(
     onTertiary = Color(0xFF062A33),
     tertiaryContainer = Color(0xFF12333B),
     onTertiaryContainer = Color(0xFFA5F3FC),
-    background = Color.Black,
+    background = Color(0xFF15171D),
     onBackground = Color(0xFFF5F5F5),
-    surface = Color(0xFF1C1C1E),
+    surface = Color(0xFF20232B),
     onSurface = Color(0xFFF5F5F5),
     surfaceVariant = Color(0xFF2C2C2E),
     onSurfaceVariant = Color(0xFFA3A3A3),
     outline = Color(0xFF3A3A3C),
     outlineVariant = Color(0xFF2C2C2E),
-    surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF141416),
-    surfaceContainer = Color(0xFF1C1C1E),
-    surfaceContainerHigh = Color(0xFF242426),
-    surfaceContainerHighest = Color(0xFF2C2C2E),
+    surfaceContainerLowest = Color(0xFF101216),
+    surfaceContainerLow = Color(0xFF1A1D24),
+    surfaceContainer = Color(0xFF20232B),
+    surfaceContainerHigh = Color(0xFF272B35),
+    surfaceContainerHighest = Color(0xFF303542),
     surfaceTint = Color.Transparent,
     inverseSurface = Color(0xFFF5F5F5),
     inverseOnSurface = Color(0xFF111111),
@@ -250,14 +254,14 @@ internal class ServerPalette(
 )
 
 private val ServerPaletteDark = ServerPalette(
-    cardSurface = Color(0xFF1C1C1E), cardBorder = Color(0xFF2C2C2E), iconTile = Color(0xFF2C2C2E),
-    selectedSurface = Color(0xFF242426), selectedBorder = MuseBlue, accent = MuseBlueText,
-    autoSurface = Color(0xFF1C1C1E), autoSurfaceSelected = Color(0xFF242426),
+    cardSurface = Color(0xFF20232B), cardBorder = Color(0xFF343947), iconTile = Color(0xFF2A2F3A),
+    selectedSurface = Color(0xFF17352B), selectedBorder = XnetConnected, accent = MuseBlueText,
+    autoSurface = Color(0xFF20232B), autoSurfaceSelected = Color(0xFF272B35),
     autoBorder = Color(0xFF3A3A3C), autoBorderSelected = MuseBlue,
     autoOnSurface = Color(0xFFF5F5F5), autoMuted = Color(0xFFA3A3A3), autoChip = Color(0xFF2A2A2A),
     okText = Color(0xFF67E8F9), okBorder = Color(0xFF155E75), okChip = Color(0xFF12333B),
     errSurface = Color(0xFF2A1518), errBorder = Color(0xFF8E3A3A), errText = Color(0xFFFFB4B4), errChip = Color(0xFF3A1E22),
-    headerStart = Color(0xFF1E1E1E), headerEnd = Color(0xFF111111), headerBorder = Color(0xFF2A2A2A),
+    headerStart = Color(0xFF242936), headerEnd = Color(0xFF15171D), headerBorder = Color(0xFF2A2A2A),
 )
 
 private val ServerPaletteLight = ServerPalette(
@@ -287,6 +291,12 @@ internal fun HomeBackdrop(accent: Color, strength: Float) {
     val lift = if (dark) Color.White.copy(alpha = 0.035f) else Color.Black.copy(alpha = 0.025f)
     val halo = accent.copy(alpha = (if (dark) 0.055f else 0.035f) * strength.coerceIn(0f, 1f))
     Canvas(Modifier.fillMaxSize()) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                if (dark) listOf(Color(0xFF1D2533), Color(0xFF15171D), Color(0xFF12141A))
+                else listOf(Color(0xFFF7F7F7), Color(0xFFF1F3F6)),
+            ),
+        )
         drawRect(
             brush = Brush.radialGradient(
                 listOf(lift, Color.Transparent),
