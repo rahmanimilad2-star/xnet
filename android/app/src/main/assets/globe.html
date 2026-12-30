@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>XNET Globe</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  #scene { position: fixed; inset: 0; }
+  #scene canvas { display: block; }
+  #badge {
+    position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -170%);
+    display: none;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(6, 59, 40, 0.92);
+    border: 1px solid rgba(16, 185, 129, 0.65);
+    color: #A7F3D0;
+    font-family: sans-serif;
+    font-size: 13px; font-weight: 700; line-height: 1.2;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 0 18px rgba(16, 185, 129, 0.35);
+  }
+</style>
+<script src="three.min.js"></script>
+</head>
+<body>
+<div id="scene"></div>
+<div id="badge"><span id="badgeText"></span></div>
+<script>
+(function () {
+  'use strict';
+
+  // Detailed continent polygons (lon, lat pairs) injected by the app.
+  var LAND = [];
+  /*__LAND__*/
+
+  var container = document.getElementById('scene');
+  var badge = document.getElementById('badge');
+  var badgeText = document.getElementById('badgeText');
+
+  var CYAN = 0x00E5FF;
+  var EMERALD = 0x10B981;
+  var SLATE = 0x8A9BA8;
+
+  var COLOR_SLATE = null;
+  var COLOR_CYAN = null;
+  var COLOR_EMERALD = null;
+
+  function fail(msg) {
+    try { if (window.Android && Android.onGlobeError) Android.onGlobeError(String(msg)); } catch (e) {}
+  }
+  function ready() {
+    try { if (window.Android && Android.onGlobeReady) Android.onGlobeReady(); } catch (e) {}
+  }
+  window.addEventListener('error', function (e) { fail(e.message || 'page error'); });
+  if (typeof THREE === 'undefined') { fail('three.js failed to load'); return; }
+  COLOR_SLATE = new THREE.Color(SLATE);
+  COLOR_CYAN = new THREE.Color(CYAN);
+  COLOR_EMERALD = new THREE.Color(EMERALD);
+
+  var width = container.clientWidth || 300;
+  var height = container.clientHeight || 300;
+  // Cap the pixel ratio: the globe stays sharp on hidpi screens without
+  // paying for a full-resolution backing store.
+  var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+  var renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+  } catch (e) { fail('WebGL unavailable: ' + e.message); return; }
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(width, height);
+  renderer.setClearColor(0x000000, 0);
+  container.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
+  camera.position.set(0, 0.25, 3.8);
+  camera.lookAt(0, 0, 0);
+
+  function latLonToVec3(lat, lon, r) {
+    var phi = (lon + 180) * Math.PI / 180;
+    var theta = (90 - lat) * Math.PI / 180;
+    return new THREE.Vector3(
+      -r * Math.cos(phi) * Math.sin(theta),
+      r * Math.cos(theta),
+      r * Math.sin(phi) * Math.sin(theta)
+    );
+  }
+
+  function makeOceanTexture() {
+    var c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    var ctx = c.getContext('2d');
+    var g = ctx.createRadialGradient(205, 90, 20, 256, 128, 300);
+    g.addColorStop(0, '#16344A'); g.addColorStop(0.55, '#0D1E2E'); g.addColorStop(1, '#0A1118');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256);
+    var tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  function drawPolygons(ctx, W, H, fill) {
+    for (var p = 0; p < LAND.length; p++) {
+      var poly = LAND[p];
+      if (!poly || poly.length < 3) continue;
+      ctx.beginPath();
+      var prevLon = null;
+      for (var k = 0; k < poly.length; k++) {
+        var lon = poly[k][0], lat = poly[k][1];
+        var x = (lon + 180) / 360 * W;
+        var y = (90 - lat) / 180 * H;
+        // Break the path across the antimeridian instead of streaking.
+        if (k === 0 || (prevLon !== null && Math.abs(lon - prevLon) > 180)) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+        prevLon = lon;
+      }
+      ctx.closePath();
+      if (fill) ctx.fill(); else ctx.stroke();
+    }
+  }
+
+  function makeLandTexture() {
+    var W = 2048, H = 1024;
+    var c = document.createElement('canvas'); c.width = W; c.height = H;
+    var ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, W, H);
+    // Latitude / longitude wireframe grid.
+    ctx.strokeStyle = 'rgba(0,229,255,0.14)';
+    ctx.lineWidth = 1;
+    var lon, lat, x, y;
+    for (lon = -180; lon <= 180; lon += 30) {
+      x = (lon + 180) / 360 * W;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+    for (lat = -60; lat <= 60; lat += 30) {
+      y = (90 - lat) / 180 * H;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+    // Continents: cyan to emerald gradient with a soft glow.
+    var grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#00E5FF'); grad.addColorStop(1, '#10B981');
+    ctx.fillStyle = grad;
+    ctx.shadowColor = 'rgba(0,229,255,0.85)';
+    ctx.shadowBlur = 7;
+    drawPolygons(ctx, W, H, true);
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(125,249,255,0.55)';
+    ctx.lineWidth = 1.5;
+    drawPolygons(ctx, W, H, false);
+    var tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  function makeDotTexture() {
+    var c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    var ctx = c.getContext('2d');
+    var g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.25, 'rgba(0,229,255,0.9)');
+    g.addColorStop(1, 'rgba(0,229,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+  var dotTexture = makeDotTexture();
+
+  function makeDot(color, scale) {
+    var mat = new THREE.SpriteMaterial({ map: dotTexture, color: color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    var s = new THREE.Sprite(mat);
+    s.scale.set(scale, scale, 1);
+    return s;
+  }
+
+  // ---- earth (tilt group > spin group) ----
+  var tiltGroup = new THREE.Group();
+  var spinGroup = new THREE.Group();
+  tiltGroup.add(spinGroup);
+  tiltGroup.position.y = 0.12;
+  scene.add(tiltGroup);
+
+  var ocean = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 64, 64),
+    new THREE.MeshBasicMaterial({ map: makeOceanTexture() })
+  );
+  spinGroup.add(ocean);
+
+  var land = new THREE.Mesh(
+    new THREE.SphereGeometry(1.002, 64, 64),
+    new THREE.MeshBasicMaterial({ map: makeLandTexture(), transparent: true, depthWrite: false })
+  );
+  land.renderOrder = 1;
+  spinGroup.add(land);
+
+  // ---- ozone atmosphere: multi-layer Fresnel rim lighting ----
+  var atmosphereEntries = [];
+  function makeAtmosphere(radius, base) {
+    var uniforms = {
+      uColor: { value: new THREE.Color(SLATE) },
+      uIntensity: { value: base }
+    };
+    var mat = new THREE.ShaderMaterial({
+      uniforms: uniforms,
+      vertexShader: [
+        'varying vec3 vNormal;',
+        'void main() {',
+        '  vNormal = normalize(normalMatrix * normal);',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uColor;',
+        'uniform float uIntensity;',
+        'varying vec3 vNormal;',
+        'void main() {',
+        '  float intensity = pow(0.72 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.5);',
+        '  gl_FragColor = vec4(uColor, 1.0) * intensity * uIntensity;',
+        '}'
+      ].join('\n'),
+      blending: THREE.AdditiveBlending,
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false
+    });
+    var mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 64), mat);
+    mesh.renderOrder = 5;
+    tiltGroup.add(mesh);
+    atmosphereEntries.push({ uniforms: uniforms, base: base });
+    return mesh;
+  }
+  makeAtmosphere(1.06, 1.0);
+  makeAtmosphere(1.14, 0.5);
+  makeAtmosphere(1.24, 0.22);
+
+  // ---- server dots, arcs, particles ----
+  var dotsGroup = new THREE.Group();
+  spinGroup.add(dotsGroup);
+  var arcsGroup = new THREE.Group();
+  spinGroup.add(arcsGroup);
+  var particles = [];
+
+  function clearGroup(g) {
+    while (g.children.length) {
+      var child = g.children.pop();
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    }
+  }
+
+  function rebuildServers(serverList, hub) {
+    clearGroup(dotsGroup);
+    clearGroup(arcsGroup);
+    particles = [];
+    serverList.forEach(function (pt) {
+      var dot = makeDot(CYAN, 0.11);
+      dot.position.copy(latLonToVec3(pt[0], pt[1], 1.015));
+      dotsGroup.add(dot);
+    });
+    if (!hub) return;
+    var hubVec = latLonToVec3(hub[0], hub[1], 1.015);
+    serverList.forEach(function (pt, idx) {
+      var end = latLonToVec3(pt[0], pt[1], 1.015);
+      if (end.distanceTo(hubVec) < 0.01) return;
+      var mid = hubVec.clone().add(end).multiplyScalar(0.5);
+      var dir = mid.length() < 0.05 ? new THREE.Vector3(0, 1, 0) : mid.clone().normalize();
+      var lift = 0.22 + hubVec.distanceTo(end) * 0.28;
+      var control = dir.multiplyScalar(1 + lift);
+      var curve = new THREE.QuadraticBezierCurve3(hubVec, control, end);
+      var geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(48));
+      var line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x6FC3FF, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+      line.renderOrder = 2;
+      arcsGroup.add(line);
+      var p = makeDot(0xFFFFFF, 0.07);
+      p.renderOrder = 3;
+      arcsGroup.add(p);
+      particles.push({ curve: curve, sprite: p, speed: 0.22 + (idx % 3) * 0.05, offset: (idx * 0.37) % 1 });
+    });
+  }
+
+  // ---- emerald destination pin with radar ripples ----
+  var pinGroup = null;
+  var pinGlow = null;
+  var rippleRings = [];
+
+  function setPin(lat, lon) {
+    if (pinGroup) { spinGroup.remove(pinGroup); pinGroup = null; }
+    rippleRings = [];
+    pinGlow = null;
+    if (lat === null || lat === undefined || lon === null || lon === undefined) return;
+    pinGroup = new THREE.Group();
+    var pos = latLonToVec3(lat, lon, 1);
+    pinGroup.position.copy(pos);
+    pinGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize());
+    var cone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.035, 0.13, 16),
+      new THREE.MeshBasicMaterial({ color: EMERALD })
+    );
+    cone.position.y = 0.075;
+    pinGroup.add(cone);
+    pinGlow = makeDot(EMERALD, 0.22);
+    pinGlow.position.y = 0.05;
+    pinGroup.add(pinGlow);
+    for (var i = 0; i < 3; i++) {
+      var ringMat = new THREE.MeshBasicMaterial({ color: EMERALD, transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+      var ring = new THREE.Mesh(new THREE.RingGeometry(0.045, 0.055, 48), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.012;
+      ring.visible = false;
+      pinGroup.add(ring);
+      rippleRings.push({ mesh: ring, mat: ringMat, phase: i / 3 });
+    }
+    spinGroup.add(pinGroup);
+  }
+
+  // ---- tilted orbital rings (with a satellite on the first) ----
+  function makeOrbitalRing(radius, opacity, tiltX, tiltZ) {
+    var tilt = new THREE.Group();
+    tilt.rotation.set(tiltX, 0, tiltZ);
+    tilt.position.y = 0.12;
+    var spin = new THREE.Group();
+    tilt.add(spin);
+    var torus = new THREE.Mesh(
+      new THREE.TorusGeometry(radius, 0.004, 8, 160),
+      new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: opacity })
+    );
+    spin.add(torus);
+    scene.add(tilt);
+    return { tilt: tilt, spin: spin };
+  }
+  var ring1 = makeOrbitalRing(1.30, 0.5, 1.15, 0.4);
+  var ring2 = makeOrbitalRing(1.36, 0.32, 1.35, -0.55);
+  var satellite = makeDot(0xD6EBFB, 0.09);
+  satellite.position.set(1.30, 0, 0);
+  ring1.spin.add(satellite);
+
+  // ---- holographic radar pedestal beneath the globe ----
+  var pedestal = new THREE.Group();
+  pedestal.position.y = -1.02;
+  scene.add(pedestal);
+  (function makePedestalDisc() {
+    var c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    var ctx = c.getContext('2d');
+    var g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, 'rgba(0,229,255,0.30)');
+    g.addColorStop(0.6, 'rgba(0,229,255,0.10)');
+    g.addColorStop(1, 'rgba(0,229,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256);
+    var tex = new THREE.CanvasTexture(c);
+    var disc = new THREE.Mesh(
+      new THREE.CircleGeometry(1.05, 64),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    disc.rotation.x = -Math.PI / 2;
+    pedestal.add(disc);
+  })();
+  var dashedGroup = new THREE.Group();
+  pedestal.add(dashedGroup);
+  [0.5, 0.78, 1.05].forEach(function (r, idx) {
+    var curve = new THREE.EllipseCurve(0, 0, r, r, 0, Math.PI * 2, false, 0);
+    var geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(128));
+    var line = new THREE.LineLoop(geo, new THREE.LineDashedMaterial({ color: CYAN, dashSize: 0.07, gapSize: 0.055, transparent: true, opacity: 0.55 - idx * 0.12 }));
+    line.computeLineDistances();
+    line.rotation.x = -Math.PI / 2;
+    dashedGroup.add(line);
+  });
+  var sweepGroup = new THREE.Group();
+  pedestal.add(sweepGroup);
+  var sweep = new THREE.Mesh(
+    new THREE.CircleGeometry(1.05, 32, 0, 0.55),
+    new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+  );
+  sweep.rotation.x = -Math.PI / 2;
+  sweep.position.y = 0.005;
+  sweepGroup.add(sweep);
+
+  // ---- state ----
+  var state = {
+    mode: 'disconnected',
+    target: null,
+    servers: [],
+    reducedMotion: false,
+    arcAlpha: 0,
+    ozoneColor: new THREE.Color(SLATE),
+    tween: null
+  };
+  var clock = new THREE.Clock();
+  var running = false;
+  var rafId = 0;
+  var firstFrame = true;
+  var tmpVec = new THREE.Vector3();
+  var tmpVec2 = new THREE.Vector3();
+  var tmpNormal = new THREE.Vector3();
+
+  function targetAngles() {
+    if (!state.target) return null;
+    return {
+      spin: -(state.target.lon + 90) * Math.PI / 180,
+      tilt: state.target.lat * Math.PI / 180
+    };
+  }
+
+  function startTweenToTarget() {
+    var angles = targetAngles();
+    if (!angles) return;
+    var cur = spinGroup.rotation.y;
+    var twoPi = Math.PI * 2;
+    var delta = (((angles.spin - cur) % twoPi) + twoPi * 1.5) % twoPi - Math.PI;
+    var toSpin = cur + delta;
+    if (state.reducedMotion) {
+      spinGroup.rotation.y = toSpin;
+      tiltGroup.rotation.x = angles.tilt;
+      state.tween = null;
+      return;
+    }
+    state.tween = { fromSpin: cur, toSpin: toSpin, fromTilt: tiltGroup.rotation.x, toTilt: angles.tilt, start: performance.now(), dur: 1400 };
+  }
+
+  function update(dt, t) {
+    var rm = state.reducedMotion;
+    // Rotation: slow idle when disconnected, faster while connecting,
+    // smooth ease to centre the target when it is selected / connected.
+    if (state.tween) {
+      var k = Math.min(1, (performance.now() - state.tween.start) / state.tween.dur);
+      var e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      spinGroup.rotation.y = state.tween.fromSpin + (state.tween.toSpin - state.tween.fromSpin) * e;
+      tiltGroup.rotation.x = state.tween.fromTilt + (state.tween.toTilt - state.tween.fromTilt) * e;
+      if (k >= 1) state.tween = null;
+    } else if (!rm && state.mode !== 'connected') {
+      spinGroup.rotation.y += dt * (state.mode === 'connecting' ? 0.35 : 0.05);
+    }
+    // Ozone colour and pulse.
+    var targetColor = state.mode === 'disconnected' ? COLOR_SLATE : (state.mode === 'connecting' ? COLOR_CYAN : COLOR_EMERALD);
+    state.ozoneColor.lerp(targetColor, Math.min(1, dt * 2));
+    var pulse = 1;
+    if (!rm) {
+      if (state.mode === 'connecting') pulse = 0.65 + 0.35 * Math.sin(t * 5);
+      else if (state.mode === 'connected') pulse = 0.88 + 0.12 * Math.sin(t * 1.4);
+      else pulse = 0.9 + 0.1 * Math.sin(t * 0.7);
+    }
+    var baseIntensity = state.mode === 'disconnected' ? 0.4 : 1.0;
+    atmosphereEntries.forEach(function (entry) {
+      entry.uniforms.uColor.value.copy(state.ozoneColor);
+      entry.uniforms.uIntensity.value = entry.base * baseIntensity * pulse;
+    });
+    // Server dots dim when disconnected.
+    var dotOpacity = state.mode === 'disconnected' ? 0.55 : 1.0;
+    dotsGroup.children.forEach(function (dot) { dot.material.opacity = dotOpacity; });
+    // Connection arcs: none while disconnected, faint while connecting,
+    // bright with flowing particles when connected.
+    var targetArcAlpha = state.mode === 'disconnected' ? 0 : (state.mode === 'connecting' ? 0.35 : 0.9);
+    state.arcAlpha += (targetArcAlpha - state.arcAlpha) * Math.min(1, dt * 2.5);
+    arcsGroup.children.forEach(function (child) {
+      if (child.isLine) child.material.opacity = state.arcAlpha;
+    });
+    particles.forEach(function (p) {
+      var show = state.mode === 'connected';
+      p.sprite.visible = show;
+      if (!show) return;
+      var tt = rm ? p.offset : (t * p.speed + p.offset) % 1;
+      p.sprite.position.copy(p.curve.getPoint(tt));
+    });
+    // Orbital satellite and radar pedestal.
+    if (!rm) {
+      ring1.spin.rotation.z += dt * 0.18;
+      dashedGroup.rotation.y += dt * 0.25;
+      if (state.mode !== 'disconnected') sweepGroup.rotation.y += dt * (state.mode === 'connecting' ? 1.6 : 0.5);
+    }
+    sweepGroup.visible = state.mode !== 'disconnected';
+    // Radar ripples on the destination pin (connected only).
+    var ripplesOn = state.mode === 'connected' && pinGroup !== null;
+    rippleRings.forEach(function (r) {
+      if (!ripplesOn) { r.mesh.visible = false; return; }
+      var f = (t * 0.5 + r.phase) % 1;
+      var s = 1 + f * 3.2;
+      r.mesh.scale.set(s, s, 1);
+      r.mesh.material.opacity = (1 - f) * 0.85;
+      r.mesh.visible = true;
+    });
+    if (pinGlow) {
+      var ps = rm ? 0.22 : 0.2 + 0.03 * Math.sin(t * 2);
+      pinGlow.scale.set(ps, ps, 1);
+    }
+  }
+
+  function updateBadge() {
+    if (!pinGroup || state.mode !== 'connected' || !state.target) { badge.style.display = 'none'; return; }
+    pinGroup.getWorldPosition(tmpVec);
+    tmpNormal.copy(tmpVec).sub(tiltGroup.position).normalize();
+    tmpVec2.copy(camera.position).sub(tmpVec).normalize();
+    if (tmpNormal.dot(tmpVec2) <= 0.05) { badge.style.display = 'none'; return; }
+    var projected = tmpVec.clone().project(camera);
+    if (projected.z > 1) { badge.style.display = 'none'; return; }
+    var x = (projected.x * 0.5 + 0.5) * width;
+    var y = (-projected.y * 0.5 + 0.5) * height;
+    badge.style.display = 'block';
+    badge.style.left = x + 'px';
+    badge.style.top = y + 'px';
+  }
+
+  function animate() {
+    if (!running) return;
+    rafId = requestAnimationFrame(animate);
+    var dt = Math.min(clock.getDelta(), 0.05);
+    var t = clock.elapsedTime;
+    try {
+      update(dt, t);
+      renderer.render(scene, camera);
+      updateBadge();
+    } catch (e) { fail('render error: ' + e.message); pause(); return; }
+    if (firstFrame) { firstFrame = false; ready(); }
+  }
+
+  function resume() {
+    if (running) return;
+    running = true;
+    clock.getDelta();
+    rafId = requestAnimationFrame(animate);
+  }
+  function pause() {
+    running = false;
+    cancelAnimationFrame(rafId);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) pause();
+  });
+  window.addEventListener('resize', function () {
+    width = container.clientWidth || 300;
+    height = container.clientHeight || 300;
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    renderer.setSize(width, height);
+  });
+
+  window.XNET = {
+    setState: function (mode) {
+      if (mode !== 'disconnected' && mode !== 'connecting' && mode !== 'connected') return;
+      state.mode = mode;
+      if (mode === 'connected' && state.target) startTweenToTarget();
+      else if (mode !== 'connected') state.tween = null;
+    },
+    setTarget: function (lat, lon, nameFa, hasTarget) {
+      if (!hasTarget) {
+        state.target = null;
+        state.tween = null;
+        if (pinGroup) { spinGroup.remove(pinGroup); pinGroup = null; rippleRings = []; pinGlow = null; }
+        badge.style.display = 'none';
+        rebuildServers(state.servers, null);
+        return;
+      }
+      var changed = !state.target || state.target.lat !== lat || state.target.lon !== lon;
+      state.target = { lat: lat, lon: lon, nameFa: nameFa || '' };
+      badgeText.textContent = nameFa || '';
+      setPin(lat, lon);
+      rebuildServers(state.servers, [lat, lon]);
+      if (changed && state.mode !== 'disconnected') startTweenToTarget();
+      else if (changed && state.mode === 'disconnected') startTweenToTarget();
+    },
+    setServers: function (list) {
+      state.servers = list || [];
+      rebuildServers(state.servers, state.target ? [state.target.lat, state.target.lon] : null);
+    },
+    setReducedMotion: function (v) { state.reducedMotion = !!v; },
+    pause: pause,
+    resume: resume
+  };
+
+  // Start rendering; the app pauses it whenever the home screen is not visible.
+  resume();
+})();
+</script>
+</body>
+</html>
