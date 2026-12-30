@@ -14,6 +14,7 @@ import com.milad.vpn.ui.cleanServerDisplayName
 import com.milad.vpn.ui.serverLocation
 import com.milad.vpn.ui.isValidCardNumber
 import com.milad.vpn.ui.normalizedCardDigits
+import com.milad.vpn.ui.remainingVolumeFraction
 import com.milad.vpn.ui.serverKey
 import com.milad.vpn.ui.validSupportHandle
 import com.milad.vpn.vpn.ServerSelector
@@ -224,5 +225,13 @@ class RegressionLogicTest {
         val clean = sanitizeDiagnostic("token abcdefghijklmnopqrstuvwxyz0123456789 failed")
         assertFalse(clean.contains("abcdefghijklmnopqrstuvwxyz"))
         assertTrue(clean.contains("[redacted]"))
+    }
+
+    @Test fun remainingVolumeFractionIsClamped() {
+        assertEquals(0.5f, remainingVolumeFraction(40L, 80L), 0.0001f)
+        assertEquals(1f, remainingVolumeFraction(90L, 80L), 0.0001f)
+        assertEquals(0f, remainingVolumeFraction(-5L, 80L), 0.0001f)
+        assertEquals(0f, remainingVolumeFraction(40L, 0L), 0.0001f)
+        assertEquals(0f, remainingVolumeFraction(0L, 80L), 0.0001f)
     }
 }
