@@ -1603,7 +1603,6 @@ private fun phaseLook(vpn: VpnHomeState, english: Boolean): PhaseLook = if (vpn.
     Phase.DISCONNECTED -> PhaseLook(if (english) "Disconnected" else "قطع", muted(), SteelDeep)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 /** Remaining-volume fraction for the home hero and the volume card (0..1). */
 internal fun remainingVolumeFraction(remainingBytes: Long, quotaBytes: Long): Float =
     if (quotaBytes <= 0L) 0f else (remainingBytes.toFloat() / quotaBytes.toFloat()).coerceIn(0f, 1f)
@@ -1819,6 +1818,7 @@ private fun HomeConnectPill(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
     ui: HomeUiState,
@@ -1926,7 +1926,7 @@ internal fun HomeScreen(
                     Spacer(Modifier.height(14.dp))
                     HomeConnectPill(connected = isConnected, busy = isBusy, lit = buttonLit, reducedMotion = reducedMotion, english = english, onPress = onConnectPress)
                     Spacer(Modifier.height(8.dp))
-                    if (vpn.phase == Phase.Connected) { SessionTrafficText(connectedSince = vpn.connectedSince, trafficFlow = trafficFlow, active = active, english = english) }
+                    if (vpn.phase == Phase.CONNECTED) { SessionTrafficText(connectedSince = vpn.connectedSince, trafficFlow = trafficFlow, active = active, english = english) }
                 }
                 Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
                 val reducedMotion = rememberReducedMotion()
