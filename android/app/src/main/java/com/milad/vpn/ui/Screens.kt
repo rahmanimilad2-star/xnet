@@ -593,7 +593,7 @@ private fun XnetTopBar(tab: Int, english: Boolean, onMenu: () -> Unit) {
     ) {
         HamburgerButton(english, onMenu)
         Spacer(Modifier.width(12.dp))
-        Text(navLabels(english)[tab], fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Text(navLabels(english)[tab], fontSize = if (tab == 2) 24.sp else 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         Spacer(Modifier.weight(1f))
         XnetLogo(size = 42.dp, borderColor = MaterialTheme.colorScheme.outlineVariant)
     }
@@ -1447,7 +1447,7 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
 }
 
 private fun navLabels(english: Boolean): List<String> =
-    if (english) listOf("Home", "Servers", "Buy", "Account") else listOf("خانه", "سرورها", "خرید", "حساب")
+    if (english) listOf("Home", "Servers", "Buy", "Account") else listOf("خانه", "سرورها", "خرید اشتراک", "حساب")
 
 private val navIcons: List<ImageVector>
     get() = listOf(Icons.Filled.Home, Icons.Filled.Dns, Icons.Filled.ShoppingCart, Icons.Filled.AccountCircle)
