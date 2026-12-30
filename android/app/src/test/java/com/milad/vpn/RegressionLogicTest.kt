@@ -93,6 +93,13 @@ class RegressionLogicTest {
         val emptyOnly = ServerSelector.splitTunnelPlan("only_selected", emptySet(), "com.milad.vpn")
         assertEquals(listOf("com.milad.vpn"), emptyOnly.disallowed)
     }
+    @Test fun splitTunnelBypassPlanChangesWhenPackageAdded() {
+        val bypassEmpty = ServerSelector.splitTunnelPlan("bypass_selected", emptySet(), "com.milad.vpn")
+        val bypassOne = ServerSelector.splitTunnelPlan("bypass_selected", setOf("com.bmi.hamrahbank"), "com.milad.vpn")
+        assertNotEquals(bypassEmpty, bypassOne)
+        assertTrue(bypassOne.disallowed.contains("com.bmi.hamrahbank"))
+        assertEquals(bypassOne, ServerSelector.splitTunnelPlan("bypass_selected", setOf("com.bmi.hamrahbank"), "com.milad.vpn"))
+    }
 
     @Test fun serverDisplayNameHidesUpstreamMetadata() {
         assertEquals("Netherlands", cleanServerDisplayName("🇳🇱 NETHERLANDS || TUNNEL", "Netherlands"))
