@@ -20,6 +20,7 @@ import com.milad.vpn.vpn.ServerSelector
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -92,6 +93,13 @@ class RegressionLogicTest {
         assertEquals(listOf("com.milad.vpn", "com.a"), bypass.disallowed)
         val emptyOnly = ServerSelector.splitTunnelPlan("only_selected", emptySet(), "com.milad.vpn")
         assertEquals(listOf("com.milad.vpn"), emptyOnly.disallowed)
+    }
+    @Test fun splitTunnelBypassPlanChangesWhenPackageAdded() {
+        val bypassEmpty = ServerSelector.splitTunnelPlan("bypass_selected", emptySet(), "com.milad.vpn")
+        val bypassOne = ServerSelector.splitTunnelPlan("bypass_selected", setOf("com.bmi.hamrahbank"), "com.milad.vpn")
+        assertNotEquals(bypassEmpty, bypassOne)
+        assertTrue(bypassOne.disallowed.contains("com.bmi.hamrahbank"))
+        assertEquals(bypassOne, ServerSelector.splitTunnelPlan("bypass_selected", setOf("com.bmi.hamrahbank"), "com.milad.vpn"))
     }
 
     @Test fun serverDisplayNameHidesUpstreamMetadata() {

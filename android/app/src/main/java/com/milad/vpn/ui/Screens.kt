@@ -118,6 +118,7 @@ import com.milad.vpn.data.Announcement
 import com.milad.vpn.vpn.Phase
 import com.milad.vpn.vpn.VpnStatus
 import com.milad.vpn.vpn.XrayCore
+import com.milad.vpn.vpn.AppVpnService
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -4112,6 +4113,7 @@ private fun VpnSettingsCard(
                 vibrate(context)
                 splitMode = when (index) { 1 -> "bypass_selected"; 2 -> "only_selected"; else -> "all" }
                 Repository.session.splitTunnelMode = splitMode
+                AppVpnService.reload(context)
             },
             height = 48.dp,
             fillWidth = true,
@@ -4132,8 +4134,8 @@ private fun VpnSettingsCard(
             )
         }
         Text(
-            if (english) "Split-tunneling changes apply on the next connection."
-            else "تغییر تفکیک ترافیک از اتصال بعدی اعمال می‌شود.",
+            if (english) "Changing split tunneling briefly reconnects the VPN to apply it."
+else "با تغییر تفکیک ترافیک، برای اعمال آن اتصال VPN لحظه‌ای قطع و وصل می‌شود.",
             color = muted(), fontSize = 11.sp,
             modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
         )
@@ -4356,6 +4358,7 @@ private fun VpnSettingsCard(
             onSave = { packages ->
                 splitPackages = packages
                 Repository.session.splitTunnelPackages = packages
+                AppVpnService.reload(context)
                 Repository.session.appendDiagnostic("split_tunnel_saved count=${packages.size}")
                 showAppPicker = false
             },
@@ -4454,9 +4457,9 @@ private fun SplitTunnelAppPickerDialog(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 if (english) {
-                    "Only apps with a launcher icon are listed. Changes apply on the next connection."
+                    "Only apps with a launcher icon are listed. Saving briefly reconnects the VPN to apply the change."
                 } else {
-                    "فقط برنامه‌های دارای آیکن در فهرست برنامه‌ها نشان داده می‌شوند. تغییرات از اتصال بعدی اعمال می‌شود."
+"فقط برنامههای دارای آیکن در فهرست برنامهها نشان داده میشوند. با ذخیره، برای اعمال تغییر اتصال VPN لحظه‌ای قطع و وصل  می‌شود."
                 },
                 color = muted(), fontSize = 12.sp,
             )
@@ -4629,3 +4632,4 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
         }
     }
 }
+
