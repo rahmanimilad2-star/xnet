@@ -1651,6 +1651,202 @@ private val HomeMapLand = listOf(
     listOf(113f to -22f, 122f to -14f, 135f to -12f, 142f to -11f, 150f to -22f, 153f to -27f, 150f to -37f, 140f to -38f, 132f to -32f, 124f to -33f, 115f to -35f, 113f to -26f),
 )
 
+private class GlobeBridge(
+    private val onReady: () -> Unit,
+    private val onError: (String) -> Unit,
+) {
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    @android.webkit.JavascriptInterface
+    fun onGlobeReady() {
+        mainHandler.post { onReady() }
+    }
+
+    @android.webkit.JavascriptInterface
+    fun onGlobeError(message: String) {
+        mainHandler.post { onError(message) }
+    }
+}
+
+private fun String.jsQuoted(): String {
+    val escaped = replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r")
+    return "'$escaped'"
+}
+
+// Interactive 3D holographic globe (v4.3.10): a transparent WebView running the
+// bundled Three.js scene in android/app/src/main/assets/globe.html. The globe
+// renders only while the home screen is visible; it is paused when the home
+// screen is left or the app goes to the background, its pixel ratio is capped
+// at 1.5, and the Canvas globe below stays as the fallback when the WebView
+// cannot load (no three.js, no WebGL, load error or timeout).
+@Composable
+private fun HomeGlobe(
+    mapSize: Dp,
+    phase: Phase,
+    isError: Boolean,
+    servers: List<PreparedServer>,
+    selectedCountryCode: String?,
+    selectedName: String,
+    glowTrigger: Int,
+    reducedMotion: Boolean,
+    active: Boolean,
+    english: Boolean,
+    onPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    // null = loading, true = WebView globe ready, false = failed, use fallback.
+    var webGlobeState by remember { mutableStateOf<Boolean?>(null) }
+    // Detailed continent polygons, serialised once for the WebView globe.
+    val landJson = remember {
+        buildString {
+            append('[')
+            HomeMapLandDetailed.forEachIndexed { polygonIndex, polygon ->
+                if (polygonIndex > 0) append(',')
+                append('[')
+                polygon.forEachIndexed { pointIndex, point ->
+                    if (pointIndex > 0) append(',')
+                    append('[').append(point.first).append(',').append(point.second).append(']')
+                }
+                append(']')
+            }
+            append(']')
+        }
+    }
+    val serverPoints = remember(servers) {
+        servers.distinctBy { it.location.countryCode }.take(12).map { server ->
+            homeMapCoord(server.location.countryCode)
+        }
+    }
+    val targetCoord = selectedCountryCode?.let { homeMapCoord(it) }
+    val targetNameFa = selectedCountryCode?.let { code ->
+        locationSpecs.firstOrNull { it.code.equals(code, ignoreCase = true) }?.countryFa
+    } ?: selectedName
+    val stateName = when (phase) {
+        Phase.CONNECTED -> "connected"
+        Phase.CONNECTING, Phase.RECONNECTING -> "connecting"
+        else -> "disconnected"
+    }
+    val webViewHolder = remember { arrayOfNulls<android.webkit.WebView>(1) }
+    val activeState = rememberUpdatedState(active)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+
+    fun setRunning(running: Boolean) {
+        val view = webViewHolder[0] ?: return
+        if (running) {
+            view.onResume()
+            view.evaluateJavascript("window.XNET && XNET.resume()", null)
+        } else {
+            view.evaluateJavascript("window.XNET && XNET.pause()", null)
+            view.onPause()
+        }
+    }
+
+    // If the WebView globe never reports ready, fall back to the Canvas globe.
+    LaunchedEffect(Unit) {
+        delay(6000)
+        if (webGlobeState == null) webGlobeState = false
+    }
+    // Push the current state into the globe whenever it changes.
+    LaunchedEffect(webGlobeState, stateName, targetCoord, targetNameFa, serverPoints, reducedMotion) {
+        val view = webViewHolder[0] ?: return@LaunchedEffect
+        if (webGlobeState != true) return@LaunchedEffect
+        val (targetLat, targetLon) = targetCoord ?: (0f to 0f)
+        val serversJson = serverPoints.joinToString(",", "[", "]") { (lat, lon) -> "[$lat,$lon]" }
+        view.evaluateJavascript(
+            "window.XNET && XNET.setState('$stateName');" +
+                "window.XNET && XNET.setTarget($targetLat, $targetLon, ${targetNameFa.jsQuoted()}, ${targetCoord != null});" +
+                "window.XNET && XNET.setServers($serversJson);" +
+                "window.XNET && XNET.setReducedMotion($reducedMotion);",
+            null,
+        )
+    }
+    // Render only while the home screen is visible; pause when it is left.
+    LaunchedEffect(active, webGlobeState) {
+        if (webGlobeState == true) setRunning(active)
+    }
+    // Pause when the app goes to the background, resume when it returns.
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> if (activeState.value) setRunning(true)
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> setRunning(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Box(modifier.size(mapSize), contentAlignment = Alignment.Center) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                android.webkit.WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.allowFileAccess = true
+                    settings.allowFileAccessFromFileURLs = true
+                    settings.allowUniversalAccessFromFileURLs = true
+                    settings.domStorageEnabled = false
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    isVerticalScrollBarEnabled = false
+                    isHorizontalScrollBarEnabled = false
+                    overScrollMode = android.view.View.OVER_SCROLL_NEVER
+                    addJavascriptInterface(
+                        GlobeBridge(
+                            onReady = { webGlobeState = true },
+                            onError = { webGlobeState = false },
+                        ),
+                        "Android",
+                    )
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun onReceivedError(
+                            view: android.webkit.WebView,
+                            request: android.webkit.WebResourceRequest,
+                            error: android.webkit.WebResourceError,
+                        ) {
+                            if (request.isForMainFrame) webGlobeState = false
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onReceivedError(
+                            view: android.webkit.WebView,
+                            errorCode: Int,
+                            description: String,
+                            failingUrl: String,
+                        ) {
+                            webGlobeState = false
+                        }
+                    }
+                    val html = runCatching {
+                        ctx.assets.open("globe.html").bufferedReader().readText()
+                            .replace("/*__LAND__*/", "LAND = $landJson;")
+                    }.getOrNull()
+                    if (html == null) {
+                        webGlobeState = false
+                    } else {
+                        loadDataWithBaseURL("file:///android_asset/", html, "text/html", "utf-8", null)
+                    }
+                    webViewHolder[0] = this
+                }
+            },
+            onRelease = { it.destroy() },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (webGlobeState != true) {
+            // Canvas globe as the loading placeholder and the fallback.
+            HomeWorldMap(mapSize, phase, isError, servers, selectedCountryCode, selectedName, glowTrigger, reducedMotion, active, english, onPress)
+        } else {
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    role = Role.Button,
+                    onClickLabel = if (english) "Connect" else "اتصال",
+                    onClick = onPress,
+                ),
+            )
+        }
+    }
+}
+
 @Composable
 private fun HomeWorldMap(
     mapSize: Dp,
@@ -2200,7 +2396,7 @@ internal fun HomeScreen(
                     Spacer(Modifier.height(8.dp))
                     if (isConnected) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(text = if (english) "Encrypted connection" else "اتصال رمزنگاری‌شده", color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium); Text(text = " · ", color = muted(), fontSize = 14.5.sp); Text(text = timerText, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold) } } else { Text(text = hint, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.fillMaxWidth()) }
                     Spacer(Modifier.height(12.dp))
-                    HomeWorldMap(mapSize = mapSize, phase = vpn.phase, isError = vpn.isError, servers = preparedServers.items, selectedCountryCode = location?.countryCode, selectedName = name, glowTrigger = glowTrigger, reducedMotion = reducedMotion, active = active, english = english, onPress = onConnectPress)
+                    HomeGlobe(mapSize = mapSize, phase = vpn.phase, isError = vpn.isError, servers = preparedServers.items, selectedCountryCode = location?.countryCode, selectedName = name, glowTrigger = glowTrigger, reducedMotion = reducedMotion, active = active, english = english, onPress = onConnectPress)
                     Spacer(Modifier.height(14.dp))
                     HomeConnectPill(connected = isConnected, busy = isBusy, lit = buttonLit, reducedMotion = reducedMotion, english = english, onPress = onConnectPress)
                     Spacer(Modifier.height(8.dp))
