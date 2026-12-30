@@ -2,6 +2,10 @@ name: Apply globe 3D patch (v4.3.10)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [home-globe-3d-4.3.10]
+    paths:
+      - .github/workflows/apply-globe-3d.yml
 
 permissions:
   contents: write
