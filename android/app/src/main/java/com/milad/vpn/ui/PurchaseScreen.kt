@@ -123,7 +123,6 @@ private val defaultPlansCache: PlansResponse by lazy { PlansResponse(
 private fun defaultPlans(): PlansResponse = defaultPlansCache
 
 @Composable
-@Composable
 private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val reduced = LocalReducedMotion.current
     val scale = animateFloatAsState(if (selected) 1.04f else 1f, if (reduced) tween(0) else spring(dampingRatio = 0.64f, stiffness = 520f), label = "chipScale")
@@ -150,18 +149,6 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
             )
         }
     }
-}
-
-@Composable
-private fun PurchaseSummaryRow(label: String, value: String) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f), color = muted(), fontSize = 13.sp)
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
@@ -548,50 +535,53 @@ fun PurchaseScreen(english: Boolean, active: Boolean = true) {
         }
 
         item(key = "summary", contentType = "summary") {
-          Surface(Modifier.fillMaxWidth(), shape = XnetCardShape, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 1.dp) {
-           Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            PurchaseSummaryRow(
-                if (english) "Plan" else "پلن",
-                selectedPlan?.name ?: if (english) "Custom" else "حجم دلخواه",
-            )
-            PurchaseSummaryRow(
-                if (english) "Volume" else "حجم",
-                if (selectedPlan?.unlimited == true) {
-                    if (english) "Unlimited" else "نامحدود"
-                } else if (english) "${selectedPlan?.quotaGb ?: volumeGb} GB"
-                else "${toman((selectedPlan?.quotaGb ?: volumeGb).toLong())} گیگ",
-            )
-            PurchaseSummaryRow(
-                if (english) "Duration" else "مدت",
-                durationLabel(selectedPlan?.durationDays ?: durationDays, english),
-            )
-            PurchaseSummaryRow(if (english) "Payment" else "پرداخت", if (english) "Card-to-card" else "کارت‌به‌کارت")
-            Spacer(Modifier.height(16.dp))
-            AnimatedContent(
-                targetState = price,
-                transitionSpec = {
-                    if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    else (slideInVertically(spring(dampingRatio = 0.78f, stiffness = 520f)) { it / 2 } + fadeIn(tween(160))) togetherWith
-                        (slideOutVertically(spring(dampingRatio = 0.86f, stiffness = 520f)) { -it / 2 } + fadeOut(tween(130)))
-                },
-                label = "price",
-            ) { amount ->
-                Text(
-                    "${toman(amount)} ${if (english) "Toman" else "تومان"}",
-                    Modifier.fillMaxWidth(), fontSize = 25.sp, lineHeight = 32.sp,
-                    fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
-                )
+          Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 1.dp) {
+           Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (english) "Total payable" else "جمع قابل پرداخت", color = muted(), fontSize = 13.5.sp)
+                Spacer(Modifier.weight(1f))
+                AnimatedContent(
+                    targetState = price,
+                    transitionSpec = {
+                        if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        else (slideInVertically(spring(dampingRatio = 0.78f, stiffness = 520f)) { it / 2 } + fadeIn(tween(160))) togetherWith
+                            (slideOutVertically(spring(dampingRatio = 0.86f, stiffness = 520f)) { -it / 2 } + fadeOut(tween(130)))
+                    },
+                    label = "price",
+                ) { amount ->
+                    Text(
+                        "${toman(amount)} ${if (english) "Toman" else "تومان"}",
+                        color = XnetConnected, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
+                    )
+                }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (selectedPlan != null) {
+                    if (english) "Selected plan: ${selectedPlan.name}" else "پلن انتخابی: ${selectedPlan.name}"
+                } else if (english) {
+                    "Custom volume: $volumeGb GB · ${durationLabel(durationDays, english)}"
+                } else {
+                    "حجم دلخواه: ${toman(volumeGb.toLong())} گیگ · ${durationLabel(durationDays, english)}"
+                },
+                Modifier.fillMaxWidth(), color = muted(), fontSize = 13.sp, textAlign = TextAlign.Right,
+            )
+            Spacer(Modifier.height(14.dp))
             Button(
-                onClick = { submitOrder() },
+                onClick = { vibrate(context); submitOrder() },
                 // A cached/default (stale) price can never continue: live refresh first.
                 enabled = livePrice && !refreshing && orderState != OrderState.SENDING,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                shape = XnetPillShape,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF0BBF7D), Color(0xFF2FE39E))), RoundedCornerShape(20.dp)),
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.Transparent,
+                    contentColor = Color(0xFF04120B),
+                ),
+                contentPadding = PaddingValues(16.dp),
             ) {
                 if (orderState == OrderState.SENDING) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF04120B))
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
@@ -600,7 +590,7 @@ fun PurchaseScreen(english: Boolean, active: Boolean = true) {
                         !livePrice -> if (english) "Waiting for live price" else "در انتظار قیمت زنده"
                         else -> if (english) "Continue payment" else "ادامه پرداخت"
                     },
-                    fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold, fontSize = 17.sp,
                 )
             }
             if (!livePrice && !refreshing) {
