@@ -4632,4 +4632,4 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
         }
     }
 }
-با تغییر تفکیک ترافیک، برای اعمال آن اتصال VPN لحظه‌ای قطع و وصل می‌شود
+
