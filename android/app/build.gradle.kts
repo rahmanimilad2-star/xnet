@@ -20,8 +20,8 @@ android {
         applicationId = "com.milad.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 100
-        versionName = "4.3.4"
+        versionCode = 101
+        versionName = "4.3.5"
         buildConfigField("String", "API_BASE_URL", "\"${apiBase.trimEnd('/')}\"")
     }
 
