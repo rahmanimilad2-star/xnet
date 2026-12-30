@@ -1,0 +1,57 @@
+name: Apply globe compile fix (v4.3.10)
+on:
+  push:
+    branches: [home-globe-3d-4.3.10]
+    paths:
+      - .github/workflows/apply-globe-fix.yml
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fix Screens.kt compile errors
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("android/app/src/main/java/com/milad/vpn/ui/Screens.kt")
+          src = p.read_text()
+          n_ellipse = src.count("drawEllipse(")
+          print("drawEllipse occurrences:", n_ellipse)
+          assert n_ellipse == 1, f"expected exactly 1 drawEllipse, found {n_ellipse}"
+          src = src.replace("drawEllipse(", "drawOval(", 1)
+          pat = re.compile(
+              r"(\),\n)([ ]*)center = Offset\(center\.x, center\.y \+ radius \* 0\.82f\),\n"
+              r"[ ]*radius = radius,\n([ ]*topLeft = Offset\(center\.x - radius, center\.y \+ radius \* 0\.64f\),)"
+          )
+          src, n = pat.subn(r"\1\2\3", src)
+          print("removed drawOval own center/radius args:", n)
+          assert n == 1, f"expected exactly 1 center/radius removal, got {n}"
+          assert "drawEllipse(" not in src
+          pat2 = re.compile(
+              r"\.verticalScroll\(\s*homeScrollState,\s*"
+              r"flingBehavior = androidx\.compose\.foundation\.gestures\.ScrollableDefaults\.flingBehavior\(\s*"
+              r"decayAnimationSpec = androidx\.compose\.animation\.core\.exponentialDecay\(frictionMultiplier = 0\.45f\),\s*"
+              r"\),\s*\)",
+              re.DOTALL,
+          )
+          src, n = pat2.subn(".verticalScroll(homeScrollState)", src)
+          print("flingBehavior blocks replaced:", n)
+          assert n == 1, f"expected exactly 1 flingBehavior block, got {n}"
+          assert "decayAnimationSpec" not in src
+          p.write_text(src)
+          print("patched OK")
+          PY
+      - name: Show diff
+        run: git diff --stat
+      - name: Commit fix
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add android/app/src/main/java/com/milad/vpn/ui/Screens.kt
+          git rm -q .github/workflows/apply-globe-fix.yml
+          git commit -m "Fix Screens.kt compile errors for v4.3.10 (drawOval, default fling)"
+          git push
