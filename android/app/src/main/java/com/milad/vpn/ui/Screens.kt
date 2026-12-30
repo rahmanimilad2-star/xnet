@@ -4135,7 +4135,7 @@ private fun VpnSettingsCard(
         }
         Text(
             if (english) "Changing split tunneling briefly reconnects the VPN to apply it."
-            else "تغییر تفکیک ترافیک از اتصال بعدی اعمال می‌شود.",
+else "با تغییر تفکیک ترافیک، برای اعمال آن اتصال VPN لحظه‌ای قطع و وصل می‌شود.",
             color = muted(), fontSize = 11.sp,
             modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
         )
