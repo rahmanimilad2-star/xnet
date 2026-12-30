@@ -1,0 +1,53 @@
+name: Apply globe 3D patch (v4.3.10)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: home-globe-3d-4.3.10
+      - name: Replace HomeWorldMap and bump version
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib, sys
+          screens = pathlib.Path("android/app/src/main/java/com/milad/vpn/ui/Screens.kt")
+          text = screens.read_text(encoding="utf-8")
+          new = pathlib.Path("tools/globe-3d/HomeWorldMapNew.kt.txt").read_text(encoding="utf-8")
+          start_marker = "    @Composable\n    private fun HomeWorldMap("
+          end_marker = "    @Composable\n    private fun HomeConnectPill("
+          start = text.find(start_marker)
+          end = text.find(end_marker)
+          if start < 0 or end < 0 or end <= start:
+              print(f"markers not found: start={start} end={end}")
+              sys.exit(1)
+          if text.count(start_marker) != 1 or text.count(end_marker) != 1:
+              print("markers not unique")
+              sys.exit(1)
+          text = text[:start] + new.rstrip("\n") + "\n\n" + text[end:]
+          screens.write_text(text, encoding="utf-8")
+          gradle = pathlib.Path("android/app/build.gradle.kts")
+          g = gradle.read_text(encoding="utf-8")
+          if "versionCode = 105" not in g or 'versionName = "4.3.9"' not in g:
+              print("version markers not found in build.gradle.kts")
+              sys.exit(1)
+          g = g.replace("versionCode = 105", "versionCode = 106", 1)
+          g = g.replace('versionName = "4.3.9"', 'versionName = "4.3.10"', 1)
+          gradle.write_text(g, encoding="utf-8")
+          print("replaced HomeWorldMap and bumped version to 4.3.10 (106)")
+          PYEOF
+      - name: Remove helper files and commit
+        run: |
+          rm -rf tools/globe-3d .github/workflows/apply-globe-3d.yml
+          git status --short
+          git add -A
+          git diff --cached --stat
+          git -c user.name="rahmanimilad2-star" -c user.email="rahmanimilad2-star@users.noreply.github.com" commit -m "Rebuild home-screen globe as glossy 3D glass globe with arcs, rings and pin (v4.3.10)" -m "Keep the detailed continent data from 4.3.9; add sphere shading, glowing arcs, orbital rings, a green pin with label, and a slow Canvas animation that respects reduced motion. Bump versionCode to 106 and versionName to 4.3.10."
+          git push origin HEAD:home-globe-3d-4.3.10
