@@ -1641,7 +1641,7 @@ private fun homeMapCoord(countryCode: String): Pair<Float, Float> {
     return lat.toFloat() to lon.toFloat()
 }
 
-/** Simplified world continents as (longitude, latitude) outlines for the home map. */
+/** Legacy coarse continents, superseded by HomeMapLandDetailed in HomeMapData.kt. Kept for reference. */
 private val HomeMapLand = listOf(
     listOf(-168f to 66f, -150f to 70f, -130f to 71f, -110f to 68f, -90f to 69f, -75f to 72f, -65f to 62f, -55f to 47f, -65f to 44f, -75f to 38f, -80f to 32f, -81f to 26f, -90f to 21f, -97f to 16f, -105f to 20f, -114f to 29f, -124f to 40f, -124f to 48f, -135f to 58f, -155f to 60f),
     listOf(-58f to 64f, -45f to 70f, -30f to 76f, -22f to 70f, -25f to 60f, -45f to 60f),
@@ -1751,8 +1751,8 @@ private fun HomeWorldMap(
                     style = Stroke(width = 2.dp.toPx()),
                 )
             }
-            val landColor = Color(0xFF33414F).copy(alpha = if (isConnected || isBusy) 1f else if (isError) 0.7f else 0.45f)
-            for (polygon in HomeMapLand) {
+            val landColor = Color(0xFF42607A).copy(alpha = if (isConnected || isBusy) 1f else if (isError) 0.7f else 0.5f); val landEdgeColor = Color(0xFF9CC3E5).copy(alpha = if (isConnected || isBusy) 0.45f else 0.25f); val graticuleColor = Color(0xFF8FB4D6).copy(alpha = 0.15f); drawCircle(brush = Brush.radialGradient(0.0f to Color(0xFF14242F), 0.7f to Color(0xFF0B1620), 1.0f to Color(0xFF060A0E), center = center, radius = px / 2f), radius = px / 2f, center = center); for (lon in -150..150 step 30) { val a = project(lon.toFloat(), 84f); val b = project(lon.toFloat(), -84f); drawLine(graticuleColor, a, b, strokeWidth = 1.dp.toPx()) }; for (lat in -60..60 step 30) { val a = project(-180f, lat.toFloat()); val b = project(180f, lat.toFloat()); drawLine(graticuleColor, a, b, strokeWidth = 1.dp.toPx()) }
+            for (polygon in HomeMapLandDetailed) {
                 val path = Path().apply {
                     polygon.forEachIndexed { index, point ->
                         val at = project(point.first, point.second)
@@ -1760,7 +1760,7 @@ private fun HomeWorldMap(
                     }
                     close()
                 }
-                drawPath(path, landColor)
+                drawPath(path, landColor); drawPath(path, landEdgeColor, style = Stroke(width = 1.dp.toPx()))
             }
             drawCircle(color = stateAccent, alpha = 0.07f, radius = px / 2f, center = center)
             val dotRadius = 2.5.dp.toPx()
@@ -1877,7 +1877,7 @@ internal fun HomeScreen(
             val containerMaxHeight = this.maxHeight
             val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
             val compact = LocalXnetCompact.current || containerMaxHeight < 720.dp || fontScale >= 1.15f
-            val mapSize = run { val byWidth = containerMaxWidth - (if (containerMaxWidth < 360.dp) 12.dp else 16.dp) * 2; val reserved = if (compact) 540.dp else 600.dp; val byHeight = (containerMaxHeight - reserved).coerceAtLeast(160.dp); minOf(byWidth, byHeight).coerceIn(160.dp, 340.dp) }
+            val mapSize = run { val byWidth = containerMaxWidth - (if (containerMaxWidth < 360.dp) 12.dp else 16.dp) * 2; val reserved = if (compact) 470.dp else 520.dp; val byHeight = (containerMaxHeight - reserved).coerceAtLeast(150.dp); minOf(byWidth, byHeight).coerceIn(150.dp, 300.dp) }
             val horizontalPadding = if (containerMaxWidth < 360.dp) 12.dp else 16.dp
             Column(
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
@@ -1903,8 +1903,8 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(if (compact) 9.dp else 18.dp))
-                Column(Modifier.fillMaxWidth().padding(top = if (compact) 18.dp else 28.dp, bottom = if (compact) 8.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
+                Column(Modifier.fillMaxWidth().padding(top = if (compact) 10.dp else 16.dp, bottom = if (compact) 4.dp else 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     val context = LocalContext.current
                     val reducedMotion = rememberReducedMotion()
                     val isConnected = vpn.phase == Phase.CONNECTED
@@ -1915,10 +1915,10 @@ internal fun HomeScreen(
                     LaunchedEffect(active, isConnected) { if (active && isConnected) { while (true) { delay(1000); timerTick++ } } }
                     LaunchedEffect(buttonLit) { if (buttonLit) { delay(700); buttonLit = false } }
                     val timerText = remember(timerTick, vpn.connectedSince) { val elapsed = ((System.currentTimeMillis() - (vpn.connectedSince ?: 0L)) / 1000L).coerceAtLeast(0L); String.format(Locale.US, "%02d:%02d:%02d", elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60) }
-                    val headlineColor by animateColorAsState(if (isConnected) XnetConnected else XnetConnecting, animationSpec = tween(if (reducedMotion) 0 else 300), label = "headlineColor")
+                    // 4.3.9 home polish: big headline removed; status is shown by the globe colour, the status dot and the connect button.
                     val onConnectPress = { vibrate(context, strong = true); glowTrigger++; buttonLit = true; onToggle() }
-                    Text(text = "ترافیکت", color = MaterialTheme.colorScheme.onSurface, fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { if (isConnected) { Text(text = "امنه", color = headlineColor.copy(alpha = 0.3f), fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = 1.04f; scaleY = 1.04f }) }; Text(text = if (isConnected) "امنه" else "آزاده", color = headlineColor, fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+                    // (headline line removed in 4.3.9)
+                    // (headline line removed in 4.3.9)
                     Spacer(Modifier.height(8.dp))
                     if (isConnected) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(text = if (english) "Encrypted connection" else "اتصال رمزنگاری‌شده", color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium); Text(text = " · ", color = muted(), fontSize = 14.5.sp); Text(text = timerText, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold) } } else { Text(text = hint, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.fillMaxWidth()) }
                     Spacer(Modifier.height(12.dp))
@@ -1928,7 +1928,7 @@ internal fun HomeScreen(
                     Spacer(Modifier.height(8.dp))
                     if (vpn.phase == Phase.CONNECTED) { SessionTrafficText(connectedSince = vpn.connectedSince, trafficFlow = trafficFlow, active = active, english = english) }
                 }
-                Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
+                Spacer(Modifier.height(if (compact) 5.dp else 8.dp))
                 val reducedMotion = rememberReducedMotion()
                 AnimatedVisibility(
                     visible = unreadAnnouncements > 0,
@@ -1942,7 +1942,7 @@ internal fun HomeScreen(
                         onClick = { showAnnouncementList = true },
                     )
                 }
-                if (unreadAnnouncements > 0) Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
+                if (unreadAnnouncements > 0) Spacer(Modifier.height(if (compact) 5.dp else 8.dp))
                 val serverCard: @Composable () -> Unit = {
                     HomeServerSelector(
                         location?.flag ?: "🌐", name,
@@ -1952,9 +1952,9 @@ internal fun HomeScreen(
                     )
                 }
                 serverCard()
-                Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
                 HomeUsageChart(ui.account, english, compact, active, vpn.phase)
-                Spacer(Modifier.height(if (compact) 12.dp else 22.dp))
+                Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
             }
             }
         }
@@ -2262,20 +2262,20 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
     Surface(
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, accent.copy(alpha = if (connected) 0.34f else 0.18f)),
-        shadowElevation = 1.dp,
+        color = XnetSurface,
+        border = BorderStroke(1.dp, accent.copy(alpha = if (connected) 0.4f else 0.22f)),
+        shadowElevation = 0.dp,
     ) {
         Column(
             Modifier.background(
                 Brush.horizontalGradient(
                     listOf(
-                        MaterialTheme.colorScheme.surfaceContainerLow,
+                        XnetSurface,
                         accent.copy(alpha = if (connected) 0.12f else 0.045f),
-                        MaterialTheme.colorScheme.surfaceContainer,
+                        XnetSurfaceSecondary,
                     ),
                 ),
-            ).padding(horizontal = 15.dp, vertical = if (compact) 11.dp else 13.dp),
+            ).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -2361,7 +2361,7 @@ private fun UsageLegendRow(color: Color, label: String, value: String) {
 private fun HomeServerSelector(flag: String, title: String, sub: String, ping: String?, connected: Boolean, english: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
     Surface(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = title
                 stateDescription = listOfNotNull(sub.takeIf { it.isNotBlank() }, ping).joinToString(" · ")
@@ -2370,12 +2370,12 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
                 vibrate(context); onClick()
             },
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = XnetSurface,
         border = BorderStroke(1.dp, (if (connected) XnetConnected else Steel).copy(alpha = if (connected) 0.34f else 0.18f)),
-        shadowElevation = 1.dp,
+        shadowElevation = 0.dp,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = muted(), modifier = Modifier.size(26.dp))
@@ -2385,11 +2385,11 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
                 Text(if (english) "Selected server" else "سرور منتخب", color = muted(), fontSize = 11.sp, maxLines = 1)
                 Text(
                     listOf(title, sub).filter { it.isNotBlank() }.distinct().joinToString(" · "),
-                    color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp,
+                    color = XnetPrimaryText, fontSize = 15.sp,
                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (ping != null) Text(ping, color = muted(), fontSize = 12.sp, maxLines = 1)
+            if (ping != null) Box(Modifier.clip(XnetPillShape).background(if (connected) XnetConnected.copy(alpha = 0.16f) else Steel.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 3.dp)) { Text(ping, color = if (connected) XnetConnected else muted(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
         }
     }
 }
