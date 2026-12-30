@@ -50,8 +50,8 @@ internal val BadDeep = Color(0xFFB91C1C)
 /** Logo artwork sits on black in both themes. */
 internal val XnetLogoBackground = Color(0xFF101216)
 internal val XnetIdle = Color(0xFF17191F)
-internal val XnetConnecting = Color(0xFF0EA5C6)
-internal val XnetConnected = Color(0xFF16C784)
+internal val XnetConnecting = Color(0xFF0A84FF)
+internal val XnetConnected = Color(0xFF12D98C)
 internal val XnetWarning = Color(0xFFE5484D)
 internal val XnetTransparent = Color.Transparent
 internal val XnetWhite = Color.White

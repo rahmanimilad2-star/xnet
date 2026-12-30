@@ -173,7 +173,7 @@ private fun rememberReducedMotion(): Boolean {
 private var lastVibrationAt = 0L
 
 /** Short, subtle tick; [strong] only for connect/disconnect. Rate-limited, never continuous. */
-private fun vibrate(context: Context, strong: Boolean = false) {
+internal fun vibrate(context: Context, strong: Boolean = false) {
     val now = SystemClock.elapsedRealtime()
     if (now - lastVibrationAt < 80) return
     lastVibrationAt = now
@@ -593,7 +593,7 @@ private fun XnetTopBar(tab: Int, english: Boolean, onMenu: () -> Unit) {
     ) {
         HamburgerButton(english, onMenu)
         Spacer(Modifier.width(12.dp))
-        Text(navLabels(english)[tab], fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Text(navLabels(english)[tab], fontSize = if (tab == 2) 24.sp else 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         Spacer(Modifier.weight(1f))
         XnetLogo(size = 42.dp, borderColor = MaterialTheme.colorScheme.outlineVariant)
     }
@@ -1447,7 +1447,7 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
 }
 
 private fun navLabels(english: Boolean): List<String> =
-    if (english) listOf("Home", "Servers", "Buy", "Account") else listOf("خانه", "سرورها", "خرید", "حساب")
+    if (english) listOf("Home", "Servers", "Buy", "Account") else listOf("خانه", "سرورها", "خرید اشتراک", "حساب")
 
 private val navIcons: List<ImageVector>
     get() = listOf(Icons.Filled.Home, Icons.Filled.Dns, Icons.Filled.ShoppingCart, Icons.Filled.AccountCircle)
@@ -1603,6 +1603,221 @@ private fun phaseLook(vpn: VpnHomeState, english: Boolean): PhaseLook = if (vpn.
     Phase.DISCONNECTED -> PhaseLook(if (english) "Disconnected" else "قطع", muted(), SteelDeep)
 }
 
+/** Remaining-volume fraction for the home hero and the volume card (0..1). */
+internal fun remainingVolumeFraction(remainingBytes: Long, quotaBytes: Long): Float =
+    if (quotaBytes <= 0L) 0f else (remainingBytes.toFloat() / quotaBytes.toFloat()).coerceIn(0f, 1f)
+
+/** Approximate country centroids (latitude, longitude) for the home map dots. */
+private val HomeMapCountryCoords = mapOf(
+    "NL" to (52.37f to 4.90f),
+    "DE" to (50.11f to 8.68f),
+    "FI" to (60.17f to 24.94f),
+    "GB" to (51.51f to -0.13f),
+    "FR" to (48.86f to 2.35f),
+    "CH" to (47.38f to 8.54f),
+    "TR" to (41.01f to 28.98f),
+    "CA" to (43.65f to -79.38f),
+    "AT" to (48.21f to 16.37f),
+    "PL" to (52.23f to 21.01f),
+    "SE" to (59.33f to 18.07f),
+    "ES" to (40.42f to -3.70f),
+    "IT" to (45.46f to 9.19f),
+    "CZ" to (50.08f to 14.44f),
+    "IE" to (53.35f to -6.26f),
+    "AE" to (25.20f to 55.27f),
+    "SG" to (1.35f to 103.82f),
+    "JP" to (35.68f to 139.69f),
+    "AU" to (-33.87f to 151.21f),
+    "US" to (40.71f to -74.01f),
+    "IR" to (35.69f to 51.39f),
+)
+
+private fun homeMapCoord(countryCode: String): Pair<Float, Float> {
+    val known = HomeMapCountryCoords[countryCode.trim().uppercase(Locale.US)]
+    if (known != null) return known
+    val hash = countryCode.hashCode()
+    val lon = ((hash % 360) + 360) % 360 - 180
+    val lat = (((hash / 360) % 140) + 140) % 140 - 70
+    return lat.toFloat() to lon.toFloat()
+}
+
+/** Simplified world continents as (longitude, latitude) outlines for the home map. */
+private val HomeMapLand = listOf(
+    listOf(-168f to 66f, -150f to 70f, -130f to 71f, -110f to 68f, -90f to 69f, -75f to 72f, -65f to 62f, -55f to 47f, -65f to 44f, -75f to 38f, -80f to 32f, -81f to 26f, -90f to 21f, -97f to 16f, -105f to 20f, -114f to 29f, -124f to 40f, -124f to 48f, -135f to 58f, -155f to 60f),
+    listOf(-58f to 64f, -45f to 70f, -30f to 76f, -22f to 70f, -25f to 60f, -45f to 60f),
+    listOf(-79f to 9f, -64f to 10f, -55f to 5f, -50f to 0f, -38f to -5f, -35f to -8f, -41f to -22f, -52f to -33f, -65f to -41f, -70f to -53f, -73f to -37f, -70f to -20f, -77f to -8f, -81f to 2f),
+    listOf(-17f to 15f, -10f to 28f, 0f to 36f, 11f to 34f, 25f to 32f, 34f to 28f, 43f to 12f, 51f to 10f, 41f to 0f, 36f to -18f, 28f to -32f, 20f to -35f, 14f to -22f, 9f to -4f, 9f to 4f, -10f to 6f),
+    listOf(-10f to 36f, -9f to 43f, 0f to 50f, 8f to 58f, 18f to 56f, 25f to 60f, 32f to 68f, 52f to 68f, 72f to 72f, 95f to 75f, 120f to 73f, 145f to 72f, 170f to 66f, 178f to 65f, 162f to 60f, 150f to 48f, 140f to 40f, 135f to 34f, 127f to 30f, 120f to 22f, 108f to 12f, 100f to 8f, 92f to 21f, 80f to 13f, 75f to 10f, 65f to 25f, 55f to 27f, 48f to 30f, 42f to 38f, 36f to 36f, 30f to 36f, 23f to 40f, 15f to 44f, 5f to 43f, -2f to 37f),
+    listOf(113f to -22f, 122f to -14f, 135f to -12f, 142f to -11f, 150f to -22f, 153f to -27f, 150f to -37f, 140f to -38f, 132f to -32f, 124f to -33f, 115f to -35f, 113f to -26f),
+)
+
+@Composable
+private fun HomeWorldMap(
+    mapSize: Dp,
+    phase: Phase,
+    isError: Boolean,
+    servers: List<PreparedServer>,
+    selectedCountryCode: String?,
+    selectedName: String,
+    glowTrigger: Int,
+    reducedMotion: Boolean,
+    active: Boolean,
+    english: Boolean,
+    onPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isConnected = phase == Phase.CONNECTED
+    val isBusy = phase == Phase.CONNECTING || phase == Phase.RECONNECTING
+    val stateAccent = when {
+        isError -> Bad
+        isBusy -> XnetConnecting
+        isConnected -> XnetConnected
+        else -> Steel
+    }
+    val pressPulse = remember { Animatable(0f) }
+    LaunchedEffect(glowTrigger) {
+        if (glowTrigger > 0) {
+            pressPulse.snapTo(0f)
+            pressPulse.animateTo(1f, tween(600))
+        }
+    }
+    val dotPulse = remember { Animatable(0f) }
+    LaunchedEffect(isConnected, active, reducedMotion) {
+        if (isConnected && active && !reducedMotion) {
+            while (true) {
+                dotPulse.snapTo(0f)
+                dotPulse.animateTo(1f, tween(1600, easing = FastOutSlowInEasing))
+            }
+        } else {
+            dotPulse.snapTo(0f)
+        }
+    }
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(isBusy, active, reducedMotion) {
+        if (isBusy && active && !reducedMotion) {
+            while (true) {
+                sweep.snapTo(0f)
+                sweep.animateTo(360f, tween(1400, easing = LinearEasing))
+            }
+        } else {
+            sweep.snapTo(0f)
+        }
+    }
+    val mapScale = 1.18f
+    val selectedCoord = selectedCountryCode?.let { homeMapCoord(it) }
+    val selectedFraction = selectedCoord?.let { (lat, lon) ->
+        Offset(
+            x = (1f - mapScale) / 2f + (lon + 180f) / 360f * mapScale,
+            y = (1f - mapScale / 2f) / 2f + (90f - lat) / 180f * (mapScale / 2f),
+        )
+    }
+    val pillX = selectedFraction?.let { ((it.x - 0.5f) * mapSize.value).dp.coerceIn(-mapSize / 2 + 52.dp, mapSize / 2 - 52.dp) } ?: 0.dp
+    val pillY = selectedFraction?.let { ((it.y - 0.5f) * mapSize.value).dp - 30.dp } ?: 0.dp
+    Box(
+        modifier
+            .size(mapSize)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(BorderStroke(1.dp, stateAccent.copy(alpha = if (isConnected) 0.34f else 0.18f)), CircleShape)
+            .clickable(role = Role.Button, onClickLabel = if (english) "Connect" else "اتصال", onClick = onPress),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val px = size.width
+            val mapW = px * mapScale
+            val mapH = mapW / 2f
+            val offsetX = (px - mapW) / 2f
+            val offsetY = (px - mapH) / 2f
+            fun project(lon: Float, lat: Float): Offset =
+                Offset(offsetX + (lon + 180f) / 360f * mapW, offsetY + (90f - lat) / 180f * mapH)
+            if (isConnected) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(XnetConnected.copy(alpha = 0.16f), Color.Transparent),
+                        center = center,
+                        radius = px / 2f,
+                    ),
+                    radius = px / 2f,
+                    center = center,
+                )
+            }
+            val pressValue = pressPulse.value
+            if (pressValue > 0f) {
+                drawCircle(
+                    color = stateAccent,
+                    alpha = (1f - pressValue) * 0.45f,
+                    radius = px / 2f * (0.55f + pressValue * 0.55f),
+                    center = center,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+            val landColor = Color(0xFF33414F).copy(alpha = if (isConnected || isBusy) 1f else if (isError) 0.7f else 0.45f)
+            for (polygon in HomeMapLand) {
+                val path = Path().apply {
+                    polygon.forEachIndexed { index, point ->
+                        val at = project(point.first, point.second)
+                        if (index == 0) moveTo(at.x, at.y) else lineTo(at.x, at.y)
+                    }
+                    close()
+                }
+                drawPath(path, landColor)
+            }
+            drawCircle(color = stateAccent, alpha = 0.07f, radius = px / 2f, center = center)
+            val dotRadius = 2.5.dp.toPx()
+            val dotAlpha = if (isConnected || isBusy) 1f else 0.45f
+            for (server in servers.take(48)) {
+                val (lat, lon) = homeMapCoord(server.location.countryCode)
+                drawCircle(color = XnetConnecting, alpha = dotAlpha, radius = dotRadius, center = project(lon, lat))
+            }
+            if (isConnected && selectedCoord != null) {
+                val (lat, lon) = selectedCoord
+                val at = project(lon, lat)
+                val pulseValue = dotPulse.value
+                if (pulseValue > 0f) {
+                    drawCircle(color = XnetConnected, alpha = (1f - pulseValue) * 0.55f, radius = dotRadius * (1f + pulseValue * 2.5f), center = at, style = Stroke(width = 1.5.dp.toPx()))
+                }
+                drawCircle(color = XnetConnected, radius = 3.5.dp.toPx(), center = at)
+                drawCircle(color = Color.White, radius = 1.5.dp.toPx(), center = at)
+            }
+            if (isBusy && active) {
+                val arcSize = px - 6.dp.toPx()
+                drawArc(color = XnetConnecting, startAngle = sweep.value - 90f, sweepAngle = 110f, useCenter = false, topLeft = Offset(3.dp.toPx(), 3.dp.toPx()), size = Size(arcSize, arcSize), style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+            }
+        }
+        if (isConnected && selectedFraction != null) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = XnetPillShape, border = BorderStroke(1.dp, XnetConnected.copy(alpha = 0.4f)), shadowElevation = 0.dp, modifier = Modifier.offset(x = pillX, y = pillY)) {
+                Text(text = selectedName, color = XnetConnected, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeConnectPill(
+    connected: Boolean,
+    busy: Boolean,
+    lit: Boolean,
+    reducedMotion: Boolean,
+    english: Boolean,
+    onPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = if (connected) XnetConnected else XnetConnecting
+    val fill by animateColorAsState(targetValue = if (lit) accent.copy(alpha = 0.28f) else if (connected) accent.copy(alpha = 0.10f) else Color.Transparent, animationSpec = tween(if (reducedMotion) 0 else 300), label = "connectFill")
+    Button(
+        onClick = onPress,
+        modifier = modifier,
+        shape = XnetPillShape,
+        colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = accent),
+        border = BorderStroke(1.5.dp, accent),
+        contentPadding = PaddingValues(vertical = 11.dp, horizontal = 32.dp),
+    ) {
+        Icon(Icons.Filled.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text = if (connected) (if (english) "Disconnect" else "قطع اتصال") else if (busy) (if (english) "Connecting" else "در حال اتصال") else (if (english) "Connect" else "اتصال"), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
@@ -1653,7 +1868,7 @@ internal fun HomeScreen(
     val hint = when (vpn.phase) {
         Phase.CONNECTED -> if (english) "Your traffic is protected" else "ترافیک شما محافظت می‌شود"
         Phase.CONNECTING, Phase.RECONNECTING -> vpn.detail?.takeIf { !english } ?: if (english) "Negotiating secure tunnel" else "در حال برقراری تونل امن"
-        Phase.DISCONNECTED -> if (vpn.isError) (if (english) "Tap the X to try again" else "برای تلاش دوباره X را لمس کنید") else if (english) "Tap the X to connect" else "برای اتصال، X را لمس کنید"
+        Phase.DISCONNECTED -> if (vpn.isError) (if (english) "Tap Connect to try again" else "برای تلاش دوباره «اتصال» را لمس کنید") else if (english) "Tap Connect to get started" else "برای شروع، «اتصال» را لمس کنید"
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         HomeBackdrop(accent, if (vpn.phase == Phase.CONNECTED) 1f else 0.55f)
@@ -1662,14 +1877,7 @@ internal fun HomeScreen(
             val containerMaxHeight = this.maxHeight
             val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
             val compact = LocalXnetCompact.current || containerMaxHeight < 720.dp || fontScale >= 1.15f
-            val controlSize = when {
-                containerMaxHeight < 600.dp -> 154.dp
-                containerMaxHeight < 680.dp -> 172.dp
-                containerMaxWidth < 340.dp -> 174.dp
-                fontScale >= 1.30f -> 174.dp
-                containerMaxHeight < 740.dp || LocalXnetCompact.current -> 196.dp
-                else -> 224.dp
-            }
+            val mapSize = run { val byWidth = containerMaxWidth - (if (containerMaxWidth < 360.dp) 12.dp else 16.dp) * 2; val reserved = if (compact) 540.dp else 600.dp; val byHeight = (containerMaxHeight - reserved).coerceAtLeast(160.dp); minOf(byWidth, byHeight).coerceIn(160.dp, 340.dp) }
             val horizontalPadding = if (containerMaxWidth < 360.dp) 12.dp else 16.dp
             Column(
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
@@ -1697,17 +1905,28 @@ internal fun HomeScreen(
                 }
                 Spacer(Modifier.height(if (compact) 9.dp else 18.dp))
                 Column(Modifier.fillMaxWidth().padding(top = if (compact) 18.dp else 28.dp, bottom = if (compact) 8.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(hint, color = muted(), fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2)
-                    Spacer(Modifier.height(if (compact) 5.dp else 10.dp))
-                    ConnectionXControl(vpn.phase, look, english, onToggle, controlSize, warning = vpn.isError || vpn.isQuotaExceeded, active = active)
-                    if (vpn.phase == Phase.CONNECTED) {
-                        SessionTrafficText(
-                            connectedSince = vpn.connectedSince,
-                            trafficFlow = trafficFlow,
-                            active = active,
-                            english = english,
-                        )
-                    }
+                    val context = LocalContext.current
+                    val reducedMotion = rememberReducedMotion()
+                    val isConnected = vpn.phase == Phase.CONNECTED
+                    val isBusy = vpn.phase == Phase.CONNECTING || vpn.phase == Phase.RECONNECTING
+                    var timerTick by remember { mutableIntStateOf(0) }
+                    var glowTrigger by remember { mutableIntStateOf(0) }
+                    var buttonLit by remember { mutableStateOf(false) }
+                    LaunchedEffect(active, isConnected) { if (active && isConnected) { while (true) { delay(1000); timerTick++ } } }
+                    LaunchedEffect(buttonLit) { if (buttonLit) { delay(700); buttonLit = false } }
+                    val timerText = remember(timerTick, vpn.connectedSince) { val elapsed = ((System.currentTimeMillis() - (vpn.connectedSince ?: 0L)) / 1000L).coerceAtLeast(0L); String.format(Locale.US, "%02d:%02d:%02d", elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60) }
+                    val headlineColor by animateColorAsState(if (isConnected) XnetConnected else XnetConnecting, animationSpec = tween(if (reducedMotion) 0 else 300), label = "headlineColor")
+                    val onConnectPress = { vibrate(context, strong = true); glowTrigger++; buttonLit = true; onToggle() }
+                    Text(text = "ترافیکت", color = MaterialTheme.colorScheme.onSurface, fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { if (isConnected) { Text(text = "امنه", color = headlineColor.copy(alpha = 0.3f), fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = 1.04f; scaleY = 1.04f }) }; Text(text = if (isConnected) "امنه" else "آزاده", color = headlineColor, fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+                    Spacer(Modifier.height(8.dp))
+                    if (isConnected) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(text = if (english) "Encrypted connection" else "اتصال رمزنگاری‌شده", color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium); Text(text = " · ", color = muted(), fontSize = 14.5.sp); Text(text = timerText, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold) } } else { Text(text = hint, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.fillMaxWidth()) }
+                    Spacer(Modifier.height(12.dp))
+                    HomeWorldMap(mapSize = mapSize, phase = vpn.phase, isError = vpn.isError, servers = preparedServers.items, selectedCountryCode = location?.countryCode, selectedName = name, glowTrigger = glowTrigger, reducedMotion = reducedMotion, active = active, english = english, onPress = onConnectPress)
+                    Spacer(Modifier.height(14.dp))
+                    HomeConnectPill(connected = isConnected, busy = isBusy, lit = buttonLit, reducedMotion = reducedMotion, english = english, onPress = onConnectPress)
+                    Spacer(Modifier.height(8.dp))
+                    if (vpn.phase == Phase.CONNECTED) { SessionTrafficText(connectedSince = vpn.connectedSince, trafficFlow = trafficFlow, active = active, english = english) }
                 }
                 Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
                 val reducedMotion = rememberReducedMotion()
@@ -1765,8 +1984,8 @@ internal fun HomeScreen(
                                     readRevision++
                                 }
                             },
-                            shape = CornerShapeMd,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
                             border = BorderStroke(1.dp, if (isRead) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary.copy(alpha = .42f)),
                         ) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -1945,7 +2164,7 @@ private fun AnnouncementTicker(announcement: Announcement?, active: Boolean, eng
                 onClickLabel = if (english) "Open announcements" else "بازکردن اطلاعیه‌ها",
                 onClick = onClick,
             ),
-        shape = CornerShapeMd,
+        shape = CardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, accent.copy(alpha = if (unread) .30f else .18f)),
         shadowElevation = 0.dp,
@@ -2150,9 +2369,9 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
             .clickable(role = Role.Button, onClickLabel = if (english) "Choose server" else "انتخاب سرور") {
                 vibrate(context); onClick()
             },
-        shape = CornerShapeMd,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, if (connected) XnetConnected else MaterialTheme.colorScheme.outlineVariant),
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, (if (connected) XnetConnected else Steel).copy(alpha = if (connected) 0.34f else 0.18f)),
         shadowElevation = 1.dp,
     ) {
         Row(
@@ -2175,292 +2394,8 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
     }
 }
 
-/**
- * The VPN switch is only an elegant drawn X: no XNET wordmark, hexagon,
- * full logo artwork or competing orb. Disconnected is dim; connecting adds
- * a restrained pulse, slight sway and one rotating blue arc; connected is
- * full blue with a soft glow. The bottom pill always names the next action,
- * so the disconnect affordance stays explicit. Animation work stops outside
- * the connecting phases and is fully static with reduced motion.
- */
-@Composable
-private fun ConnectionXControl(phase: Phase, look: PhaseLook, english: Boolean, onClick: () -> Unit, buttonSize: Dp = 224.dp, warning: Boolean = false, active: Boolean = true) {
-    val context = LocalContext.current
-    val reducedMotion = rememberReducedMotion()
-    val busy = phase == Phase.CONNECTING || phase == Phase.RECONNECTING
-    val connected = phase == Phase.CONNECTED
-    val disconnected = phase == Phase.DISCONNECTED
-    val accent by animateColorAsState(
-        look.color,
-        if (reducedMotion) tween(0) else tween(220),
-        label = "xControlAccent",
-    )
-    val ringColor = if (disconnected) MaterialTheme.colorScheme.outline else accent
-    val trackColor = MaterialTheme.colorScheme.outlineVariant
-    val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHighest
-
-    // One progress value drives arc + pulse + sway, and only while connecting.
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(busy, reducedMotion, active) {
-        if (active && busy && !reducedMotion) {
-            progress.snapTo(0f)
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(2_200, easing = LinearEasing)),
-            )
-        } else {
-            progress.snapTo(0f)
-        }
-    }
-    // progress is read only in draw/layer lambdas below: connecting must not
-    // recompose the whole control (and Home) on every animation frame.
-
-    var pressed by remember { mutableStateOf(false) }
-    val pressScale = animateFloatAsState(
-        if (pressed && !reducedMotion) 0.96f else 1f,
-        if (reducedMotion) tween(0) else spring(dampingRatio = 0.62f, stiffness = 520f),
-        label = "xPressScale",
-    )
-    LaunchedEffect(pressed) { if (pressed) { delay(140); pressed = false } }
-
-    val actionLabel = when {
-        connected -> if (english) "Disconnect" else "قطع اتصال"
-        busy -> if (english) "Connecting" else "در حال اتصال"
-        disconnected -> if (english) "Connect" else "اتصال"
-        else -> if (english) "Retry connection" else "تلاش دوباره برای اتصال"
-    }
-    val xAlpha by animateFloatAsState(
-        when {
-            connected -> 1f
-            busy -> 0.88f
-            else -> 0.42f
-        },
-        if (reducedMotion) tween(0) else spring(dampingRatio = 0.82f, stiffness = 380f),
-        label = "xAlpha",
-    )
-    val xColor by animateColorAsState(
-        when {
-            warning -> XnetWarning
-            connected -> XnetConnected
-            busy -> XnetConnecting
-            else -> Color(0xFF8B93A7)
-        },
-        if (reducedMotion) tween(0) else spring(dampingRatio = 0.86f, stiffness = 360f),
-        label = "xColor",
-    )
-
-    Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val ring = size.minDimension * 0.455f
-            // Halo: state light only, strongest connected; it is not an orb surface.
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(
-                        accent.copy(alpha = when {
-                            connected -> 0.22f
-                            busy -> 0.12f
-                            else -> 0.025f
-                        }),
-                        XnetTransparent,
-                    ),
-                    center = center,
-                    radius = ring * 1.22f,
-                ),
-                radius = ring * 1.22f,
-                center = center,
-            )
-            // Single quiet track; no competing decorative orb rings.
-            drawCircle(
-                color = trackColor.copy(alpha = if (connected) 0.55f else 0.8f),
-                radius = ring,
-                center = center,
-                style = Stroke(2f),
-            )
-            if (connected) {
-                drawCircle(
-                    color = accent.copy(alpha = 0.28f),
-                    radius = ring,
-                    center = center,
-                    style = Stroke(9f),
-                )
-                drawCircle(
-                    color = accent,
-                    radius = ring,
-                    center = center,
-                    style = Stroke(3f),
-                )
-            } else if (busy) {
-                drawArc(
-                    color = accent,
-                    startAngle = -90f + progress.value * 360f,
-                    sweepAngle = 92f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - ring, center.y - ring),
-                    size = Size(ring * 2f, ring * 2f),
-                    style = Stroke(4f, cap = StrokeCap.Round),
-                )
-            } else {
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.65f),
-                    radius = ring,
-                    center = center,
-                    style = Stroke(2f),
-                )
-            }
-        }
-
-        Box(
-            Modifier
-                .size(buttonSize * 0.82f)
-                .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
-                .clip(CircleShape)
-                .semantics(mergeDescendants = true) {
-                    contentDescription = actionLabel
-                    stateDescription = look.label
-                }
-                .clickable(role = Role.Button, onClickLabel = actionLabel) {
-                    pressed = true
-                    vibrate(context, strong = true)
-                    onClick()
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            HexagonSlashMark(
-                fill = when { warning -> Color(0xFF3A1116); connected -> Color(0xFF075E3B); busy -> Color(0xFF07384A); else -> XnetIdle },
-                edge = xColor,
-                slash = XnetWhite.copy(alpha = xAlpha),
-                cross = xColor.copy(alpha = .48f),
-                modifier = Modifier.align(Alignment.Center).offset(y = (-buttonSize * 0.045f)).size(buttonSize * 0.58f).graphicsLayer {
-                        if (active && busy && !reducedMotion) {
-                            val wave = kotlin.math.sin(progress.value * 2f * kotlin.math.PI.toFloat())
-                            scaleX = 1f + 0.025f * wave; scaleY = scaleX; rotationZ = 2.5f * wave
-                        }
-                    },
-            )
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = buttonSize * 0.075f)
-                    .clip(XnetPillShape)
-                    .background(
-                        when {
-                            connected -> accent
-                            busy -> surfaceColor
-                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                    )
-                    .border(1.dp, if (connected) accent else trackColor, XnetPillShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    Icons.Filled.PowerSettingsNew,
-                    contentDescription = null,
-                    tint = if (connected) XnetWhite else xColor,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    actionLabel,
-                    color = if (connected) XnetWhite else MaterialTheme.colorScheme.onSurface,
-                    fontSize = 12.sp,
-                    lineHeight = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-/**
- * A single drawn X for the VPN switch. Two rounded, tapered-feeling strokes
- * and a fine white highlight keep it recognisable without the full logo.
- * Decorative: the parent control owns the accessible action/state labels.
- */
-@Composable
-private fun AnimatedXMark(
-    color: Color,
-    markAlpha: Float,
-    connected: Boolean,
-    busy: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val highlight = MaterialTheme.colorScheme.onPrimary
-    Canvas(modifier.clearAndSetSemantics { }) {
-        val w = size.width
-        val h = size.height
-        val insetX = w * 0.10f
-        val insetY = h * 0.08f
-        val topLeft = Offset(insetX, insetY)
-        val bottomRight = Offset(w - insetX, h - insetY)
-        val topRight = Offset(w - insetX, insetY)
-        val bottomLeft = Offset(insetX, h - insetY)
-        val mainStroke = size.minDimension * 0.205f
-        val crossStroke = size.minDimension * 0.165f
-
-        if (connected || busy) {
-            val glowAlpha = if (connected) 0.30f else 0.16f
-            drawLine(
-                color = color.copy(alpha = glowAlpha * markAlpha),
-                start = topLeft,
-                end = bottomRight,
-                strokeWidth = mainStroke * 1.72f,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = color.copy(alpha = glowAlpha * markAlpha),
-                start = topRight,
-                end = bottomLeft,
-                strokeWidth = crossStroke * 1.72f,
-                cap = StrokeCap.Round,
-            )
-        }
-
-        val mainBrush = Brush.linearGradient(
-            colors = listOf(
-                color.copy(alpha = markAlpha),
-                color.copy(alpha = markAlpha * 0.78f),
-            ),
-            start = topLeft,
-            end = bottomRight,
-        )
-        val crossBrush = Brush.linearGradient(
-            colors = listOf(
-                color.copy(alpha = markAlpha * 0.92f),
-                color.copy(alpha = markAlpha * 0.68f),
-            ),
-            start = topRight,
-            end = bottomLeft,
-        )
-        drawLine(
-            brush = mainBrush,
-            start = topLeft,
-            end = bottomRight,
-            strokeWidth = mainStroke,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            brush = crossBrush,
-            start = topRight,
-            end = bottomLeft,
-            strokeWidth = crossStroke,
-            cap = StrokeCap.Round,
-        )
-
-        // A restrained highlight on the upper-left arm gives the X a polished,
-        // dimensional edge without adding another symbol or decoration.
-        drawLine(
-            color = highlight.copy(alpha = if (connected) 0.72f else if (busy) 0.42f else 0.14f),
-            start = Offset(w * 0.17f, h * 0.13f),
-            end = Offset(w * 0.40f, h * 0.36f),
-            strokeWidth = size.minDimension * 0.035f,
-            cap = StrokeCap.Round,
-        )
-    }
-}
-
+// The old X connect control was replaced by the home map hero and connect pill.
+// AnimatedXMark was only used by the removed X connect control.
 // ------------------------------------------------------------ subscription (xnet-subscription-v1)
 // All values come from the signed-in user's /account response; the password is the one this
 // device logged in with (encrypted in SessionStore). Nothing here is hard-coded.
