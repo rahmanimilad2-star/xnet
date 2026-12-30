@@ -100,6 +100,8 @@ class AppVpnService : VpnService() {
     /** selectedConfigId the running session works with. */
     private var sessionSelection: Long = ServerSelector.AUTO
     private val reconnectBudget = ServerSelector.ReconnectBudget()
+    // Split-tunnel plan the running TUN was built with; null until the first startCore.
+    private var runningSplitPlan: ServerSelector.SplitTunnelPlan? = null
 
     // ---- guarded by coreLock
     private var tun: ParcelFileDescriptor? = null
@@ -543,10 +545,13 @@ class AppVpnService : VpnService() {
         if (bundle == null) return Eval.Keep(running, knownVersion)
         val selected = Repository.session.selectedConfigId
         val selectionChanged = selected != synchronized(owner) { sessionSelection }
+        val currentSplitPlan = ServerSelector.splitTunnelPlan(Repository.session.splitTunnelMode, Repository.session.splitTunnelPackages, packageName)
+        if (runningSplitPlan != null && runningSplitPlan != currentSplitPlan) return Eval.Act(Next(Plan.Full(true, "split tunnel changed"), automatic = false))
         if (!ServerSelector.hasNewData(knownVersion, bundle) && !selectionChanged) return Eval.Keep(running, knownVersion)
 
         val valid = ServerSelector.validConfigs(bundle.configs)
         val impact = ServerSelector.impactOn(running, valid)
+
         val freshRunning = valid.firstOrNull { it.id == running.id && impact == ServerSelector.Impact.NONE } ?: running
         Log.i(TAG, "evaluate: version ${knownVersion?.take(8)} -> ${bundle.version.take(8)}, selection=$selected, running=${running.id} $impact")
 
@@ -687,7 +692,8 @@ class AppVpnService : VpnService() {
                     Repository.session.splitTunnelMode,
                     Repository.session.splitTunnelPackages,
                     packageName,
-                )
+                                    )
+                runningSplitPlan = splitPlan
                 splitPlan.allowed.forEach { pkg -> runCatching { b.addAllowedApplication(pkg) } }
                 splitPlan.disallowed.forEach { pkg -> runCatching { b.addDisallowedApplication(pkg) } }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) b.setMetered(false)
@@ -741,6 +747,7 @@ class AppVpnService : VpnService() {
         runCatching { tun?.close() }
         tun = null
         activeCoreGeneration = null
+        runningSplitPlan = null
     }
 
     /**
