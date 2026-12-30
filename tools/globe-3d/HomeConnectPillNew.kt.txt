@@ -1,0 +1,43 @@
+@Composable
+private fun HomeConnectPill(
+    connected: Boolean,
+    busy: Boolean,
+    lit: Boolean,
+    reducedMotion: Boolean,
+    english: Boolean,
+    onPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = if (connected) XnetConnected else XnetConnecting
+    // Slow, gentle connect transition (4.3.10): the pill eases into its
+    // connected look over about 1.2s instead of snapping; reduced motion
+    // jumps straight to the end state.
+    val connectProgress by animateFloatAsState(
+        targetValue = if (connected) 1f else 0f,
+        animationSpec = if (reducedMotion) tween(0) else tween(1200, easing = FastOutSlowInEasing),
+        label = "connectPillProgress",
+    )
+    val fill by animateColorAsState(
+        targetValue = if (lit) accent.copy(alpha = 0.28f) else if (connected) accent.copy(alpha = 0.18f) else accent.copy(alpha = 0.08f),
+        animationSpec = if (reducedMotion) tween(0) else tween(900, easing = FastOutSlowInEasing),
+        label = "connectPillFill",
+    )
+    Button(
+        onClick = onPress,
+        modifier = modifier.graphicsLayer {
+            val scale = 1f + connectProgress * 0.03f
+            scaleX = scale
+            scaleY = scale
+        },
+        shape = XnetPillShape,
+        colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = accent),
+        border = BorderStroke(1.5.dp, accent),
+        contentPadding = PaddingValues(vertical = 11.dp, horizontal = 32.dp),
+    ) {
+        Icon(Icons.Filled.PowerSettingsNew, null, Modifier.size(17.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = if (connected) (if (english) "Disconnect" else "قطع اتصال") else if (busy) (if (english) "Connecting…" else "در حال اتصال…") else if (english) "Connect" else "اتصال",
+        )
+    }
+}
