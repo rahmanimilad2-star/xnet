@@ -4459,7 +4459,7 @@ private fun SplitTunnelAppPickerDialog(
                 if (english) {
                     "Only apps with a launcher icon are listed. Saving briefly reconnects the VPN to apply the change."
                 } else {
-"فقط برنامههای دارای آیکن در فهرست برنامهها نشان داده میشوند. با ذخیره، برای اعمال تغییر اتصال VPN لحظه‌ای قطع و وصل  می‌شود.",
+"فقط برنامههای دارای آیکن در فهرست برنامهها نشان داده میشوند. با ذخیره، برای اعمال تغییر اتصال VPN لحظه‌ای قطع و وصل  می‌شود."
                 },
                 color = muted(), fontSize = 12.sp,
             )
