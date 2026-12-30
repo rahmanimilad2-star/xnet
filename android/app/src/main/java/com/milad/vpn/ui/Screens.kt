@@ -1733,7 +1733,7 @@ internal fun HomeScreen(
                 }
                 serverCard()
                 Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
-                HomeUsageChart(ui.account, english, compact, active)
+                HomeUsageChart(ui.account, english, compact, active, vpn.phase)
                 Spacer(Modifier.height(if (compact) 12.dp else 22.dp))
             }
             }
@@ -1997,7 +1997,7 @@ private fun AnnouncementTicker(announcement: Announcement?, active: Boolean, eng
 
 
 @Composable
-private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean, active: Boolean) {
+private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean, active: Boolean, phase: Phase) {
     val volume = account?.let { SubscriptionUsage.volume(it) } ?: SubscriptionUsage.Volume.Unknown
     val remainingFraction = when (volume) {
         is SubscriptionUsage.Volume.Limited -> if (volume.quotaBytes > 0) {
@@ -2007,11 +2007,9 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
         SubscriptionUsage.Volume.Unknown -> 0f
     }
     val reducedMotion = rememberReducedMotion()
-    // Retained Home keeps this Animatable-backed state, so returning does
-    // not restart from zero. It is read in draw/layer/small-text scopes only.
     val animatedFractionState = animateFloatAsState(
         targetValue = remainingFraction,
-        animationSpec = if (reducedMotion) tween(0) else tween(850, easing = FastOutSlowInEasing),
+        animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.82f, stiffness = 90f),
         label = "homeUsageRemaining",
     )
     val usedText = when (volume) {
@@ -2024,15 +2022,18 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
         is SubscriptionUsage.Volume.Unlimited -> if (english) "Unlimited" else "نامحدود"
         SubscriptionUsage.Volume.Unknown -> if (english) "Unknown" else "نامشخص"
     }
-    val pulse: State<Float> = if (active && !reducedMotion) {
-        val pulseTransition = rememberInfiniteTransition(label = "homeUsagePulse")
-        pulseTransition.animateFloat(
-            initialValue = 0.72f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "homeUsageGlow",
-        )
-    } else remember { mutableFloatStateOf(0.86f) }
-    val tickAngles = remember { List(36) { Math.toRadians((it * 10 - 90).toDouble()) } }
+    val totalText = when (volume) {
+        is SubscriptionUsage.Volume.Limited -> formatSessionBytes(volume.quotaBytes, english)
+        is SubscriptionUsage.Volume.Unlimited -> if (english) "Unlimited" else "نامحدود"
+        SubscriptionUsage.Volume.Unknown -> "—"
+    }
+    val connected = phase == Phase.CONNECTED
+    val connecting = phase == Phase.CONNECTING || phase == Phase.RECONNECTING
+    val accent = when {
+        connected -> XnetConnected
+        connecting -> XnetConnecting
+        else -> Steel
+    }
     val description = if (english) {
         "Volume used $usedText, remaining $remainingText"
     } else {
@@ -2042,99 +2043,68 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
         shape = CardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, XnetConnected.copy(alpha = if (volume is SubscriptionUsage.Volume.Unknown) 0.16f else 0.30f)),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (connected) 0.34f else 0.18f)),
         shadowElevation = 1.dp,
     ) {
-        Row(
+        Column(
             Modifier.background(
                 Brush.horizontalGradient(
                     listOf(
                         MaterialTheme.colorScheme.surfaceContainerLow,
-                        XnetConnected.copy(alpha = if (isDarkTheme()) 0.10f else 0.06f),
+                        accent.copy(alpha = if (connected) 0.12f else 0.045f),
                         MaterialTheme.colorScheme.surfaceContainer,
                     ),
                 ),
-            ).padding(horizontal = if (compact) 14.dp else 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            ).padding(horizontal = 15.dp, vertical = if (compact) 11.dp else 13.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Box(Modifier.size(if (compact) 92.dp else 104.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    // Pulse/fraction are read in the draw phase only, so the
-                    // infinite glow never recomposes the card or its texts.
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            listOf(
-                                XnetConnected.copy(alpha = if (reducedMotion) 0.14f else 0.10f + 0.10f * pulse.value),
-                                Color.Transparent,
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (english) "Volume" else "حجم اشتراک", fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (english) "$remainingText left" else "$remainingText مانده",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = accent,
+                    maxLines = 1,
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(Steel.copy(alpha = 0.22f))) {
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                Box(
+                    Modifier.fillMaxWidth().fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = animatedFractionState.value.coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
+                        }
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.horizontalGradient(
+                                if (connected) listOf(OkDeep, XnetConnected, Color(0xFF8DFFC7))
+                                else if (connecting) listOf(Color(0xFF075985), XnetConnecting, Color(0xFF7DD3FC))
+                                else listOf(Steel.copy(alpha = 0.72f), Steel)
                             ),
                         ),
-                        radius = size.minDimension / 2f,
-                        center = Offset(size.width / 2f, size.height / 2f),
-                    )
-                    val stroke = 11.dp.toPx()
-                    val inset = stroke / 2f
-                    val arcSize = Size(size.width - stroke, size.height - stroke)
-                    // Fine outer ticks make the remaining-volume gauge read like a premium instrument.
-                    for (tick in 0 until 36) {
-                        val angle = tickAngles[tick]
-                        val outer = size.minDimension / 2f - 1.dp.toPx()
-                        val inner = outer - if (tick % 9 == 0) 6.dp.toPx() else 3.5.dp.toPx()
-                        val center = Offset(size.width / 2f, size.height / 2f)
-                        drawLine(
-                            color = if (tick / 36f <= animatedFractionState.value) XnetConnected.copy(alpha = 0.55f) else Steel.copy(alpha = 0.22f),
-                            start = Offset(center.x + (kotlin.math.cos(angle) * inner).toFloat(), center.y + (kotlin.math.sin(angle) * inner).toFloat()),
-                            end = Offset(center.x + (kotlin.math.cos(angle) * outer).toFloat(), center.y + (kotlin.math.sin(angle) * outer).toFloat()),
-                            strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round,
-                        )
-                    }
-                    drawArc(
-                        color = Steel.copy(alpha = 0.24f),
-                        startAngle = -90f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round),
-                    )
-                    if (animatedFractionState.value > 0f) {
-                        drawArc(
-                            brush = Brush.sweepGradient(listOf(OkDeep, XnetConnected, Color(0xFF8DFFC7), XnetConnected)),
-                            startAngle = -90f,
-                            sweepAngle = 360f * animatedFractionState.value,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = arcSize,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round),
-                        )
-                    }
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    HomeUsagePercentText(animatedFractionState, volume, english, compact)
-                    Text(if (english) "remaining" else "باقی‌مانده", fontSize = 10.sp, color = muted(), maxLines = 1)
-                }
+                )
             }
-            Spacer(Modifier.width(if (compact) 14.dp else 16.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 9.dp else 10.dp)) {
-                Text(if (english) "Volume" else "حجم اشتراک", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                UsageLegendRow(XnetConnected, if (english) "Remaining" else "باقی‌مانده", remainingText)
-                UsageLegendRow(Steel, if (english) "Used" else "مصرف‌شده", usedText)
-                Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)).background(Steel.copy(alpha = 0.22f))) {
-                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                    Box(
-                        Modifier.fillMaxWidth().fillMaxHeight()
-                            .graphicsLayer {
-                                scaleX = animatedFractionState.value.coerceIn(0f, 1f)
-                                transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
-                            }
-                            .clip(RoundedCornerShape(50))
-                            .background(Brush.horizontalGradient(listOf(OkDeep, XnetConnected, Color(0xFF8DFFC7)))),
-                    )
-                }
+            Row(Modifier.fillMaxWidth()) {
+                Text(
+                    if (english) "Used $usedText" else "مصرف $usedText",
+                    fontSize = 11.5.sp,
+                    color = muted(),
+                    maxLines = 1,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (english) "Total $totalText" else "کل $totalText",
+                    fontSize = 11.5.sp,
+                    color = muted(),
+                    maxLines = 1,
+                )
             }
         }
     }
 }
-
 
 @Composable
 private fun HomeUsagePercentText(
@@ -3685,7 +3655,7 @@ fun ServerRow(
 
 // ---------------------------------------------------------------------------------- account
 @Composable
-internal fun AccountScreen(
+fun AccountScreen(
     acc: Account?,
     english: Boolean,
     darkMode: Boolean,
