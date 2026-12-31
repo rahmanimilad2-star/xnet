@@ -3404,7 +3404,7 @@ internal fun ServersScreen(
                                 .clickable(role = Role.Button, onClickLabel = if (english) "Server actions" else "اقدام‌های سرور") { actionsOpen = true },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Filled.Add, null, modifier = Modifier.size(24.dp)) }
-                        DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, shape = RoundedCornerShape(16.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 8.dp, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.widthIn(min = 248.dp, max = 304.dp).clip(CornerShapeMd).background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CornerShapeMd), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
+                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = MaterialTheme.colorScheme.surfaceContainerHighest, surfaceContainer = MaterialTheme.colorScheme.surfaceContainerHighest)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 304.dp).clip(CornerShapeMd).background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CornerShapeMd), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
                             DropdownMenuItem(
                                 text = { Text(if (english) "Refresh account" else "به‌روزرسانی حساب") },
                                 leadingIcon = { Icon(Icons.Filled.Refresh, null) },
@@ -3449,6 +3449,7 @@ internal fun ServersScreen(
                                     onClick = { actionsOpen = false; vibrate(context); sortName = option.name },
                                 )
                             }
+                        }
                         }
                     }
                     
