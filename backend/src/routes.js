@@ -718,8 +718,23 @@ r.get('/api/v1/usage', requireUser, (ctx) => {
   return { status: a.status, unlimited: a.unlimited, volume_usage: a.volume_usage };
 });
 
-r.get('/api/v1/configs', requireUser, (ctx) => {
+// Latest per-server load percent (cpu_percent from the newest monitoring row).
+// The panel monitors a single VPS, so one load value applies to every config.
+function latestLoadPercent() {
+    try {
+          const row = getDb().prepare('SELECT data_json FROM monitoring_latest ORDER BY collected_at DESC LIMIT 1').get();
+          if (!row || !row.data_json) return null;
+          const parsed = JSON.parse(row.data_json);
+          const value = Number(parsed && parsed.cpu_percent);
+          return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : null;
+    } catch {
+          return null;
+    }
+}
+
+      r.get('/api/v1/configs', requireUser, (ctx) => {
   const account = accountView(ctx.user);
+          const loadPercent = latestLoadPercent();
   if (account.status !== 'ACTIVE') throw new HttpError(403, account.status, account.status_message, { account });
   const freeAssignment = getDb().prepare(`
     SELECT pool_config_id,config_name,country,link,protocol,assigned_at
@@ -754,9 +769,10 @@ r.get('/api/v1/configs', requireUser, (ctx) => {
     : allowedConfigs(ctx.user).map((c) => {
         const p = parseLink(c.link);
         return { id: c.id, name: c.name, country: c.country, protocol: c.protocol, priority: c.priority, outbound: p.outbound, updated_at: c.updated_at };
-      });
+    });
+for (const c of list) c.load_percent = loadPercent;
   if (!list.length) throw new HttpError(404, 'NO_CONFIG', STATUS_MESSAGES.NO_CONFIG, { account });
-  const version = list.map((c) => `${c.id}:${c.updated_at}`).join(',');
+          const version = list.map((c) => `${c.id}:${c.updated_at}`).join(',');
   return { account, support_telegram: settings.get('support_telegram'), configs: list, version: require('node:crypto').createHash('sha1').update(version).digest('hex'), sync_after_seconds: CONFIG_SYNC_SECONDS, subscription_usage: userSubs.usageFor(ctx.user.id).map((u) => ({ upload_bytes: u.upload_bytes, download_bytes: u.download_bytes, total_bytes: u.total_bytes, updated_at: u.updated_at })) };
 });
 

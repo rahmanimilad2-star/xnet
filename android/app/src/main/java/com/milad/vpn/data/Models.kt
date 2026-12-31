@@ -184,10 +184,12 @@ data class VpnConfig(
     val protocol: String,
     val priority: Int,
     val outbound: String,
+    /** Server load percent (0-100) from the panel monitoring feed; null when unknown. */
+    val loadPercent: Double? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("country", country)
-        .put("protocol", protocol).put("priority", priority).put("outbound", JSONObject(outbound))
+        .put("protocol", protocol).put("priority", priority).put("outbound", JSONObject(outbound)).put("load_percent", loadPercent ?: JSONObject.NULL)
 
     companion object {
         fun from(j: JSONObject) = VpnConfig(
@@ -197,6 +199,7 @@ data class VpnConfig(
             protocol = j.optString("protocol"),
             priority = j.optInt("priority"),
             outbound = j.getJSONObject("outbound").toString(),
+            loadPercent = if (j.isNull("load_percent")) null else j.optDouble("load_percent").takeIf { it.isFinite() }?.coerceIn(0.0, 100.0),
         )
     }
 }

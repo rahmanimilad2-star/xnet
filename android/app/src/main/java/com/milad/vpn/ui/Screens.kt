@@ -1539,7 +1539,8 @@ private fun XnetBottomBar(tab: Int, english: Boolean, compact: Boolean, onSelect
                             translationX = if (rtl) -px else px
                         }
                         .clip(XnetPillShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), XnetPillShape),
                 )
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     labels.forEachIndexed { i, label ->
@@ -3281,6 +3282,94 @@ private fun localNum(n: Number, english: Boolean): String = if (english) n.toStr
 
 internal enum class ServerSort { DEFAULT, FASTEST, FAVORITES, NAME, COUNTRY }
 
+/** Filter chips on the servers screen (reference design): all, recommended (lowest ping),
+ * favourites, gaming (ping under 50 ms) and static IP (not a shared server). */
+internal enum class ServerFilter { ALL, RECOMMENDED, FAVORITES, GAMING, STATIC_IP }
+
+/** Horizontally scrollable filter chips under the servers search field (reference design). */
+@Composable
+private fun ServerFilterChipsRow(
+    filter: ServerFilter,
+    english: Boolean,
+    onSelect: (ServerFilter) -> Unit,
+) {
+    val context = LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ServerFilter.values().forEach { option ->
+            val selected = filter == option
+            val label = when (option) {
+                ServerFilter.ALL -> if (english) "All" else "همه"
+                ServerFilter.RECOMMENDED -> if (english) "Recommended" else "توصیه شده"
+                ServerFilter.FAVORITES -> if (english) "Favorites" else "محبوب‌ها"
+                ServerFilter.GAMING -> if (english) "Gaming" else "گیمینگ"
+                ServerFilter.STATIC_IP -> if (english) "Static IP" else "آی‌پی ثابت"
+            }
+            val icon = when (option) {
+                ServerFilter.FAVORITES -> Icons.Filled.Star
+                ServerFilter.GAMING -> Icons.Filled.SportsEsports
+                else -> null
+            }
+            val accent = MaterialTheme.colorScheme.primary
+            Surface(
+                shape = XnetPillShape,
+                color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, if (selected) accent else MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .heightIn(min = 36.dp)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = label
+                        this.selected = selected
+                    }
+                    .clickable(role = Role.Button, onClickLabel = label) {
+                        vibrate(context)
+                        if (!selected) onSelect(option)
+                    },
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (icon != null) {
+                        Icon(icon, null, tint = if (selected) accent else muted(), modifier = Modifier.size(16.dp))
+                    }
+                    Text(
+                        label,
+                        color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Chip filtering over precomputed rows; the search/sort pass in [filterPreparedServers] runs first. */
+internal fun applyServerFilter(
+    items: List<PreparedServer>,
+    filter: ServerFilter,
+    favorites: Set<String>,
+    pingResults: Map<String, Long>,
+): List<PreparedServer> = when (filter) {
+    ServerFilter.ALL -> items
+    ServerFilter.RECOMMENDED -> {
+        val measured = items.filter { (pingResults[it.key] ?: -1L) > 0L }
+            .sortedBy { pingResults[it.key] }
+        if (measured.isNotEmpty()) measured.take(3) else items.take(3)
+    }
+    ServerFilter.FAVORITES -> items.filter { it.key in favorites || it.legacyKey in favorites }
+    ServerFilter.GAMING -> items.filter { (pingResults[it.key] ?: -1L) in 1L..49L }
+    ServerFilter.STATIC_IP -> items.filter { item ->
+        val name = item.config.name.lowercase(Locale.ROOT)
+        "اشتراکی" !in name && "shared" !in name
+    }
+}
+
 /**
  * Stable favorite/ping/list identity: deterministic across processes and list
  * reordering (no index, no identity hash), changes with the outbound, and
@@ -3360,6 +3449,8 @@ internal fun ServersScreen(
 
     var query by rememberSaveable { mutableStateOf("") }
     var sortName by rememberSaveable { mutableStateOf(ServerSort.DEFAULT.name) }
+    var filterName by rememberSaveable { mutableStateOf(ServerFilter.ALL.name) }
+    val filter = runCatching { ServerFilter.valueOf(filterName) }.getOrDefault(ServerFilter.ALL)
     val sort = runCatching { ServerSort.valueOf(sortName) }.getOrDefault(ServerSort.DEFAULT)
     var favorites by remember { mutableStateOf(Repository.session.favoriteConfigKeys) }
     // key -> ms, -1 = probed with no reply, absent = not probed yet.
@@ -3386,12 +3477,24 @@ internal fun ServersScreen(
         item.key in favorites || item.legacyKey in favorites
 
     val needle = normalizeDigits(query.trim()).lowercase(Locale.ROOT)
-    val visibleServers by remember(preparedItems, needle, sort, favorites) {
+        val visibleServers by remember(preparedItems, needle, sort, filter, favorites) {
         derivedStateOf {
-            filterPreparedServers(preparedItems, needle, sort, favorites, pingResults)
+            applyServerFilter(
+                filterPreparedServers(preparedItems, needle, sort, favorites, pingResults),
+                filter, favorites, pingResults,
+            )
         }
     }
 
+        /** Fastest measured server, for the auto-select card ping/load. */
+    val autoBest = remember(preparedItems, pingResults) {
+        preparedItems.filter { (pingResults[it.key] ?: -1L) > 0L }
+            .minByOrNull { pingResults[it.key] ?: Long.MAX_VALUE }
+    }
+    val autoPingMs = autoBest?.let { pingResults[it.key] }
+        ?: if (ui.selectedConfigId < 0) pingMs else null
+    val autoLoadPercent = autoBest?.config?.loadPercent
+        ?: if (ui.selectedConfigId < 0) connectedConfig?.config?.loadPercent else null
     fun toggleFavorite(item: PreparedServer) {
         val key = item.key
         val next = if (isFavorite(item)) {
@@ -3522,7 +3625,7 @@ internal fun ServersScreen(
                         contentDescription = if (english) "Search servers" else "جست‌وجوی سرور"
                     },
                     singleLine = true, shape = XnetPillShape, colors = xnetFieldColors(),
-                    placeholder = { Text(if (english) "Search servers" else "جست‌وجوی سرور", fontSize = 13.sp) },
+                    placeholder = { Text(if (english) "Search servers..." else "جستجوی سرور...", fontSize = 13.sp) },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
                     trailingIcon = if (query.isNotEmpty()) {
                         {
@@ -3530,9 +3633,16 @@ internal fun ServersScreen(
                                 Icon(Icons.Filled.Close, contentDescription = if (english) "Clear search" else "پاک‌کردن جست‌وجو", modifier = Modifier.size(18.dp))
                             }
                         }
-                    } else null,
+                                    } else {
+                    {
+                        IconButton(onClick = { vibrate(context); actionsOpen = true }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Filled.Tune, contentDescription = if (english) "Filter and sort" else "فیلتر و مرتبسازی", modifier = Modifier.size(20.dp))
+                        }
+                    }
+                },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 )
+            ServerFilterChipsRow(filter = filter, english = english, onSelect = { filterName = it.name })
             }
         }
         item(key = "auto_connection", contentType = "action") {
@@ -3540,6 +3650,8 @@ internal fun ServersScreen(
                 english = english, selected = ui.selectedConfigId < 0,
                 active = connectedId != null && ui.selectedConfigId < 0,
                 viaName = connectedConfig?.location?.title,
+            pingMs = autoPingMs,
+            loadPercent = autoLoadPercent,
                 cardSurface = serversCardSurface,
             ) { onSelect(-1) }
         }
@@ -3574,6 +3686,7 @@ internal fun ServersScreen(
                 spaced = english, english = english,
                 deletable = c.id in ui.manualConfigIds,
                 onDelete = rowDelete,
+                loadPercent = c.loadPercent,
                 favorite = isFavorite(item),
                 onToggleFavorite = rowFavorite,
                 active = active,
@@ -3683,7 +3796,7 @@ private fun AddLinkCard(english: Boolean, cardSurface: Color, onClick: () -> Uni
 }
 
 @Composable
-private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, onClick: () -> Unit) {
+private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, pingMs: Long? = null, loadPercent: Double? = null, onClick: () -> Unit) {
     val context = LocalContext.current
     val status = when {
         active -> if (english) "ACTIVE" else "فعال"
@@ -3696,6 +3809,10 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
         contentDescription = if (english) "Auto select" else "انتخاب خودکار",
         stateDescription = status,
         selected = selected,
+        glowBorder = BorderStroke(
+            1.5.dp,
+            Brush.linearGradient(listOf(Color(0xFF22D3EE), XnetConnected)),
+        ),
         onClick = { vibrate(context); onClick() },
     ) {
         Row(
@@ -3709,13 +3826,38 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
                 Text(
                     when {
                         active && !viaName.isNullOrBlank() -> if (english) "Connected through $viaName" else "متصل از طریق $viaName"
-                        selected -> if (english) "Automatically select the best server" else "انتخاب خودکار بهترین سرور"
-                        else -> if (english) "Tap to enable automatic selection" else "برای فعال‌سازی انتخاب خودکار لمس کنید"
+
+                        else -> if (english) "Fastest smart server" else "سریع‌ترین سرور هوشمند"
                     },
                     color = muted(), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null, tint = if (selected) statusTint else muted().copy(alpha = .65f), modifier = Modifier.size(19.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (pingMs != null) {
+                    Box(
+                        Modifier
+                            .background(XnetConnected.copy(alpha = 0.16f), XnetPillShape)
+                            .border(1.dp, XnetConnected.copy(alpha = 0.45f), XnetPillShape)
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "${localNum(pingMs, english)} ms",
+                            color = XnetConnected, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        )
+                    }
+                }
+                if (loadPercent != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Filled.SignalCellularAlt, null, tint = XnetConnected, modifier = Modifier.size(14.dp))
+                        Text(
+                            if (english) "Load: ${localNum(Math.round(loadPercent).toInt(), english)}%" else "بار: ${localNum(Math.round(loadPercent).toInt(), english)}٪",
+                            color = muted(), fontSize = 11.sp, maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Box(Modifier.size(8.dp).clip(CircleShape).background(statusTint))
         }
     }
 }
@@ -3728,6 +3870,7 @@ private fun ServerActionSurface(
     contentDescription: String? = null,
     stateDescription: String? = null,
     selected: Boolean? = null,
+    glowBorder: BorderStroke? = null,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -3741,7 +3884,7 @@ private fun ServerActionSurface(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         shape = shape,
         color = cardSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = glowBorder ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 0.dp,
     ) { content() }
 }
@@ -3851,7 +3994,7 @@ private fun flagOf(country: String): String {
 @Composable
 fun ServerRow(
     flag: String, title: String, sub: String, selected: Boolean,
-    connectedLabel: String? = null, pingText: String? = null,
+    connectedLabel: String? = null, pingText: String? = null, loadPercent: Double? = null,
     selectedLabel: String? = null, spaced: Boolean = false,
     english: Boolean = false, deletable: Boolean = false,
     onDelete: () -> Unit = {},
@@ -3964,7 +4107,8 @@ fun ServerRow(
                         stateDescription = listOfNotNull(
                             sub.takeIf { it.isNotBlank() },
                             connectedLabel,
-                            pingText,
+                        pingText,
+                        loadPercent?.let { if (english) "Load ${localNum(Math.round(it).toInt(), english)}%" else "بارگذاری: ${localNum(Math.round(it).toInt(), english)}٪" },
                         ).joinToString(" · ")
                     }
                     .selectable(
@@ -3978,13 +4122,60 @@ fun ServerRow(
                     .padding(start = if (onToggleFavorite != null) 52.dp else 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    pingText?.trim().orEmpty(),
-                    modifier = Modifier.width(58.dp),
-                    color = if (connected) accent else muted(),
-                    fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Left, maxLines = 1, softWrap = false,
-                )
+                            Column(
+                modifier = Modifier.width(84.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                val pingOk = pingText != null && pingText.trim().endsWith("ms")
+                if (pingOk) {
+                    Box(
+                        Modifier
+                            .background(XnetConnected.copy(alpha = 0.16f), XnetPillShape)
+                            .border(1.dp, XnetConnected.copy(alpha = 0.45f), XnetPillShape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            pingText?.trim().orEmpty(),
+                            color = XnetConnected, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, softWrap = false,
+                        )
+                    }
+                } else if (pingText != null) {
+                    Text(
+                        pingText.trim(),
+                        color = if (connected) accent else muted(),
+                        fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Left, maxLines = 1, softWrap = false,
+                    )
+                }
+                if (loadPercent != null) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(
+                            Modifier.fillMaxWidth().height(4.dp)
+                                .clip(XnetPillShape)
+                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth((loadPercent / 100.0).toFloat().coerceIn(0f, 1f))
+                                    .height(4.dp)
+                                    .clip(XnetPillShape)
+                                    .background(XnetConnected),
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(Icons.Filled.SignalCellularAlt, null, tint = muted(), modifier = Modifier.size(12.dp))
+                            Text(
+                                if (english) "Load: ${localNum(Math.round(loadPercent).toInt(), english)}%" else "بارگذاری: ${localNum(Math.round(loadPercent).toInt(), english)}٪",
+                                color = muted(), fontSize = 10.sp, maxLines = 1, softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
                 Column(
                     Modifier.weight(1f).padding(horizontal = 8.dp),
                     horizontalAlignment = Alignment.End,

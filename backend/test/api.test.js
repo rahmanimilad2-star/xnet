@@ -139,6 +139,12 @@ test('app: login, account and allowed configs only', async () => {
   r = await call('POST', '/api/v1/auth/login', { body: { username: 'ali', password: 'alipass1' } });
   assert.equal(r.status, 200); aliToken = r.body.token;
   assert.equal(r.body.account.username, 'ali');
+    // Server load comes from the panel monitoring feed: configs carry load_percent.
+    const monId = Number(getDb().prepare(
+      "INSERT INTO monitoring_servers(name, host, category, token_hash, created_at, updated_at) VALUES ('vps iran', '127.0.0.1', 'vpn', 'test-load-token-hash', ?, ?)",
+    ).run(Date.now(), Date.now()).lastInsertRowid);
+    getDb().prepare('INSERT INTO monitoring_latest(server_id, collected_at, data_json) VALUES (?, ?, ?)')
+      .run(monId, Date.now(), JSON.stringify({ cpu_percent: 42.62 }));
   r = await call('POST', '/api/v1/auth/login', { body: { username: 'SARA', password: 'sarapass1' } });
   saraToken = r.body.token;
 
@@ -147,6 +153,7 @@ test('app: login, account and allowed configs only', async () => {
   assert.deepEqual(r.body.configs.map((c) => c.id), [cfgAli.id]); // trojan(all) disabled -> hidden
   assert.equal(r.body.configs[0].outbound.protocol, 'vless');
   assert.equal(r.body.configs[0].link, undefined);
+    assert.equal(r.body.configs[0].load_percent, 42.62);
 
   r = await call('GET', '/api/v1/configs', { token: saraToken });
   // sara: own (prio 5) + 3 group configs (prio 20,21,22)
