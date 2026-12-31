@@ -2755,7 +2755,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
         shadowElevation = 0.dp,
     ) {
         Row(
-            Modifier.fillMaxWidth(        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = muted(), modifier = Modifier.size(26.dp))
