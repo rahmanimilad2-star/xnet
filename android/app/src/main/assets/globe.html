@@ -72,7 +72,7 @@
 
   var renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
   } catch (e) { fail('WebGL unavailable: ' + e.message); return; }
   renderer.setPixelRatio(dpr);
   renderer.setSize(width, height);
@@ -192,7 +192,7 @@
     drawCountryBorders(ctx, W, H);
     var tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
-    tex.anisotropy = 4;
+    tex.anisotropy = 2;
     return tex;
   }
 
@@ -223,13 +223,13 @@
   scene.add(tiltGroup);
 
   var ocean = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 64, 64),
+    new THREE.SphereGeometry(1, 56, 56),
     new THREE.MeshBasicMaterial({ map: makeOceanTexture() })
   );
   spinGroup.add(ocean);
 
   var land = new THREE.Mesh(
-    new THREE.SphereGeometry(1.002, 64, 64),
+    new THREE.SphereGeometry(1.002, 56, 56),
     new THREE.MeshBasicMaterial({ map: makeLandTexture(), transparent: true, depthWrite: false })
   );
   land.renderOrder = 1;
@@ -265,7 +265,7 @@
       transparent: true,
       depthWrite: false
     });
-    var mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 64), mat);
+    var mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 48), mat);
     mesh.renderOrder = 5;
     tiltGroup.add(mesh);
     atmosphereEntries.push({ uniforms: uniforms, base: base });
@@ -363,7 +363,7 @@
     var spin = new THREE.Group();
     tilt.add(spin);
     var torus = new THREE.Mesh(
-      new THREE.TorusGeometry(radius, 0.004, 8, 160),
+      new THREE.TorusGeometry(radius, 0.004, 8, 128),
       new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: opacity })
     );
     spin.add(torus);
@@ -540,9 +540,18 @@
     badge.style.top = y + 'px';
   }
 
-  function animate() {
+  // Mobile-friendly render pacing: keep the premium animation smooth at 30 FPS
+  // instead of rendering the full scene on every 60/90/120 Hz display refresh.
+  // RAF remains synchronized with the display; expensive scene updates and WebGL
+  // draws are skipped until the next 30 FPS frame is due.
+  var frameIntervalMs = 1000 / 30;
+  var lastFrameTime = 0;
+
+  function animate(now) {
     if (!running) return;
     rafId = requestAnimationFrame(animate);
+    if (lastFrameTime && now - lastFrameTime < frameIntervalMs) return;
+    lastFrameTime = now;
     var dt = Math.min(clock.getDelta(), 0.05);
     var t = clock.elapsedTime;
     try {
@@ -556,11 +565,13 @@
   function resume() {
     if (running) return;
     running = true;
+    lastFrameTime = 0;
     clock.getDelta();
     rafId = requestAnimationFrame(animate);
   }
   function pause() {
     running = false;
+    lastFrameTime = 0;
     cancelAnimationFrame(rafId);
   }
   document.addEventListener('visibilitychange', function () {
