@@ -44,9 +44,9 @@
   var badge = document.getElementById('badge');
   var badgeText = document.getElementById('badgeText');
 
-  var CYAN = 0x00E5FF;
-  var EMERALD = 0x22D3EE;
-  var SLATE = 0x22D3EE;
+  var CYAN = 0x5EEAD4;
+  var EMERALD = 0x7CF7D4;
+  var SLATE = 0x3B82F6;
 
   var COLOR_SLATE = null;
   var COLOR_CYAN = null;
@@ -98,10 +98,10 @@
     var c = document.createElement('canvas'); c.width = 512; c.height = 256;
     var ctx = c.getContext('2d');
     var g = ctx.createRadialGradient(170, 72, 8, 256, 128, 340);
-    g.addColorStop(0, '#102C48'); g.addColorStop(0.48, '#071A30'); g.addColorStop(0.82, '#030D1D'); g.addColorStop(1, '#010711');
+    g.addColorStop(0, '#123B4A'); g.addColorStop(0.48, '#082638'); g.addColorStop(0.82, '#041725'); g.addColorStop(1, '#010914');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256);
     var sheen = ctx.createRadialGradient(165, 54, 2, 165, 54, 210);
-    sheen.addColorStop(0, 'rgba(32,119,164,0.12)'); sheen.addColorStop(1, 'rgba(32,119,164,0)');
+    sheen.addColorStop(0, 'rgba(45,221,199,0.20)'); sheen.addColorStop(1, 'rgba(45,221,199,0)');
     ctx.fillStyle = sheen; ctx.fillRect(0, 0, 512, 256);
     var tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
@@ -130,11 +130,11 @@
 
   function drawCountryBorders(ctx, W, H) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(177,235,255,0.68)';
+    ctx.strokeStyle = 'rgba(139,255,232,0.78)';
     ctx.lineWidth = 1.15;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.shadowColor = 'rgba(65,190,255,0.48)';
+    ctx.shadowColor = 'rgba(45,245,218,0.58)';
     ctx.shadowBlur = 2.2;
     for (var p = 0; p < COUNTRY_BORDERS.length; p++) {
       var ring = COUNTRY_BORDERS[p];
@@ -165,7 +165,7 @@
     var ctx = c.getContext('2d');
     ctx.clearRect(0, 0, W, H);
     // Subtle night-side geographic grid, deliberately kept behind the land.
-    ctx.strokeStyle = 'rgba(73,139,166,0.055)';
+    ctx.strokeStyle = 'rgba(113,239,218,0.075)';
     ctx.lineWidth = 1;
     var lon, lat, x, y;
     for (lon = -180; lon <= 180; lon += 30) {
@@ -178,16 +178,16 @@
     }
     // Deep blue-green landmass shading for a natural orbital night view.
     var grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, '#1A3440'); grad.addColorStop(0.32, '#142B35');
-    grad.addColorStop(0.68, '#102630'); grad.addColorStop(1, '#1A303A');
+    grad.addColorStop(0, '#3AB7A4'); grad.addColorStop(0.32, '#258F83');
+    grad.addColorStop(0.68, '#176B69'); grad.addColorStop(1, '#2B938A');
     ctx.fillStyle = grad;
     drawPolygons(ctx, W, H, true);
     // Restrained coastlines and country boundaries remain legible without neon outlines.
-    ctx.strokeStyle = 'rgba(79,151,171,0.38)';
+    ctx.strokeStyle = 'rgba(105,235,214,0.52)';
     ctx.lineWidth = 1.0;
     drawPolygons(ctx, W, H, false);
     ctx.save();
-    ctx.strokeStyle = 'rgba(95,164,180,0.23)';
+    ctx.strokeStyle = 'rgba(116,242,220,0.36)';
     ctx.lineWidth = 0.72;
     ctx.shadowBlur = 0;
     for (var p = 0; p < COUNTRY_BORDERS.length; p++) {
