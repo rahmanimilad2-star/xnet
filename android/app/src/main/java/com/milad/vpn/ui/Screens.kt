@@ -109,6 +109,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -3505,7 +3508,22 @@ internal fun ServersScreen(
                         val actionsMenuSurface = Color(0xFF172C43)
                         val actionsMenuBorder = Color(0xFF287E9C)
                         val actionsMenuShape = RoundedCornerShape(16.dp)
-                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = actionsMenuSurface, surfaceContainer = actionsMenuSurface, surfaceContainerHigh = actionsMenuSurface, surfaceContainerHighest = actionsMenuSurface)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 284.dp).heightIn(max = 460.dp), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp), shape = actionsMenuShape, containerColor = actionsMenuSurface, tonalElevation = 0.dp, shadowElevation = 14.dp, border = BorderStroke(1.dp, actionsMenuBorder)) {
+                        if (actionsOpen) {
+                            Popup(
+                                alignment = Alignment.TopStart,
+                                offset = IntOffset(0, with(LocalDensity.current) { 48.dp.roundToPx() }),
+                                onDismissRequest = { actionsOpen = false },
+                                properties = PopupProperties(focusable = true),
+                            ) {
+                                Surface(
+                                    modifier = Modifier.widthIn(min = 248.dp, max = 284.dp).heightIn(max = 460.dp),
+                                    shape = actionsMenuShape,
+                                    color = actionsMenuSurface,
+                                    contentColor = Color.White,
+                                    shadowElevation = 14.dp,
+                                    border = BorderStroke(1.dp, actionsMenuBorder),
+                                ) {
+                                    Column(Modifier.verticalScroll(rememberScrollState())) {
                             DropdownMenuItem(
                                 text = { Text(if (english) "Refresh account" else "به‌روزرسانی حساب") },
                                 leadingIcon = { Icon(Icons.Filled.Refresh, null) },
@@ -3550,7 +3568,9 @@ internal fun ServersScreen(
                                     onClick = { actionsOpen = false; vibrate(context); sortName = option.name },
                                 )
                             }
-                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     
