@@ -563,18 +563,15 @@ private fun HamburgerButton(english: Boolean, onClick: () -> Unit) {
 @Composable
 private fun BrandLockup(english: Boolean, compact: Boolean = false) {
     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        XnetLogo(
-            size = 44.dp,
-            borderColor = MaterialTheme.colorScheme.outlineVariant,
-        )
-        Spacer(Modifier.width(10.dp))
+        XnetShieldMark(size = 54.dp)
+        Spacer(Modifier.width(7.dp))
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(
                 Modifier.height(48.dp),
                 horizontalAlignment = Alignment.Start,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("XNET", fontSize = if (compact) 20.sp else 21.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1)
+                Text("XNET", fontSize = if (compact) 22.sp else 23.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1)
                 Text(
                     if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
                     color = muted(), fontSize = 11.sp, lineHeight = 14.sp,
@@ -595,7 +592,7 @@ private fun XnetTopBar(tab: Int, english: Boolean, onMenu: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Text(navLabels(english)[tab], fontSize = if (tab == 2) 24.sp else 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         Spacer(Modifier.weight(1f))
-        XnetLogo(size = 42.dp, borderColor = MaterialTheme.colorScheme.outlineVariant)
+        XnetShieldMark(size = 52.dp)
     }
 }
 
@@ -2233,50 +2230,6 @@ private fun HomeWorldMap(
     }
 }
 
-@Composable
-private fun HomeConnectPill(
-    connected: Boolean,
-    busy: Boolean,
-    lit: Boolean,
-    reducedMotion: Boolean,
-    english: Boolean,
-    onPress: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val accent = if (connected) XnetConnected else XnetConnecting
-    // Slow, gentle connect transition (4.3.10): the pill eases into its
-    // connected look over about 1.2s instead of snapping; reduced motion
-    // jumps straight to the end state.
-    val connectProgress by animateFloatAsState(
-        targetValue = if (connected) 1f else 0f,
-        animationSpec = if (reducedMotion) tween(0) else tween(1200, easing = FastOutSlowInEasing),
-        label = "connectPillProgress",
-    )
-    val fill by animateColorAsState(
-        targetValue = if (lit) accent.copy(alpha = 0.28f) else if (connected) accent.copy(alpha = 0.18f) else accent.copy(alpha = 0.08f),
-        animationSpec = if (reducedMotion) tween(0) else tween(900, easing = FastOutSlowInEasing),
-        label = "connectPillFill",
-    )
-    Button(
-        onClick = onPress,
-        modifier = modifier.graphicsLayer {
-            val scale = 1f + connectProgress * 0.03f
-            scaleX = scale
-            scaleY = scale
-        },
-        shape = XnetPillShape,
-        colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = accent),
-        border = BorderStroke(1.5.dp, accent),
-        contentPadding = PaddingValues(vertical = 11.dp, horizontal = 32.dp),
-    ) {
-        Icon(Icons.Filled.PowerSettingsNew, null, Modifier.size(17.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = if (connected) (if (english) "Disconnect" else "قطع اتصال") else if (busy) (if (english) "Connecting…" else "در حال اتصال…") else if (english) "Connect" else "اتصال",
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
@@ -2384,19 +2337,19 @@ internal fun HomeScreen(
                     var buttonLit by remember { mutableStateOf(false) }
                     LaunchedEffect(active, isConnected) { if (active && isConnected) { while (true) { delay(1000); timerTick++ } } }
                     LaunchedEffect(buttonLit) { if (buttonLit) { delay(700); buttonLit = false } }
-                    val timerText = remember(timerTick, vpn.connectedSince) { val elapsed = ((System.currentTimeMillis() - (vpn.connectedSince ?: 0L)) / 1000L).coerceAtLeast(0L); String.format(Locale.US, "%02d:%02d:%02d", elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60) }
+                    val timerText = remember(timerTick, vpn.connectedSince) { formatConnectionDuration(vpn.connectedSince, english) }
                     // 4.3.9 home polish: big headline removed; status is shown by the globe colour, the status dot and the connect button.
                     val onConnectPress = { vibrate(context, strong = true); glowTrigger++; buttonLit = true; onToggle() }
                     // (headline line removed in 4.3.9)
                     // (headline line removed in 4.3.9)
                     Spacer(Modifier.height(8.dp))
-                    if (isConnected) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(text = if (english) "Encrypted connection" else "اتصال رمزنگاری‌شده", color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium); Text(text = " · ", color = muted(), fontSize = 14.5.sp); Text(text = timerText, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold) } } else { Text(text = hint, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.fillMaxWidth()) }
+                    if (isConnected) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(text = if (english) "Encrypted connection" else "اتصال رمزنگاری‌شده", color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium) } } else { Text(text = hint, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.fillMaxWidth()) }
                     Spacer(Modifier.height(12.dp))
                     HomeGlobe(mapSize = mapSize, phase = vpn.phase, isError = vpn.isError, servers = preparedServers.items, selectedCountryCode = location?.countryCode, selectedName = name, glowTrigger = glowTrigger, reducedMotion = reducedMotion, active = active, english = english, onPress = onConnectPress)
                     Spacer(Modifier.height(14.dp))
-                    HomeConnectPill(connected = isConnected, busy = isBusy, lit = buttonLit, reducedMotion = reducedMotion, english = english, onPress = onConnectPress)
+                    HomeGlassyConnectPill(connected = isConnected, busy = isBusy, lit = buttonLit, reducedMotion = reducedMotion, english = english, timerText = if (isConnected) timerText else null, onPress = onConnectPress)
                     Spacer(Modifier.height(8.dp))
-                    if (vpn.phase == Phase.CONNECTED) { SessionTrafficText(connectedSince = vpn.connectedSince, trafficFlow = trafficFlow, active = active, english = english) }
+                    if (vpn.phase == Phase.CONNECTED) { HomeSpeedsLine(trafficFlow = trafficFlow, active = active, english = english) }
                 }
                 Spacer(Modifier.height(if (compact) 5.dp else 8.dp))
                 val reducedMotion = rememberReducedMotion()
@@ -2486,44 +2439,6 @@ internal fun HomeScreen(
     }
 }
 
-
-@Composable
-private fun SessionTrafficText(
-    connectedSince: Long?,
-    trafficFlow: kotlinx.coroutines.flow.StateFlow<VpnTrafficState>,
-    active: Boolean,
-    english: Boolean,
-) {
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(active) {
-        if (active) while (true) { delay(1000); tick++ }
-    }
-    // Only this small text collects the 2-second traffic flow, and only while
-    // Home is visible; retained inactive Home does no traffic work.
-    val traffic = if (active) {
-        trafficFlow.collectAsStateWithLifecycle().value
-    } else {
-        VpnTrafficState()
-    }
-    key(tick) {
-        Text(
-            Format.duration(connectedSince),
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-    val rxText = formatSessionBytes(traffic.sessionRxBytes, english)
-    val txText = formatSessionBytes(traffic.sessionTxBytes, english)
-    Text(
-        "↓ $rxText  ·  ↑ $txText",
-        color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-        modifier = Modifier.semantics {
-            contentDescription = if (english) "Downloaded $rxText, uploaded $txText this session"
-                else "دانلود این اتصال $rxText، آپلود $txText"
-        },
-    )
-}
 
 @Composable
 private fun NotificationBell(unreadCount: Int, active: Boolean, english: Boolean, onClick: () -> Unit) {
@@ -2733,19 +2648,11 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
         shape = CardShape,
         color = XnetSurface,
-        border = BorderStroke(1.dp, accent.copy(alpha = if (connected) 0.4f else 0.22f)),
+        border = BorderStroke(1.dp, (if (connected) XnetConnected else Steel).copy(alpha = if (connected) 0.34f else 0.18f)),
         shadowElevation = 0.dp,
     ) {
         Column(
-            Modifier.background(
-                Brush.horizontalGradient(
-                    listOf(
-                        XnetSurface,
-                        accent.copy(alpha = if (connected) 0.12f else 0.045f),
-                        XnetSurfaceSecondary,
-                    ),
-                ),
-            ).padding(horizontal = 14.dp, vertical = 10.dp),
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
