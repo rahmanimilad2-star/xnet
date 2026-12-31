@@ -702,20 +702,6 @@ private fun SettingsDrawer(
                         },
                     )
                 }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(if (darkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode, null, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(14.dp))
-                    Text(if (english) "Dark mode" else "حالت تاریک", Modifier.weight(1f), fontSize = 15.sp)
-                    Switch(
-                        checked = darkMode, onCheckedChange = onDarkModeChange,
-                        modifier = Modifier.semantics {
-                            contentDescription = if (english) "Dark mode" else "حالت تاریک"
-                        },
-                    )
-                }
             }
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3096,7 +3082,73 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
         }
     }
 }
-@Composable private fun SubscriptionVolumeBlock(acc: Account, english: Boolean) { val volume = SubscriptionUsage.volume(acc); val fraction = if (volume is SubscriptionUsage.Volume.Unlimited) 1f else if (volume is SubscriptionUsage.Volume.Limited) remainingVolumeFraction(volume.remainingBytes, volume.quotaBytes) else 0f; val remainingText = if (volume is SubscriptionUsage.Volume.Unlimited) (if (english) "Unlimited" else "نامحدود") else if (volume is SubscriptionUsage.Volume.Limited) formatSessionBytes(volume.remainingBytes, english) else if (english) "Unknown" else "نامشخص"; val usedText = if (volume is SubscriptionUsage.Volume.Unlimited) formatSessionBytes(volume.usedBytes, english) else if (volume is SubscriptionUsage.Volume.Limited) formatSessionBytes(volume.usedBytes, english) else if (english) "Unknown" else "نامشخص"; val totalText = if (volume is SubscriptionUsage.Volume.Limited) formatSessionBytes(volume.quotaBytes, english) else ""; val remainingLabel = if (volume is SubscriptionUsage.Volume.Unknown) (if (english) "Unknown" else "نامشخص") else if (volume is SubscriptionUsage.Volume.Unlimited) (if (english) "Unlimited (used: $usedText)" else "نامحدود (مصرف: $usedText)") else remainingText; Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(if (english) "Remaining volume" else "حجم باقی‌مانده", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface); Text(remainingLabel, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }; Box(Modifier.fillMaxWidth().padding(top = 10.dp).height(8.dp).clip(XnetPillShape).background(MaterialTheme.colorScheme.surfaceVariant)) { Box(Modifier.fillMaxWidth(fraction).height(8.dp).clip(XnetPillShape).background(Brush.horizontalGradient(listOf(Color(0xFF0A84FF), Color(0xFF29D3EE), XnetConnected)))) }; if (volume is SubscriptionUsage.Volume.Limited) { Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(if (english) "Used: $usedText" else "مصرف: $usedText", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)); Text(if (english) "Total: $totalText" else "کل: $totalText", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)) } } } } /** Home subscription card: status and plan only (audit 1). Tap opens Account. */
+@Composable
+private fun SubscriptionVolumeBlock(acc: Account, english: Boolean) {
+    val volume = SubscriptionUsage.volume(acc)
+    val usedFraction = when (volume) {
+        is SubscriptionUsage.Volume.Limited ->
+            if (volume.quotaBytes > 0) (volume.usedBytes.toDouble() / volume.quotaBytes).coerceIn(0.0, 1.0).toFloat() else 0f
+        is SubscriptionUsage.Volume.Unlimited -> 1f
+        SubscriptionUsage.Volume.Unknown -> 0f
+    }
+    val usedText = when (volume) {
+        is SubscriptionUsage.Volume.Limited -> formatSessionBytes(volume.usedBytes, english)
+        is SubscriptionUsage.Volume.Unlimited -> formatSessionBytes(volume.usedBytes, english)
+        SubscriptionUsage.Volume.Unknown -> if (english) "Unknown" else "نامشخص"
+    }
+    val remainingText = when (volume) {
+        is SubscriptionUsage.Volume.Limited -> formatSessionBytes(volume.remainingBytes, english)
+        is SubscriptionUsage.Volume.Unlimited -> if (english) "Unlimited" else "نامحدود"
+        SubscriptionUsage.Volume.Unknown -> if (english) "Unknown" else "نامشخص"
+    }
+    val totalText = if (volume is SubscriptionUsage.Volume.Limited) formatSessionBytes(volume.quotaBytes, english) else if (english) "Unlimited" else "نامحدود"
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (english) "Used volume" else "حجم مصرف‌شده",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                usedText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().padding(top = 10.dp).height(8.dp)
+                .clip(XnetPillShape).background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Box(
+                Modifier.fillMaxWidth(usedFraction).height(8.dp)
+                    .clip(XnetPillShape)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF0A84FF), Color(0xFF29D3EE), XnetConnected))),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                if (english) "Total: $totalText" else "کل: $totalText",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f),
+            )
+            Text(
+                if (english) "Remaining: $remainingText" else "مانده: $remainingText",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f),
+            )
+        }
+    }
+}
+
 @Composable
 fun SubscriptionStrip(
     acc: Account,
@@ -3413,7 +3465,7 @@ internal fun ServersScreen(
             var actionsOpen by remember { mutableStateOf(false) }
             LaunchedEffect(active) { if (!active) actionsOpen = false }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { XnetShieldMark(size = 42.dp); Spacer(Modifier.width(12.dp)); Text(if (english) "Servers" else "سرورها", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(Modifier.weight(1f)); Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).semantics { contentDescription = if (english) "Refresh servers" else "به‌روزرسانی سرورها" }.clickable(role = Role.Button, onClickLabel = if (english) "Refresh servers" else "به‌روزرسانی سرورها") { vibrate(context); onRefresh() }, contentAlignment = Alignment.Center) { val serverRefreshRotationState: State<Float> = if (ui.isRefreshing) { val motion = rememberInfiniteTransition(label = "serverRefreshMotion"); motion.animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = infiniteRepeatable(animation = tween(850, easing = LinearEasing), repeatMode = RepeatMode.Restart), label = "serverRefreshRotation") } else remember { mutableFloatStateOf(0f) }; Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = serverRefreshRotationState.value }) }; Spacer(Modifier.width(8.dp)); Box {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { XnetShieldMark(size = 42.dp); Spacer(Modifier.width(12.dp)); Text(if (english) "Servers" else "سرورها", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(Modifier.weight(1f).widthIn(min = 24.dp)); Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).semantics { contentDescription = if (english) "Refresh servers" else "به‌روزرسانی سرورها" }.clickable(role = Role.Button, onClickLabel = if (english) "Refresh servers" else "به‌روزرسانی سرورها") { vibrate(context); onRefresh() }, contentAlignment = Alignment.Center) { val serverRefreshRotationState: State<Float> = if (ui.isRefreshing) { val motion = rememberInfiniteTransition(label = "serverRefreshMotion"); motion.animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = infiniteRepeatable(animation = tween(850, easing = LinearEasing), repeatMode = RepeatMode.Restart), label = "serverRefreshRotation") } else remember { mutableFloatStateOf(0f) }; Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = serverRefreshRotationState.value }) }; Spacer(Modifier.width(16.dp)); Box {
                         Box(
                             Modifier.size(48.dp).clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -4000,8 +4052,14 @@ fun ServerRow(
                     )
                     
                 }
-                Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
-                    if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = muted(), modifier = Modifier.size(24.dp))
+                Box(
+                    Modifier.size(width = 48.dp, height = 44.dp)
+                        .clip(CornerShapeSm)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f), CornerShapeSm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                     else Text(flag, fontSize = 25.sp, lineHeight = 29.sp, maxLines = 1)
                 }
             }
@@ -4085,19 +4143,6 @@ internal fun AccountScreen(
         }
         item(key = "account_settings", contentType = "card") {
             AccountSettingsCard {
-                SettingRow(icon = if (darkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode, title = if (english) "Dark mode" else "حالت تاریک", subtitle = if (english) "Premium dark interface" else "ظاهر تیره و حرفه‌ای") {
-                    Switch(
-                        checked = darkMode, onCheckedChange = { vibrate(context); onDarkModeChange(it) },
-                        modifier = Modifier.semantics {
-                            contentDescription = if (english) "Dark mode" else "حالت تاریک"
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            uncheckedThumbColor = muted(), uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant, uncheckedBorderColor = MaterialTheme.colorScheme.outline,
-                        ),
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingRow(icon = Icons.Filled.Translate, title = if (english) "Language" else "زبان", subtitle = if (english) "App language and direction" else "زبان و جهت نمایش برنامه") {
                     Segmented(
                         options = listOf("فارسی", "English"),
@@ -4748,11 +4793,6 @@ else "با تغییر تفکیک ترافیک، برای اعمال آن اتص�
             icon = { Icon(Icons.Filled.PrivacyTip, null, tint = MaterialTheme.colorScheme.primary) },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    if (english) "Download, install, connect: pick a server (or Auto) on the Servers tab, then tap the X on Home."
-                    else "دانلود کن، نصب کن، وصل شو: در بخش سرورها یک سرور (یا حالت خودکار) انتخاب کنید و در خانه X را لمس کنید.",
-                    fontSize = 13.sp,
-                )
                 Text(
                     if (english) "• Your account session and imported personal configs stay on this device."
                     else "• نشست حساب و کانفیگ‌های شخصی واردشده روی همین گوشی می‌مانند.",
