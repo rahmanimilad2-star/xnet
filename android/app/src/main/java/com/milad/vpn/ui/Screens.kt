@@ -2616,18 +2616,18 @@ private fun AnnouncementTicker(announcement: Announcement?, active: Boolean, eng
 @Composable
 private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean, active: Boolean, phase: Phase) {
     val volume = account?.let { SubscriptionUsage.volume(it) } ?: SubscriptionUsage.Volume.Unknown
-    val remainingFraction = when (volume) {
+    val usedFraction = when (volume) {
         is SubscriptionUsage.Volume.Limited -> if (volume.quotaBytes > 0) {
-            (volume.remainingBytes.toDouble() / volume.quotaBytes).coerceIn(0.0, 1.0).toFloat()
+            (volume.usedBytes.toDouble() / volume.quotaBytes).coerceIn(0.0, 1.0).toFloat()
         } else 0f
         is SubscriptionUsage.Volume.Unlimited -> 1f
         SubscriptionUsage.Volume.Unknown -> 0f
     }
     val reducedMotion = rememberReducedMotion()
     val animatedFractionState = animateFloatAsState(
-        targetValue = remainingFraction,
+        targetValue = usedFraction,
         animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.82f, stiffness = 90f),
-        label = "homeUsageRemaining",
+        label = "homeUsageUsed",
     )
     val usedText = when (volume) {
         is SubscriptionUsage.Volume.Limited -> formatSessionBytes(volume.usedBytes, english)
@@ -2671,7 +2671,7 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
                 Text(if (english) "Volume" else "حجم اشتراک", fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    if (english) "$remainingText left" else "$remainingText مانده",
+                    if (english) "Used $usedText" else "مصرف $usedText",
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = accent,
@@ -2698,14 +2698,14 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
             }
             Row(Modifier.fillMaxWidth()) {
                 Text(
-                    if (english) "Used $usedText" else "مصرف $usedText",
+                    if (english) "Total $totalText" else "کل $totalText",
                     fontSize = 11.5.sp,
                     color = muted(),
                     maxLines = 1,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    if (english) "Total $totalText" else "کل $totalText",
+                    if (english) "$remainingText left" else "مانده $remainingText",
                     fontSize = 11.5.sp,
                     color = muted(),
                     maxLines = 1,
