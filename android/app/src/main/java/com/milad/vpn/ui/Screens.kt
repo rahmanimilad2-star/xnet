@@ -2874,11 +2874,9 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
-                ) {
-                    XnetLogo(
+                    XnetShieldMark(
                         size = if (LocalXnetCompact.current) 44.dp else 50.dp,
-                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                    )
+                        )
 
                     Spacer(Modifier.width(13.dp))
 
@@ -3181,63 +3179,6 @@ internal enum class ServerSort { DEFAULT, FASTEST, FAVORITES, NAME, COUNTRY }
  * favourites, gaming (ping under 50 ms) and static IP (not a shared server). */
 internal enum class ServerFilter { ALL, RECOMMENDED, FAVORITES, GAMING, STATIC_IP }
 
-/** Horizontally scrollable filter chips under the servers search field (reference design). */
-@Composable
-private fun ServerFilterChipsRow(filter: ServerFilter, english: Boolean, onSelect: (ServerFilter) -> Unit) { val context = LocalContext.current; val scrollState = rememberScrollState();  // 4.3.16: removed the RTL auto-scroll to maxValue; it scrolled the first chip off the right edge. The row now stays at its start.
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(scrollState), horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ServerFilter.values().forEach { option ->
-            val selected = filter == option
-            val label = when (option) {
-                ServerFilter.ALL -> if (english) "All" else "همه"
-                ServerFilter.RECOMMENDED -> if (english) "Recommended" else "توصیه شده"
-                ServerFilter.FAVORITES -> if (english) "Favorites" else "محبوب‌ها"
-                ServerFilter.GAMING -> if (english) "Gaming" else "گیمینگ"
-                ServerFilter.STATIC_IP -> if (english) "Static IP" else "آی‌پی ثابت"
-            }
-            val icon = when (option) {
-                ServerFilter.FAVORITES -> Icons.Filled.Star
-                ServerFilter.GAMING -> Icons.Filled.SportsEsports
-                else -> null
-            }
-            val accent = XnetConnected
-            Surface(
-                shape = XnetPillShape,
-                color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, if (selected) accent else MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .heightIn(min = 36.dp)
-                    .semantics(mergeDescendants = true) {
-                        contentDescription = label
-                        this.selected = selected
-                    }
-                    .clickable(role = Role.Button, onClickLabel = label) {
-                        vibrate(context)
-                        if (!selected) onSelect(option)
-                    },
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (icon != null) {
-                        Icon(icon, null, tint = if (selected) accent else muted(), modifier = Modifier.size(16.dp))
-                    }
-                    Text(
-                        label,
-                        color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** Chip filtering over precomputed rows; the search/sort pass in [filterPreparedServers] runs first. */
 internal fun applyServerFilter(
     items: List<PreparedServer>,
@@ -3534,7 +3475,6 @@ internal fun ServersScreen(
                 },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 )
-            ServerFilterChipsRow(filter = filter, english = english, onSelect = { filterName = it.name })
             }
         }
         item(key = "auto_connection", contentType = "action") {
