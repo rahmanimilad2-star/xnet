@@ -3230,9 +3230,7 @@ fun SubscriptionStrip(
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(                         if (isRtl) second else label,                         modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.5.sp,
+                    Text(title, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Start,
                         maxLines = 2,
@@ -3838,7 +3836,7 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
                     }
                 }
                 
-                } Box(Modifier.size(8.dp).clip(CircleShape).background(statusTint))
+                }; Box(Modifier.size(8.dp).clip(CircleShape).background(statusTint))
         }
     }
 }
@@ -4133,12 +4131,10 @@ fun ServerRow(
                 }
                 
                         
-                    } Column(Modifier.weight(1f).height(44.dp).padding(horizontal = 8.dp),
+                    }; Column(Modifier.weight(1f).height(44.dp).padding(horizontal = 8.dp),
                     horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(                         if (isRtl) second else label,                         modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
+                    Text(sub.ifBlank { title }, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Right, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     
@@ -4155,7 +4151,7 @@ fun ServerRow(
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             IconButton(
                 onClick = { vibrate(context); onToggleFavorite() },
-                modifier = Modifier.align(Alignment.CenterLeft)
+                modifier = Modifier.align(Alignment.CenterStart)
                     .padding(start = 2.dp)
                     .size(48.dp)
                     .graphicsLayer { translationX = swipeOffset },
