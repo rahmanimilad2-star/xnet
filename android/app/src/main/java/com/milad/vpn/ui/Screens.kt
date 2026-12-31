@@ -1325,7 +1325,7 @@ fun MainScaffold(
                                     )
                                 }
                             }
-                            if (tab != 0) {
+                            if (tab != 0 && tab != 1) {
                                 Box(
                                     Modifier.align(Alignment.TopCenter).fillMaxWidth()
                                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
@@ -2617,7 +2617,7 @@ private fun AnnouncementTicker(announcement: Announcement?, active: Boolean, eng
     } else remember { mutableFloatStateOf(0f) }
     val unread = !com.milad.vpn.data.Repository.session.isAnnouncementRead(announcement.id)
     val animateTicker = active && unread && !reducedMotion
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = XnetConnected
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clip(CornerShapeMd)
@@ -3286,15 +3286,9 @@ internal enum class ServerFilter { ALL, RECOMMENDED, FAVORITES, GAMING, STATIC_I
 
 /** Horizontally scrollable filter chips under the servers search field (reference design). */
 @Composable
-private fun ServerFilterChipsRow(
-    filter: ServerFilter,
-    english: Boolean,
-    onSelect: (ServerFilter) -> Unit,
-) {
-    val context = LocalContext.current
+private fun ServerFilterChipsRow(filter: ServerFilter, english: Boolean, onSelect: (ServerFilter) -> Unit) { val context = LocalContext.current; val scrollState = rememberScrollState(); val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl; LaunchedEffect(scrollState.maxValue) { if (isRtl && scrollState.maxValue > 0) scrollState.scrollTo(scrollState.maxValue) }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().horizontalScroll(scrollState), horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ServerFilter.values().forEach { option ->
             val selected = filter == option
@@ -3310,7 +3304,7 @@ private fun ServerFilterChipsRow(
                 ServerFilter.GAMING -> Icons.Filled.SportsEsports
                 else -> null
             }
-            val accent = MaterialTheme.colorScheme.primary
+            val accent = XnetConnected
             Surface(
                 shape = XnetPillShape,
                 color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -3558,8 +3552,7 @@ internal fun ServersScreen(
             var actionsOpen by remember { mutableStateOf(false) }
             LaunchedEffect(active) { if (!active) actionsOpen = false }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { XnetLogo(size = 42.dp, borderColor = MaterialTheme.colorScheme.outlineVariant); Spacer(Modifier.width(12.dp)); Text(if (english) "Servers" else "سرورها", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(Modifier.weight(1f)); Box {
                         Box(
                             Modifier.size(48.dp).clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -3614,8 +3607,7 @@ internal fun ServersScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    Text(if (english) "Locations" else "لوکیشن‌ها", color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    
                 }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it },
