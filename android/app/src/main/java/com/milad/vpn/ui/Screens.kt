@@ -2617,7 +2617,7 @@ private fun AnnouncementTicker(announcement: Announcement?, active: Boolean, eng
     } else remember { mutableFloatStateOf(0f) }
     val unread = !com.milad.vpn.data.Repository.session.isAnnouncementRead(announcement.id)
     val animateTicker = active && unread && !reducedMotion
-    val accent = XnetConnected
+    val accent = MaterialTheme.colorScheme.primary
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clip(CornerShapeMd)
