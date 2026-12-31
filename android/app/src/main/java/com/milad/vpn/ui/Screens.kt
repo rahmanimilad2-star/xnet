@@ -3796,7 +3796,7 @@ private fun AddLinkCard(english: Boolean, cardSurface: Color, onClick: () -> Uni
 }
 
 @Composable
-private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, onClick: () -> Unit, pingMs: Long? = null, loadPercent: Double? = null) {
+private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, pingMs: Long? = null, loadPercent: Double? = null, onClick: () -> Unit) {
     val context = LocalContext.current
     val status = when {
         active -> if (english) "ACTIVE" else "فعال"
