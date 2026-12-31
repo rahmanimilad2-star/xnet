@@ -1960,7 +1960,7 @@ private fun HomeWorldMap(
             val center = Offset(px / 2f, px / 2f)
             val radius = px / 2f
             val pi = kotlin.math.PI.toFloat()
-            drawEllipse(
+            drawOval(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         Color(0xFF4A90D9).copy(alpha = 0.30f),
@@ -2350,12 +2350,7 @@ internal fun HomeScreen(
             val horizontalPadding = if (containerMaxWidth < 360.dp) 12.dp else 16.dp
             Column(
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                    .verticalScroll(
-        homeScrollState,
-        flingBehavior = androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior(
-            decayAnimationSpec = androidx.compose.animation.core.exponentialDecay(frictionMultiplier = 0.45f),
-        ),
-    ).padding(horizontal = horizontalPadding),
+                    .verticalScroll(homeScrollState).padding(horizontal = horizontalPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
             Column(Modifier.widthIn(max = if (containerMaxWidth >= 760.dp) 760.dp else 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
