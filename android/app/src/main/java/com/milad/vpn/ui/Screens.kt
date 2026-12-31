@@ -2651,19 +2651,11 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
         shape = CardShape,
         color = XnetSurface,
-        border = BorderStroke(1.dp, accent.copy(alpha = if (connected) 0.4f else 0.22f)),
+        border = BorderStroke(1.dp, (if (connected) XnetConnected else Steel).copy(alpha = if (connected) 0.34f else 0.18f)),
         shadowElevation = 0.dp,
     ) {
         Column(
-            Modifier.background(
-                Brush.horizontalGradient(
-                    listOf(
-                        XnetSurface,
-                        accent.copy(alpha = if (connected) 0.12f else 0.045f),
-                        XnetSurfaceSecondary,
-                    ),
-                ),
-            ).padding(horizontal = 14.dp, vertical = 10.dp),
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -2763,7 +2755,7 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
         shadowElevation = 0.dp,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth(        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = muted(), modifier = Modifier.size(26.dp))
