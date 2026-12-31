@@ -20,8 +20,8 @@ android {
         applicationId = "com.milad.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 117
-        versionName = "4.3.21"; buildConfigField("String", "API_BASE_URL", "\"${apiBase.trimEnd('/')}\"")
+        versionCode = 118
+        versionName = "4.3.23"; buildConfigField("String", "API_BASE_URL", "\"${apiBase.trimEnd('/')}\"")
     }
 
     // Two APKs, one app: identical code, applicationId, versionName,
