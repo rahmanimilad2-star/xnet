@@ -1617,7 +1617,7 @@ private fun phaseLook(vpn: VpnHomeState, english: Boolean): PhaseLook = if (vpn.
 internal fun remainingVolumeFraction(remainingBytes: Long, quotaBytes: Long): Float =
     if (quotaBytes <= 0L) 0f else (remainingBytes.toFloat() / quotaBytes.toFloat()).coerceIn(0f, 1f)
 
-/** Approximate country centroids (latitude, longitude) for the home map dots. */
+/** Representative interior points (latitude, longitude) for country-level globe markers; these are not datacenter coordinates. */
 private val HomeMapCountryCoords = mapOf(
     "NL" to (52.37f to 4.90f),
     "DE" to (50.11f to 8.68f),
@@ -1642,14 +1642,8 @@ private val HomeMapCountryCoords = mapOf(
     "IR" to (35.69f to 51.39f),
 )
 
-private fun homeMapCoord(countryCode: String): Pair<Float, Float> {
-    val known = HomeMapCountryCoords[countryCode.trim().uppercase(Locale.US)]
-    if (known != null) return known
-    val hash = countryCode.hashCode()
-    val lon = ((hash % 360) + 360) % 360 - 180
-    val lat = (((hash / 360) % 140) + 140) % 140 - 70
-    return lat.toFloat() to lon.toFloat()
-}
+private fun homeMapCoord(countryCode: String): Pair<Float, Float>? =
+    HomeMapCountryCoords[countryCode.trim().uppercase(Locale.US)]
 
 /** Legacy coarse continents, superseded by HomeMapLandDetailed in HomeMapData.kt. Kept for reference. */
 private val HomeMapLand = listOf(
@@ -1740,7 +1734,7 @@ private fun HomeGlobe(
         }
     }
     val serverPoints = remember(servers) {
-        servers.distinctBy { it.location.countryCode }.take(12).map { server ->
+        servers.distinctBy { it.location.countryCode }.take(12).mapNotNull { server ->
             homeMapCoord(server.location.countryCode)
         }
     }
@@ -2148,7 +2142,7 @@ private fun HomeWorldMap(
                 val dotRadius = 2.5.dp.toPx()
                 val dotAlpha = if (isConnected || isBusy) 1f else 0.45f
                 for (server in servers.take(48)) {
-                    val (lat, lon) = homeMapCoord(server.location.countryCode)
+                    val (lat, lon) = homeMapCoord(server.location.countryCode) ?: continue
                     drawCircle(color = XnetConnecting, alpha = dotAlpha, radius = dotRadius, center = project(lon, lat))
                 }
                 if (selectedCoord != null) {
@@ -2156,7 +2150,7 @@ private fun HomeWorldMap(
                     val at = project(lon, lat)
                     // Glowing connection arcs from the connected server to the other dots.
                     for (server in servers.take(48)) {
-                        val (otherLat, otherLon) = homeMapCoord(server.location.countryCode)
+                        val (otherLat, otherLon) = homeMapCoord(server.location.countryCode) ?: continue
                         val end = project(otherLon, otherLat)
                         if ((end - at).getDistance() < 1f) continue
                         val mid = Offset((at.x + end.x) / 2f, (at.y + end.y) / 2f)
