@@ -1651,6 +1651,202 @@ private val HomeMapLand = listOf(
     listOf(113f to -22f, 122f to -14f, 135f to -12f, 142f to -11f, 150f to -22f, 153f to -27f, 150f to -37f, 140f to -38f, 132f to -32f, 124f to -33f, 115f to -35f, 113f to -26f),
 )
 
+private class GlobeBridge(
+    private val onReady: () -> Unit,
+    private val onError: (String) -> Unit,
+) {
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    @android.webkit.JavascriptInterface
+    fun onGlobeReady() {
+        mainHandler.post { onReady() }
+    }
+
+    @android.webkit.JavascriptInterface
+    fun onGlobeError(message: String) {
+        mainHandler.post { onError(message) }
+    }
+}
+
+private fun String.jsQuoted(): String {
+    val escaped = replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r")
+    return "'$escaped'"
+}
+
+// Interactive 3D holographic globe (v4.3.10): a transparent WebView running the
+// bundled Three.js scene in android/app/src/main/assets/globe.html. The globe
+// renders only while the home screen is visible; it is paused when the home
+// screen is left or the app goes to the background, its pixel ratio is capped
+// at 1.5, and the Canvas globe below stays as the fallback when the WebView
+// cannot load (no three.js, no WebGL, load error or timeout).
+@Composable
+private fun HomeGlobe(
+    mapSize: Dp,
+    phase: Phase,
+    isError: Boolean,
+    servers: List<PreparedServer>,
+    selectedCountryCode: String?,
+    selectedName: String,
+    glowTrigger: Int,
+    reducedMotion: Boolean,
+    active: Boolean,
+    english: Boolean,
+    onPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    // null = loading, true = WebView globe ready, false = failed, use fallback.
+    var webGlobeState by remember { mutableStateOf<Boolean?>(null) }
+    // Detailed continent polygons, serialised once for the WebView globe.
+    val landJson = remember {
+        buildString {
+            append('[')
+            HomeMapLandDetailed.forEachIndexed { polygonIndex, polygon ->
+                if (polygonIndex > 0) append(',')
+                append('[')
+                polygon.forEachIndexed { pointIndex, point ->
+                    if (pointIndex > 0) append(',')
+                    append('[').append(point.first).append(',').append(point.second).append(']')
+                }
+                append(']')
+            }
+            append(']')
+        }
+    }
+    val serverPoints = remember(servers) {
+        servers.distinctBy { it.location.countryCode }.take(12).map { server ->
+            homeMapCoord(server.location.countryCode)
+        }
+    }
+    val targetCoord = selectedCountryCode?.let { homeMapCoord(it) }
+    val targetNameFa = selectedCountryCode?.let { code ->
+        locationSpecs.firstOrNull { it.code.equals(code, ignoreCase = true) }?.countryFa
+    } ?: selectedName
+    val stateName = when (phase) {
+        Phase.CONNECTED -> "connected"
+        Phase.CONNECTING, Phase.RECONNECTING -> "connecting"
+        else -> "disconnected"
+    }
+    val webViewHolder = remember { arrayOfNulls<android.webkit.WebView>(1) }
+    val activeState = rememberUpdatedState(active)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+
+    fun setRunning(running: Boolean) {
+        val view = webViewHolder[0] ?: return
+        if (running) {
+            view.onResume()
+            view.evaluateJavascript("window.XNET && XNET.resume()", null)
+        } else {
+            view.evaluateJavascript("window.XNET && XNET.pause()", null)
+            view.onPause()
+        }
+    }
+
+    // If the WebView globe never reports ready, fall back to the Canvas globe.
+    LaunchedEffect(Unit) {
+        delay(6000)
+        if (webGlobeState == null) webGlobeState = false
+    }
+    // Push the current state into the globe whenever it changes.
+    LaunchedEffect(webGlobeState, stateName, targetCoord, targetNameFa, serverPoints, reducedMotion) {
+        val view = webViewHolder[0] ?: return@LaunchedEffect
+        if (webGlobeState != true) return@LaunchedEffect
+        val (targetLat, targetLon) = targetCoord ?: (0f to 0f)
+        val serversJson = serverPoints.joinToString(",", "[", "]") { (lat, lon) -> "[$lat,$lon]" }
+        view.evaluateJavascript(
+            "window.XNET && XNET.setState('$stateName');" +
+                "window.XNET && XNET.setTarget($targetLat, $targetLon, ${targetNameFa.jsQuoted()}, ${targetCoord != null});" +
+                "window.XNET && XNET.setServers($serversJson);" +
+                "window.XNET && XNET.setReducedMotion($reducedMotion);",
+            null,
+        )
+    }
+    // Render only while the home screen is visible; pause when it is left.
+    LaunchedEffect(active, webGlobeState) {
+        if (webGlobeState == true) setRunning(active)
+    }
+    // Pause when the app goes to the background, resume when it returns.
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> if (activeState.value) setRunning(true)
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> setRunning(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Box(modifier.size(mapSize), contentAlignment = Alignment.Center) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                android.webkit.WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.allowFileAccess = true
+                    settings.allowFileAccessFromFileURLs = true
+                    settings.allowUniversalAccessFromFileURLs = true
+                    settings.domStorageEnabled = false
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    isVerticalScrollBarEnabled = false
+                    isHorizontalScrollBarEnabled = false
+                    overScrollMode = android.view.View.OVER_SCROLL_NEVER
+                    addJavascriptInterface(
+                        GlobeBridge(
+                            onReady = { webGlobeState = true },
+                            onError = { webGlobeState = false },
+                        ),
+                        "Android",
+                    )
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun onReceivedError(
+                            view: android.webkit.WebView,
+                            request: android.webkit.WebResourceRequest,
+                            error: android.webkit.WebResourceError,
+                        ) {
+                            if (request.isForMainFrame) webGlobeState = false
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onReceivedError(
+                            view: android.webkit.WebView,
+                            errorCode: Int,
+                            description: String,
+                            failingUrl: String,
+                        ) {
+                            webGlobeState = false
+                        }
+                    }
+                    val html = runCatching {
+                        ctx.assets.open("globe.html").bufferedReader().readText()
+                            .replace("/*__LAND__*/", "LAND = $landJson;")
+                    }.getOrNull()
+                    if (html == null) {
+                        webGlobeState = false
+                    } else {
+                        loadDataWithBaseURL("file:///android_asset/", html, "text/html", "utf-8", null)
+                    }
+                    webViewHolder[0] = this
+                }
+            },
+            onRelease = { it.destroy() },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (webGlobeState != true) {
+            // Canvas globe as the loading placeholder and the fallback.
+            HomeWorldMap(mapSize, phase, isError, servers, selectedCountryCode, selectedName, glowTrigger, reducedMotion, active, english, onPress)
+        } else {
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    role = Role.Button,
+                    onClickLabel = if (english) "Connect" else "اتصال",
+                    onClick = onPress,
+                ),
+            )
+        }
+    }
+}
+
 @Composable
 private fun HomeWorldMap(
     mapSize: Dp,
@@ -1703,6 +1899,46 @@ private fun HomeWorldMap(
             sweep.snapTo(0f)
         }
     }
+    // Slow connect transition (4.3.10): the globe eases into its connected look
+    // over about 1.4s instead of snapping; reduced motion jumps straight to the end.
+    val connectProgress = remember { Animatable(0f) }
+    LaunchedEffect(isConnected, active, reducedMotion) {
+        if (isConnected && active) {
+            if (reducedMotion) connectProgress.snapTo(1f)
+            else connectProgress.animateTo(1f, tween(1400, easing = FastOutSlowInEasing))
+        } else {
+            connectProgress.snapTo(0f)
+        }
+    }
+    // Slow orbital rotation and arc pulse (cheap infinite transitions, frozen
+    // when the page is inactive or reduced motion is on).
+    val ringRotationState: State<Float> = if (active && !reducedMotion) {
+        val motion = rememberInfiniteTransition(label = "globeRingMotion")
+        motion.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(90000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "globeRingRotation",
+        )
+    } else remember { mutableFloatStateOf(0f) }
+    val arcTravelState: State<Float> = if (active && !reducedMotion) {
+        val motion = rememberInfiniteTransition(label = "globeArcMotion")
+        motion.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "globeArcTravel",
+        )
+    } else remember { mutableFloatStateOf(0.5f) }
+    val ringRotation = ringRotationState.value
+    val arcTravel = arcTravelState.value
+    val progress = connectProgress.value
     val mapScale = 1.18f
     val selectedCoord = selectedCountryCode?.let { homeMapCoord(it) }
     val selectedFraction = selectedCoord?.let { (lat, lon) ->
@@ -1714,79 +1950,283 @@ private fun HomeWorldMap(
     val pillX = selectedFraction?.let { ((it.x - 0.5f) * mapSize.value).dp.coerceIn(-mapSize / 2 + 52.dp, mapSize / 2 - 52.dp) } ?: 0.dp
     val pillY = selectedFraction?.let { ((it.y - 0.5f) * mapSize.value).dp - 30.dp } ?: 0.dp
     Box(
-        modifier
-            .size(mapSize)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(BorderStroke(1.dp, stateAccent.copy(alpha = if (isConnected) 0.34f else 0.18f)), CircleShape)
-            .clickable(role = Role.Button, onClickLabel = if (english) "Connect" else "اتصال", onClick = onPress),
+        modifier.size(mapSize),
         contentAlignment = Alignment.Center,
     ) {
+        // Soft glow beneath the globe and thin orbital rings around the sphere.
+        // Drawn outside the clipped globe so the rings can extend past it.
         Canvas(Modifier.fillMaxSize()) {
             val px = size.width
-            val mapW = px * mapScale
-            val mapH = mapW / 2f
-            val offsetX = (px - mapW) / 2f
-            val offsetY = (px - mapH) / 2f
-            fun project(lon: Float, lat: Float): Offset =
-                Offset(offsetX + (lon + 180f) / 360f * mapW, offsetY + (90f - lat) / 180f * mapH)
-            if (isConnected) {
+            val center = Offset(px / 2f, px / 2f)
+            val radius = px / 2f
+            val pi = kotlin.math.PI.toFloat()
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF4A90D9).copy(alpha = 0.30f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(center.x, center.y + radius * 0.82f),
+                    radius = radius,
+                ),
+                topLeft = Offset(center.x - radius, center.y + radius * 0.64f),
+                size = Size(radius * 2f, radius * 0.36f),
+            )
+            fun ringPoint(rx: Float, ry: Float, tiltDeg: Float, angleDeg: Float): Offset {
+                val tilt = tiltDeg * pi / 180f
+                val t = angleDeg * pi / 180f
+                val ex = rx * kotlin.math.cos(t)
+                val ey = ry * kotlin.math.sin(t)
+                val cosT = kotlin.math.cos(tilt)
+                val sinT = kotlin.math.sin(tilt)
+                return Offset(
+                    center.x + ex * cosT - ey * sinT,
+                    center.y + ex * sinT + ey * cosT,
+                )
+            }
+            fun ringPath(rx: Float, ry: Float, tiltDeg: Float): Path {
+                val path = Path()
+                for (i in 0..72) {
+                    val point = ringPoint(rx, ry, tiltDeg, i * 5f)
+                    if (i == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+                }
+                path.close()
+                return path
+            }
+            val ringColor = Color(0xFF7FB8E6).copy(alpha = 0.45f)
+            drawPath(
+                ringPath(radius * 1.04f, radius * 0.26f, -18f),
+                ringColor,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+            drawPath(
+                ringPath(radius * 1.04f, radius * 0.28f, 24f),
+                ringColor.copy(alpha = 0.30f),
+                style = Stroke(width = 1.dp.toPx()),
+            )
+            val satellite = ringPoint(radius * 1.04f, radius * 0.26f, -18f, ringRotation)
+            drawCircle(
+                color = Color(0xFFBFE0F7).copy(alpha = 0.35f),
+                radius = 5.dp.toPx(),
+                center = satellite,
+            )
+            drawCircle(
+                color = Color(0xFFD6EBFB),
+                radius = 2.5.dp.toPx(),
+                center = satellite,
+            )
+        }
+        // The globe itself: a clipped circle, tappable like before.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(
+                    BorderStroke(
+                        1.dp,
+                        stateAccent.copy(alpha = if (isConnected) 0.10f + 0.24f * progress else 0.18f),
+                    ),
+                    CircleShape,
+                )
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (english) "Connect" else "اتصال",
+                    onClick = onPress,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val px = size.width
+                val mapW = px * mapScale
+                val mapH = mapW / 2f
+                val offsetX = (px - mapW) / 2f
+                val offsetY = (px - mapH) / 2f
+                fun project(lon: Float, lat: Float): Offset =
+                    Offset(offsetX + (lon + 180f) / 360f * mapW, offsetY + (90f - lat) / 180f * mapH)
+                // Glossy 3D glass sphere: radial shading, highlight offset top-left.
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(XnetConnected.copy(alpha = 0.16f), Color.Transparent),
-                        center = center,
-                        radius = px / 2f,
+                        colors = listOf(
+                            Color(0xFF8FC0E4),
+                            Color(0xFF3E6E96),
+                            Color(0xFF0A1B2C),
+                        ),
+                        center = Offset(center.x - px * 0.18f, center.y - px * 0.20f),
+                        radius = px * 0.68f,
                     ),
                     radius = px / 2f,
                     center = center,
                 )
-            }
-            val pressValue = pressPulse.value
-            if (pressValue > 0f) {
-                drawCircle(
-                    color = stateAccent,
-                    alpha = (1f - pressValue) * 0.45f,
-                    radius = px / 2f * (0.55f + pressValue * 0.55f),
-                    center = center,
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-            }
-            val landColor = Color(0xFF42607A).copy(alpha = if (isConnected || isBusy) 1f else if (isError) 0.7f else 0.5f); val landEdgeColor = Color(0xFF9CC3E5).copy(alpha = if (isConnected || isBusy) 0.45f else 0.25f); val graticuleColor = Color(0xFF8FB4D6).copy(alpha = 0.15f); drawCircle(brush = Brush.radialGradient(0.0f to Color(0xFF14242F), 0.7f to Color(0xFF0B1620), 1.0f to Color(0xFF060A0E), center = center, radius = px / 2f), radius = px / 2f, center = center); for (lon in -150..150 step 30) { val a = project(lon.toFloat(), 84f); val b = project(lon.toFloat(), -84f); drawLine(graticuleColor, a, b, strokeWidth = 1.dp.toPx()) }; for (lat in -60..60 step 30) { val a = project(-180f, lat.toFloat()); val b = project(180f, lat.toFloat()); drawLine(graticuleColor, a, b, strokeWidth = 1.dp.toPx()) }
-            for (polygon in HomeMapLandDetailed) {
-                val path = Path().apply {
-                    polygon.forEachIndexed { index, point ->
-                        val at = project(point.first, point.second)
-                        if (index == 0) moveTo(at.x, at.y) else lineTo(at.x, at.y)
+                if (isConnected) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                XnetConnected.copy(alpha = 0.16f * (0.3f + 0.7f * progress)),
+                                Color.Transparent,
+                            ),
+                            center = center,
+                            radius = px / 2f,
+                        ),
+                        radius = px / 2f,
+                        center = center,
+                    )
+                }
+                val pressValue = pressPulse.value
+                if (pressValue > 0f) {
+                    drawCircle(
+                        color = stateAccent,
+                        alpha = (1f - pressValue) * 0.45f,
+                        radius = px / 2f * (0.55f + pressValue * 0.55f),
+                        center = center,
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                }
+                val landColor = Color(0xFF42607A).copy(alpha = if (isConnected || isBusy) 1f else if (isError) 0.7f else 0.5f)
+                val landEdgeColor = Color(0xFF9CC3E5).copy(alpha = if (isConnected || isBusy) 0.9f else if (isError) 0.6f else 0.45f)
+                for (polygon in HomeMapLandDetailed) {
+                    val path = Path().apply {
+                        polygon.forEachIndexed { index, point ->
+                            val at = project(point.first, point.second)
+                            if (index == 0) moveTo(at.x, at.y) else lineTo(at.x, at.y)
+                        }
+                        close()
                     }
-                    close()
+                    drawPath(path, landColor); drawPath(path, landEdgeColor, style = Stroke(width = 1.dp.toPx()))
                 }
-                drawPath(path, landColor); drawPath(path, landEdgeColor, style = Stroke(width = 1.dp.toPx()))
-            }
-            drawCircle(color = stateAccent, alpha = 0.07f, radius = px / 2f, center = center)
-            val dotRadius = 2.5.dp.toPx()
-            val dotAlpha = if (isConnected || isBusy) 1f else 0.45f
-            for (server in servers.take(48)) {
-                val (lat, lon) = homeMapCoord(server.location.countryCode)
-                drawCircle(color = XnetConnecting, alpha = dotAlpha, radius = dotRadius, center = project(lon, lat))
-            }
-            if (isConnected && selectedCoord != null) {
-                val (lat, lon) = selectedCoord
-                val at = project(lon, lat)
-                val pulseValue = dotPulse.value
-                if (pulseValue > 0f) {
-                    drawCircle(color = XnetConnected, alpha = (1f - pulseValue) * 0.55f, radius = dotRadius * (1f + pulseValue * 2.5f), center = at, style = Stroke(width = 1.5.dp.toPx()))
+                // Night-side shading towards the bottom-right of the sphere.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0xFF04101C).copy(alpha = 0.55f),
+                        ),
+                        center = Offset(center.x + px * 0.22f, center.y + px * 0.25f),
+                        radius = px * 0.55f,
+                    ),
+                    radius = px / 2f,
+                    center = center,
+                )
+                // Glass highlight arc on the upper-left rim.
+                drawArc(
+                    color = Color.White.copy(alpha = 0.35f),
+                    startAngle = 200f,
+                    sweepAngle = 70f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - px * 0.41f, center.y - px * 0.41f),
+                    size = Size(px * 0.82f, px * 0.82f),
+                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
+                )
+                drawCircle(color = stateAccent, alpha = 0.07f, radius = px / 2f, center = center)
+                val dotRadius = 2.5.dp.toPx()
+                val dotAlpha = if (isConnected || isBusy) 1f else 0.45f
+                for (server in servers.take(48)) {
+                    val (lat, lon) = homeMapCoord(server.location.countryCode)
+                    drawCircle(color = XnetConnecting, alpha = dotAlpha, radius = dotRadius, center = project(lon, lat))
                 }
-                drawCircle(color = XnetConnected, radius = 3.5.dp.toPx(), center = at)
-                drawCircle(color = Color.White, radius = 1.5.dp.toPx(), center = at)
-            }
-            if (isBusy && active) {
-                val arcSize = px - 6.dp.toPx()
-                drawArc(color = XnetConnecting, startAngle = sweep.value - 90f, sweepAngle = 110f, useCenter = false, topLeft = Offset(3.dp.toPx(), 3.dp.toPx()), size = Size(arcSize, arcSize), style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                if (isConnected && selectedCoord != null) {
+                    val (lat, lon) = selectedCoord
+                    val at = project(lon, lat)
+                    // Glowing connection arcs from the connected server to the other dots.
+                    for (server in servers.take(48)) {
+                        val (otherLat, otherLon) = homeMapCoord(server.location.countryCode)
+                        val end = project(otherLon, otherLat)
+                        if ((end - at).getDistance() < 1f) continue
+                        val mid = Offset((at.x + end.x) / 2f, (at.y + end.y) / 2f)
+                        val chord = (end - at).getDistance()
+                        val lift = (chord * 0.35f).coerceAtLeast(10.dp.toPx())
+                        val dir = (end - at) / chord
+                        val normal = Offset(-dir.y, -dir.x)
+                        val away = if ((mid + normal * lift - center).getDistance() > (mid - center).getDistance()) normal else -normal
+                        val control = mid + away * lift
+                        val arcPath = Path().apply {
+                            moveTo(at.x, at.y)
+                            quadraticBezierTo(control.x, control.y, end.x, end.y)
+                        }
+                        drawPath(
+                            arcPath,
+                            Color(0xFF6FC3FF).copy(alpha = 0.25f * progress),
+                            style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                        drawPath(
+                            arcPath,
+                            Color(0xFF8FD0FF).copy(alpha = 0.90f * progress),
+                            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                        val phase = ((server.location.countryCode.hashCode() and 0x7fffffff) % 10) / 10f
+                        val tt = (arcTravel + phase) % 1f
+                        val bx = (1f - tt) * (1f - tt) * at.x + 2f * (1f - tt) * tt * control.x + tt * tt * end.x
+                        val by = (1f - tt) * (1f - tt) * at.y + 2f * (1f - tt) * tt * control.y + tt * tt * end.y
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.35f * progress),
+                            radius = 4.5.dp.toPx(),
+                            center = Offset(bx, by),
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = progress),
+                            radius = 2.dp.toPx(),
+                            center = Offset(bx, by),
+                        )
+                    }
+                    val pulseValue = dotPulse.value
+                    if (pulseValue > 0f) {
+                        drawCircle(color = XnetConnected, alpha = (1f - pulseValue) * 0.55f, radius = dotRadius * (1f + pulseValue * 3f), center = at)
+                    }
+                    drawCircle(color = XnetConnected, radius = 3.5.dp.toPx(), center = at)
+                    drawCircle(color = Color.White, radius = 1.5.dp.toPx(), center = at)
+                    // Green location pin above the connected server.
+                    val pinScale = 0.6f + 0.4f * progress
+                    val pinH = 14.dp.toPx() * pinScale
+                    val pinW = 9.dp.toPx() * pinScale
+                    val pinTop = Offset(at.x, at.y - pinH - 4.dp.toPx())
+                    val pinPath = Path().apply {
+                        moveTo(pinTop.x, pinTop.y)
+                        quadraticBezierTo(pinTop.x + pinW, pinTop.y + pinW * 0.6f, pinTop.x + pinW * 0.55f, pinTop.y + pinH * 0.62f)
+                        quadraticBezierTo(pinTop.x + pinW * 0.3f, pinTop.y + pinH * 0.8f, pinTop.x, pinTop.y + pinH)
+                        quadraticBezierTo(pinTop.x - pinW * 0.3f, pinTop.y + pinH * 0.8f, pinTop.x - pinW * 0.55f, pinTop.y + pinH * 0.62f)
+                        quadraticBezierTo(pinTop.x - pinW, pinTop.y + pinW * 0.6f, pinTop.x, pinTop.y)
+                        close()
+                    }
+                    drawPath(pinPath, Color(0xFF2FBF71).copy(alpha = progress))
+                    drawCircle(
+                        color = Color.White.copy(alpha = progress),
+                        radius = 2.2.dp.toPx(),
+                        center = Offset(pinTop.x, pinTop.y + pinH * 0.32f),
+                    )
+                }
+                if (isBusy && active) {
+                    val arcSize = px - 6.dp.toPx()
+                    drawArc(
+                        color = XnetConnecting,
+                        startAngle = sweep.value - 90f,
+                        sweepAngle = 110f,
+                        useCenter = false,
+                        topLeft = Offset(center.x - arcSize / 2f, center.y - arcSize / 2f),
+                        size = Size(arcSize, arcSize),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
             }
         }
         if (isConnected && selectedFraction != null) {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = XnetPillShape, border = BorderStroke(1.dp, XnetConnected.copy(alpha = 0.4f)), shadowElevation = 0.dp, modifier = Modifier.offset(x = pillX, y = pillY)) {
-                Text(text = selectedName, color = XnetConnected, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = XnetPillShape,
+                border = BorderStroke(1.dp, XnetConnected.copy(alpha = 0.34f)),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(x = pillX, y = pillY)
+                    .graphicsLayer { alpha = progress },
+            ) {
+                Text(
+                    text = selectedName,
+                    color = XnetConnected,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -1803,18 +2243,36 @@ private fun HomeConnectPill(
     modifier: Modifier = Modifier,
 ) {
     val accent = if (connected) XnetConnected else XnetConnecting
-    val fill by animateColorAsState(targetValue = if (lit) accent.copy(alpha = 0.28f) else if (connected) accent.copy(alpha = 0.10f) else Color.Transparent, animationSpec = tween(if (reducedMotion) 0 else 300), label = "connectFill")
+    // Slow, gentle connect transition (4.3.10): the pill eases into its
+    // connected look over about 1.2s instead of snapping; reduced motion
+    // jumps straight to the end state.
+    val connectProgress by animateFloatAsState(
+        targetValue = if (connected) 1f else 0f,
+        animationSpec = if (reducedMotion) tween(0) else tween(1200, easing = FastOutSlowInEasing),
+        label = "connectPillProgress",
+    )
+    val fill by animateColorAsState(
+        targetValue = if (lit) accent.copy(alpha = 0.28f) else if (connected) accent.copy(alpha = 0.18f) else accent.copy(alpha = 0.08f),
+        animationSpec = if (reducedMotion) tween(0) else tween(900, easing = FastOutSlowInEasing),
+        label = "connectPillFill",
+    )
     Button(
         onClick = onPress,
-        modifier = modifier,
+        modifier = modifier.graphicsLayer {
+            val scale = 1f + connectProgress * 0.03f
+            scaleX = scale
+            scaleY = scale
+        },
         shape = XnetPillShape,
         colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = accent),
         border = BorderStroke(1.5.dp, accent),
         contentPadding = PaddingValues(vertical = 11.dp, horizontal = 32.dp),
     ) {
-        Icon(Icons.Filled.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(17.dp))
+        Icon(Icons.Filled.PowerSettingsNew, null, Modifier.size(17.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text = if (connected) (if (english) "Disconnect" else "قطع اتصال") else if (busy) (if (english) "Connecting" else "در حال اتصال") else (if (english) "Connect" else "اتصال"), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+        Text(
+            text = if (connected) (if (english) "Disconnect" else "قطع اتصال") else if (busy) (if (english) "Connecting…" else "در حال اتصال…") else if (english) "Connect" else "اتصال",
+        )
     }
 }
 
@@ -1837,6 +2295,17 @@ internal fun HomeScreen(
     // Read only by HomeBackdrop's Canvas, so colour animation does not
     // recompose the retained Home page.
     val accent = animateColorAsState(look.color, tween(220), label = "homeAccent")
+    val homeScrollState = rememberScrollState()
+    val homeReducedMotion = rememberReducedMotion()
+    // Soft animated scrolling (4.3.10): when the VPN connects, gently ease the
+    // home page back to the top so the globe and connect control are centred
+    // instead of jumping. Reduced motion jumps straight to the top.
+    LaunchedEffect(vpn.phase, active) {
+        if (active && vpn.phase == Phase.CONNECTED && homeScrollState.value > 0) {
+            if (homeReducedMotion) homeScrollState.scrollTo(0)
+            else homeScrollState.animateScrollTo(0, animationSpec = tween(800, easing = FastOutSlowInEasing))
+        }
+    }
     val shown = remember(preparedServers, ui.selectedConfigId, vpn.phase, vpn.configId) {
         preparedServers.items.firstOrNull { it.config.id == ui.selectedConfigId }
             ?: if (vpn.phase == Phase.CONNECTED) preparedServers.items.firstOrNull { it.config.id == vpn.configId } else null
@@ -1881,7 +2350,7 @@ internal fun HomeScreen(
             val horizontalPadding = if (containerMaxWidth < 360.dp) 12.dp else 16.dp
             Column(
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                    .verticalScroll(rememberScrollState()).padding(horizontal = horizontalPadding),
+                    .verticalScroll(homeScrollState).padding(horizontal = horizontalPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
             Column(Modifier.widthIn(max = if (containerMaxWidth >= 760.dp) 760.dp else 540.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1922,7 +2391,7 @@ internal fun HomeScreen(
                     Spacer(Modifier.height(8.dp))
                     if (isConnected) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(text = if (english) "Encrypted connection" else "اتصال رمزنگاری‌شده", color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium); Text(text = " · ", color = muted(), fontSize = 14.5.sp); Text(text = timerText, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold) } } else { Text(text = hint, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.fillMaxWidth()) }
                     Spacer(Modifier.height(12.dp))
-                    HomeWorldMap(mapSize = mapSize, phase = vpn.phase, isError = vpn.isError, servers = preparedServers.items, selectedCountryCode = location?.countryCode, selectedName = name, glowTrigger = glowTrigger, reducedMotion = reducedMotion, active = active, english = english, onPress = onConnectPress)
+                    HomeGlobe(mapSize = mapSize, phase = vpn.phase, isError = vpn.isError, servers = preparedServers.items, selectedCountryCode = location?.countryCode, selectedName = name, glowTrigger = glowTrigger, reducedMotion = reducedMotion, active = active, english = english, onPress = onConnectPress)
                     Spacer(Modifier.height(14.dp))
                     HomeConnectPill(connected = isConnected, busy = isBusy, lit = buttonLit, reducedMotion = reducedMotion, english = english, onPress = onConnectPress)
                     Spacer(Modifier.height(8.dp))
