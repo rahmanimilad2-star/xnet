@@ -2117,7 +2117,7 @@ private fun HomeWorldMap(
                     val (lat, lon) = homeMapCoord(server.location.countryCode)
                     drawCircle(color = XnetConnecting, alpha = dotAlpha, radius = dotRadius, center = project(lon, lat))
                 }
-                if (isConnected && selectedCoord != null) {
+                if (selectedCoord != null) {
                     val (lat, lon) = selectedCoord
                     val at = project(lon, lat)
                     // Glowing connection arcs from the connected server to the other dots.
@@ -2161,14 +2161,14 @@ private fun HomeWorldMap(
                             center = Offset(bx, by),
                         )
                     }
-                    val pulseValue = dotPulse.value
+                    val pulseValue = if (isConnected) dotPulse.value else 0.45f
                     if (pulseValue > 0f) {
                         drawCircle(color = XnetConnected, alpha = (1f - pulseValue) * 0.55f, radius = dotRadius * (1f + pulseValue * 3f), center = at)
                     }
                     drawCircle(color = XnetConnected, radius = 3.5.dp.toPx(), center = at)
                     drawCircle(color = Color.White, radius = 1.5.dp.toPx(), center = at)
-                    // Green location pin above the connected server.
-                    val pinScale = 0.6f + 0.4f * progress
+                    // Green location pin above the selected server (shown whether connected or not).
+                    val pinScale = 0.6f + 0.4f * if (isConnected) progress else 1f
                     val pinH = 14.dp.toPx() * pinScale
                     val pinW = 9.dp.toPx() * pinScale
                     val pinTop = Offset(at.x, at.y - pinH - 4.dp.toPx())
@@ -2180,9 +2180,9 @@ private fun HomeWorldMap(
                         quadraticBezierTo(pinTop.x - pinW, pinTop.y + pinW * 0.6f, pinTop.x, pinTop.y)
                         close()
                     }
-                    drawPath(pinPath, Color(0xFF2FBF71).copy(alpha = progress))
+                    drawPath(pinPath, Color(0xFF2FBF71).copy(alpha = if (isConnected) progress else 1f))
                     drawCircle(
-                        color = Color.White.copy(alpha = progress),
+                        color = Color.White.copy(alpha = if (isConnected) progress else 1f),
                         radius = 2.2.dp.toPx(),
                         center = Offset(pinTop.x, pinTop.y + pinH * 0.32f),
                     )
