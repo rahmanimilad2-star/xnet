@@ -3473,9 +3473,10 @@ internal fun ServersScreen(
                                 .clickable(role = Role.Button, onClickLabel = if (english) "Server actions" else "اقدام‌های سرور") { actionsOpen = true },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Filled.Add, null, modifier = Modifier.size(24.dp)) }
-                        val actionsMenuSurface = Color(0xFF102B4C)
-                        val actionsMenuBorder = Color(0xFF258FD0)
-                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = actionsMenuSurface, surfaceContainer = actionsMenuSurface, surfaceContainerHigh = actionsMenuSurface, surfaceContainerHighest = actionsMenuSurface)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 304.dp).clip(CornerShapeMd).background(actionsMenuSurface).border(1.25.dp, actionsMenuBorder, CornerShapeMd), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
+                        val actionsMenuSurface = Color(0xFF172C43)
+                        val actionsMenuBorder = Color(0xFF287E9C)
+                        val actionsMenuShape = RoundedCornerShape(16.dp)
+                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = actionsMenuSurface, surfaceContainer = actionsMenuSurface, surfaceContainerHigh = actionsMenuSurface, surfaceContainerHighest = actionsMenuSurface)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 284.dp).heightIn(max = 460.dp).clip(actionsMenuShape).background(actionsMenuSurface).border(1.dp, actionsMenuBorder, actionsMenuShape), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
                             DropdownMenuItem(
                                 text = { Text(if (english) "Refresh account" else "به‌روزرسانی حساب") },
                                 leadingIcon = { Icon(Icons.Filled.Refresh, null) },
@@ -3528,6 +3529,8 @@ internal fun ServersScreen(
             }
         }
         item(key = "auto_connection", contentType = "action") {
+            // Keep a clear 10dp visual separation between the toolbar and auto-connect card.
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp)) {
             AutoConnectionCard(
                 english = english, selected = ui.selectedConfigId < 0,
                 active = connectedId != null && ui.selectedConfigId < 0,
@@ -3536,6 +3539,7 @@ internal fun ServersScreen(
             
                 cardSurface = serversCardSurface,
             ) { onSelect(-1) }
+            }
         }
         itemsIndexed(
             items = visibleServers,
