@@ -1,22 +1,14 @@
 package com.milad.vpn
 
 import com.milad.vpn.data.AppVersionInfo
-import com.milad.vpn.data.PurchaseMath
-import com.milad.vpn.data.PurchaseOrder
-import com.milad.vpn.data.PurchasePlan
-import com.milad.vpn.data.receiptSupportText
-import com.milad.vpn.data.telegramSupportUrl
 import com.milad.vpn.data.SubscriptionItemUsage
 import com.milad.vpn.data.sanitizeDiagnostic
 import com.milad.vpn.data.VpnConfig
 import com.milad.vpn.ui.cleanServerCountry
 import com.milad.vpn.ui.cleanServerDisplayName
 import com.milad.vpn.ui.serverLocation
-import com.milad.vpn.ui.isValidCardNumber
-import com.milad.vpn.ui.normalizedCardDigits
 import com.milad.vpn.ui.remainingVolumeFraction
 import com.milad.vpn.ui.serverKey
-import com.milad.vpn.ui.validSupportHandle
 import com.milad.vpn.vpn.ServerSelector
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -26,19 +18,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RegressionLogicTest {
-    @Test fun purchaseMathClampsAndPrices() {
-        assertEquals(5, PurchaseMath.normalizeVolume(1))
-        assertEquals(40, PurchaseMath.normalizeVolume(41))
-        assertEquals(200, PurchaseMath.normalizeVolume(999))
-        assertEquals(600_000L, PurchaseMath.priceToman(40, 15_000))
-        assertEquals(600_000L, PurchaseMath.customPriceToman(40, 15_000, 100))
-        assertEquals(1_200_000L, PurchaseMath.customPriceToman(40, 15_000, 200))
-        assertEquals(1_050_000L, PurchaseMath.customPriceToman(40, 15_000, 175))
-        assertTrue(PurchaseMath.isValid(75, 90))
-        assertFalse(PurchaseMath.isValid(12, 30))
-        assertFalse(PurchaseMath.isValid(50, 45))
-    }
-
     @Test fun modelCompatibilityFieldsRemainAvailable() {
         val version = AppVersionInfo.from(
             JSONObject("""{"latest_version":"4.2.5","latest_version_code":91}""")
@@ -59,16 +38,6 @@ class RegressionLogicTest {
         assertEquals("lite", update.artifactFor(listOf("arm64-v8a"))?.first)
         assertEquals("universal", update.artifactFor(listOf("x86_64"))?.first)
         assertEquals(50L, update.artifactFor(listOf("arm64-v8a"))?.second?.sizeBytes)
-
-        val plan = PurchasePlan.from(
-            JSONObject(
-                """{"id":"gb20-1m","name":"20 GB","quota_gb":20,"duration_days":30,
-                    "unlimited":false,"price_toman":300000,"active":true}"""
-            )
-        )
-        assertEquals(30, plan.durationDays)
-        assertEquals(300_000L, plan.priceToman)
-        assertTrue(plan.isActive)
 
         val usage = SubscriptionItemUsage(
             id = 1,
@@ -180,45 +149,6 @@ class RegressionLogicTest {
         assertFalse(serverKey(a) == serverKey(other))
         assertFalse(serverKey(a).contains("secret"))
         assertTrue(serverKey(a).startsWith("7:"))
-    }
-
-    @Test fun purchaseCardAndSupportValidation() {
-        assertTrue(isValidCardNumber("4242 4242 4242 4242"))
-        assertTrue(isValidCardNumber("۴۲۴۲-۴۲۴۲-۴۲۴۲-۴۲۴۲"))
-        assertEquals("4242424242424242", normalizedCardDigits("۴۲۴۲ ۴۲۴۲ 4242 4242"))
-        assertFalse(isValidCardNumber("4242 4242 4242 4241"))
-        assertFalse(isValidCardNumber("1234"))
-        assertFalse(isValidCardNumber(""))
-        assertEquals("rahmani208", validSupportHandle("@rahmani208"))
-        assertEquals("some_user1", validSupportHandle("some_user1"))
-        assertEquals("rahmani208", validSupportHandle("https://evil.example/x"))
-        assertEquals("rahmani208", validSupportHandle("../../etc"))
-        assertEquals("rahmani208", validSupportHandle(""))
-    }
-
-    @Test fun purchaseOrderCodeAndTelegramReceiptText() {
-        val order = PurchaseOrder.from(
-            JSONObject(
-                """{"id":42,"code":"xnet-abcd2345","username":"milad","amount_toman":260000,
-                    "status":"pending_receipt","created_at":123,"reused":true,
-                    "plan":{"id":"gb20-1m","name":"۲۰ گیگ — ۱ ماهه","quota_gb":20,
-                    "duration_days":30,"unlimited":false,"price_toman":260000,"active":true}}"""
-            )
-        )
-        assertEquals("XNET-ABCD2345", order.code)
-        assertEquals("milad", order.username)
-        assertEquals(260_000L, order.amountToman)
-        assertTrue(order.reused)
-        val text = receiptSupportText(order)
-        assertTrue(text.contains("کد سفارش: XNET-ABCD2345"))
-        assertTrue(text.contains("نام کاربری: milad"))
-        assertTrue(text.contains("پلن: ۲۰ گیگ — ۱ ماهه"))
-        assertTrue(text.contains("مبلغ: 260000 تومان"))
-        val url = telegramSupportUrl("@rahmani208", order)
-        assertTrue(url.startsWith("https://t.me/rahmani208?text="))
-        assertTrue(url.contains("XNET-ABCD2345"))
-        assertFalse(url.contains(" "))
-        assertEquals("https://t.me/rahmani208", telegramSupportUrl("rahmani208", null))
     }
 
     @Test fun diagnosticsRedactLongSecrets() {

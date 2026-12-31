@@ -496,7 +496,7 @@ private fun GradientButton(text: String, loading: Boolean = false, english: Bool
 
 /**
  * The approved blue-hexagon X is the full XNET identity mark for login, headers,
- * drawer, account and purchase. The VPN power control intentionally uses only
+ * drawer and account. The VPN power control intentionally uses only
  * a drawn animated X, so identity artwork and the switch stay distinct.
  * Decorative by default; interactive parents provide the accessible label.
  */
@@ -590,7 +590,7 @@ private fun XnetTopBar(tab: Int, english: Boolean, onMenu: () -> Unit) {
     ) {
         HamburgerButton(english, onMenu)
         Spacer(Modifier.width(12.dp))
-        Text(navLabels(english)[tab], fontSize = if (tab == 2) 24.sp else 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Text(navLabels(english)[tab], fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         Spacer(Modifier.weight(1f))
         XnetShieldMark(size = 52.dp)
     }
@@ -623,7 +623,7 @@ private fun SettingsDrawer(
     // re-filter the entry list; actions always call the latest callbacks.
     val entries = remember(english, query, uriHandler) {
         listOf(
-            DrawerEntry("حساب کاربری", "Account", Icons.Filled.Person, section = 0, selectedTab = 3) { latestNavigate.value(3) },
+            DrawerEntry("حساب کاربری", "Account", Icons.Filled.Person, section = 0, selectedTab = 2) { latestNavigate.value(2) },
             DrawerEntry("تقسیم تونل", "Split tunneling", Icons.Filled.CallSplit, section = 0) { latestAccountDestination.value(AccountDestination.SPLIT_TUNNEL) },
             DrawerEntry("حریم خصوصی", "Privacy", Icons.Filled.Shield, section = 0) { latestAccountDestination.value(AccountDestination.PRIVACY) },
             DrawerEntry("اعلان‌ها", "Notifications", Icons.Filled.NotificationsNone, section = 1) { latestNavigate.value(0) },
@@ -1181,7 +1181,7 @@ fun MainScaffold(
     LaunchedEffect(vpnShell.stopCode) { if (vpnShell.stopCode != null) vm.refreshNow() }
 
     val openServers = remember { { tab = 1 } }
-    val openAccount = remember { { tab = 3 } }
+    val openAccount = remember { { tab = 2 } }
     val openSettings = remember(drawerScope, drawerState) {
         { drawerScope.launch { drawerState.open() }; Unit }
     }
@@ -1197,7 +1197,7 @@ fun MainScaffold(
                 onAccountDestination = { destination ->
                     accountDestination = destination
                     accountDestinationRequest++
-                    tab = 3
+                    tab = 2
                     drawerScope.launch { drawerState.close() }
                 },
                 onLanguageChange = onLanguageChange,
@@ -1289,11 +1289,6 @@ fun MainScaffold(
                             }
                             if (visitedMask and (1 shl 2) != 0) {
                                 RetainedPage(active = tab == 2, directionSign = pageSign, modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = 64.dp)) {
-                                    PurchaseScreen(english = english, active = tab == 2)
-                                }
-                            }
-                            if (visitedMask and (1 shl 3) != 0) {
-                                RetainedPage(active = tab == 3, directionSign = pageSign, modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = 64.dp)) {
                                     val accountUi by vm.accountUi.collectAsStateWithLifecycle()
                                     val usernameFallback = remember {
                                         com.milad.vpn.data.Repository.session.username
@@ -1318,7 +1313,7 @@ fun MainScaffold(
                                         onDestinationHandled = { request ->
                                             if (accountDestinationRequest == request) accountDestination = null
                                         },
-                                        active = tab == 3,
+                                        active = tab == 2,
                                     )
                                 }
                             }
@@ -1444,10 +1439,10 @@ private fun AccountIdentityFallback(username: String?, english: Boolean, onClick
 }
 
 private fun navLabels(english: Boolean): List<String> =
-    if (english) listOf("Home", "Servers", "Buy", "Account") else listOf("خانه", "سرورها", "خرید اشتراک", "حساب")
+    if (english) listOf("Home", "Servers", "Account") else listOf("خانه", "سرورها", "حساب")
 
 private val navIcons: List<ImageVector>
-    get() = listOf(Icons.Filled.Home, Icons.Filled.Dns, Icons.Filled.ShoppingCart, Icons.Filled.AccountCircle)
+    get() = listOf(Icons.Filled.Home, Icons.Filled.Dns, Icons.Filled.AccountCircle)
 
 /** Expanded-width navigation (audit 9): same destinations/labels as the bottom bar. */
 @Composable
