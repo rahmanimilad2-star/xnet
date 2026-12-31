@@ -4148,7 +4148,7 @@ fun ServerRow(
                     else Text(flag, fontSize = 25.sp, lineHeight = 29.sp, maxLines = 1)
                 }
             }
-            }
+            }}
         // Sibling overlay (not inside the merged-semantics row) so TalkBack can
         // reach it as its own button; slides with the row during delete-swipe.
         if (onToggleFavorite != null) {
