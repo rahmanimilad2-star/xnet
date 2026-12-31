@@ -14,15 +14,15 @@
     display: none;
     padding: 6px 12px;
     border-radius: 999px;
-    background: rgba(6, 59, 40, 0.92);
-    border: 1px solid rgba(16, 185, 129, 0.65);
-    color: #A7F3D0;
+    background: rgba(11, 108, 255, 0.92);
+    border: 1px solid rgba(34, 211, 238, 0.8);
+    color: #FFFFFF;
     font-family: sans-serif;
     font-size: 13px; font-weight: 700; line-height: 1.2;
     letter-spacing: 0.2px;
     white-space: nowrap;
     pointer-events: none;
-    box-shadow: 0 0 18px rgba(16, 185, 129, 0.35);
+    box-shadow: 0 0 18px rgba(34, 211, 238, 0.55);
   }
 </style>
 <script src="three.min.js"></script>
@@ -43,7 +43,7 @@
   var badgeText = document.getElementById('badgeText');
 
   var CYAN = 0x00E5FF;
-  var EMERALD = 0x10B981;
+  var EMERALD = 0x22D3EE;
   var SLATE = 0x8A9BA8;
 
   var COLOR_SLATE = null;
@@ -96,7 +96,7 @@
     var c = document.createElement('canvas'); c.width = 512; c.height = 256;
     var ctx = c.getContext('2d');
     var g = ctx.createRadialGradient(205, 90, 20, 256, 128, 300);
-    g.addColorStop(0, '#16344A'); g.addColorStop(0.55, '#0D1E2E'); g.addColorStop(1, '#0A1118');
+    g.addColorStop(0, '#2EA8FF'); g.addColorStop(0.55, '#0B6CFF'); g.addColorStop(1, '#0849C9');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256);
     var tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
@@ -140,9 +140,9 @@
       y = (90 - lat) / 180 * H;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
-    // Continents: cyan to emerald gradient with a soft glow.
+    // Continents: cyan to vivid-blue gradient with a soft glow.
     var grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, '#00E5FF'); grad.addColorStop(1, '#10B981');
+    grad.addColorStop(0, '#00E5FF'); grad.addColorStop(1, '#0B6CFF');
     ctx.fillStyle = grad;
     ctx.shadowColor = 'rgba(0,229,255,0.85)';
     ctx.shadowBlur = 7;
