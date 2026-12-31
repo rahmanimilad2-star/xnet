@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
-import kotlin.math.min
+ 
 
 /**
  * Green shield-with-keyhole brand mark, drawn to match the launcher icon shield.
@@ -23,7 +23,7 @@ fun XnetShieldMark(
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier.size(size)) {
-        val s = min(size.width, size.height) / 100f
+        val s = this.size.minDimension / 100f
         fun x(v: Float) = v * s
         fun y(v: Float) = v * s
         val shield = Path().apply {
