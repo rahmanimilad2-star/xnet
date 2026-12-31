@@ -2870,16 +2870,16 @@ private fun HomeServerSelector(flag: String, title: String, sub: String, ping: S
 // All values come from the signed-in user's /account response; the password is the one this
 // device logged in with (encrypted in SessionStore). Nothing here is hard-coded.
 /**
- * Plan name only (audit 1): remaining volume, quota amount, days left and expiry
- * countdown are never shown to the user; filtering/enforcement stays in the backend.
+ * Plan name only: the remaining volume is shown in the account card (v4.3.12)
+ * from the same home-screen usage data; filtering/enforcement stays in the backend.
  */
-private fun planLabel(acc: Account, english: Boolean): String {
+private fun planLabel(acc: Account, english: Boolean, withVip: Boolean = false): String {
     val sub = acc.subscriptionUsage
     val upstream = acc.subscriptionUserinfo
     val unlimited = sub?.unlimited ?: upstream?.unlimited ?: acc.unlimited
     val total = sub?.totalBytes ?: upstream?.totalBytes ?: acc.quotaBytes
     return if (unlimited || total <= 0L) {
-        if (english) "Unlimited plan" else "پلن نامحدود"
+        (if (english) "Unlimited plan" else "پلن نامحدود") + if (withVip) " (VIP)" else ""
     } else {
         if (english) "Subscription plan" else "پلن اشتراک"
     }
@@ -2936,8 +2936,8 @@ private fun StatusChip(status: String, english: Boolean, stateColor: Color? = nu
 @Composable
 private fun SubscriptionHairline() {
     HorizontalDivider(
-        Modifier.padding(start = 35.dp, end = 2.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
+        color = MaterialTheme.colorScheme.outlineVariant,
+        thickness = 1.dp,
     )
 }
 
@@ -2957,9 +2957,9 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
     Surface(
         Modifier.fillMaxWidth(),
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+        shadowElevation = 1.dp,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
 
@@ -2985,18 +2985,13 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            if (english) "Subscription" else "اشتراک",
+                            if (english) "Account: ${acc.username}" else "حساب کاربری: ${acc.username}",
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            acc.username,
-                            color = muted(),
-                            fontSize = 13.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        
+                            
                     }
 
                     StatusChip(acc.status, english)
@@ -3128,7 +3123,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
                                 fontSize = 11.sp
                             )
                             Text(
-                                planLabel(acc, english),
+                                planLabel(acc, english, withVip = true),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -3141,7 +3136,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
 
                 SubscriptionHairline()
 
-                // Status only: no expiry date, days left or remaining volume (audit 1).
+                // Status row; the remaining volume is shown below it (v4.3.12).
                 Surface(
                     Modifier.fillMaxWidth(),
                     shape = CornerShapeMd,
@@ -3168,7 +3163,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
                                 fontSize = 11.sp
                             )
                             Text(
-                                statusShort(acc.status, english),
+                                (if (acc.status == "ACTIVE") statusShort(acc.status, english) + if (english) " · Auto-renewal" else " · تمدید خودکار" else statusShort(acc.status, english)),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -3177,11 +3172,13 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
                         }
                     }
                 }
+                SubscriptionHairline()
+                SubscriptionVolumeBlock(acc, english)
             }
         }
     }
 }
-/** Home subscription card: status and plan only (audit 1). Tap opens Account. */
+@Composable private fun SubscriptionVolumeBlock(acc: Account, english: Boolean) { val volume = SubscriptionUsage.volume(acc); val fraction = if (volume is SubscriptionUsage.Volume.Unlimited) 1f else if (volume is SubscriptionUsage.Volume.Limited) remainingVolumeFraction(volume.remainingBytes, volume.quotaBytes) else 0f; val remainingText = if (volume is SubscriptionUsage.Volume.Unlimited) (if (english) "Unlimited" else "نامحدود") else if (volume is SubscriptionUsage.Volume.Limited) formatSessionBytes(volume.remainingBytes, english) else if (english) "Unknown" else "نامشخص"; val usedText = if (volume is SubscriptionUsage.Volume.Unlimited) formatSessionBytes(volume.usedBytes, english) else if (volume is SubscriptionUsage.Volume.Limited) formatSessionBytes(volume.usedBytes, english) else if (english) "Unknown" else "نامشخص"; val totalText = if (volume is SubscriptionUsage.Volume.Limited) formatSessionBytes(volume.quotaBytes, english) else ""; val remainingLabel = if (volume is SubscriptionUsage.Volume.Unknown) (if (english) "Unknown" else "نامشخص") else if (volume is SubscriptionUsage.Volume.Unlimited) (if (english) "Unlimited (used: $usedText)" else "نامحدود (مصرف: $usedText)") else remainingText; Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(if (english) "Remaining volume" else "حجم باقی‌مانده", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface); Text(remainingLabel, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }; Box(Modifier.fillMaxWidth().padding(top = 10.dp).height(8.dp).clip(XnetPillShape).background(MaterialTheme.colorScheme.surfaceVariant)) { Box(Modifier.fillMaxWidth(fraction).height(8.dp).clip(XnetPillShape).background(Brush.horizontalGradient(listOf(Color(0xFF0A84FF), Color(0xFF29D3EE), XnetConnected)))) }; if (volume is SubscriptionUsage.Volume.Limited) { Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(if (english) "Used: $usedText" else "مصرف: $usedText", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)); Text(if (english) "Total: $totalText" else "کل: $totalText", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f)) } } } } /** Home subscription card: status and plan only (audit 1). Tap opens Account. */
 @Composable
 fun SubscriptionStrip(
     acc: Account,
