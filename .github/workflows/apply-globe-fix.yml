@@ -23,13 +23,6 @@ jobs:
           print("drawEllipse occurrences:", n_ellipse)
           assert n_ellipse == 1, f"expected exactly 1 drawEllipse, found {n_ellipse}"
           src = src.replace("drawEllipse(", "drawOval(", 1)
-          pat = re.compile(
-              r"(\),\n)([ ]*)center = Offset\(center\.x, center\.y \+ radius \* 0\.82f\),\n"
-              r"[ ]*radius = radius,\n([ ]*topLeft = Offset\(center\.x - radius, center\.y \+ radius \* 0\.64f\),)"
-          )
-          src, n = pat.subn(r"\1\2\3", src)
-          print("removed drawOval own center/radius args:", n)
-          assert n == 1, f"expected exactly 1 center/radius removal, got {n}"
           assert "drawEllipse(" not in src
           pat2 = re.compile(
               r"\.verticalScroll\(\s*homeScrollState,\s*"
@@ -46,7 +39,10 @@ jobs:
           print("patched OK")
           PY
       - name: Show diff
-        run: git diff --stat
+        run: |
+          git diff --stat
+          grep -n "drawOval(" android/app/src/main/java/com/milad/vpn/ui/Screens.kt
+          grep -n "verticalScroll(homeScrollState)" android/app/src/main/java/com/milad/vpn/ui/Screens.kt
       - name: Commit fix
         run: |
           git config user.name "github-actions[bot]"
