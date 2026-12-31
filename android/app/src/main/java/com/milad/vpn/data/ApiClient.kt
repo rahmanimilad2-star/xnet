@@ -130,16 +130,6 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL, private 
         )
     }
 
-    /** Public purchase catalogue (plans + card-to-card details from panel settings). */
-    suspend fun plans(): PlansResponse = PlansResponse.from(call("GET", "/api/v1/plans", auth = false, timeoutSeconds = 4))
-
-    /** Record purchase intent and return its receipt order code; activation stays manual. */
-    suspend fun orderIntent(planId: String): PurchaseOrder =
-        PurchaseOrder.from(call("POST", "/api/v1/orders/intent", JSONObject().put("plan_id", planId)).getJSONObject("order"))
-
-    suspend fun orderIntentCustom(quotaGb: Int, durationDays: Int): PurchaseOrder =
-        PurchaseOrder.from(call("POST", "/api/v1/orders/intent", JSONObject().put("quota_gb", quotaGb).put("duration_days", durationDays)).getJSONObject("order"))
-
     suspend fun appVersion(): AppVersionInfo =
         AppVersionInfo.from(call("GET", "/api/v1/app-version", auth = false, timeoutSeconds = 4))
 
