@@ -3421,7 +3421,9 @@ internal fun ServersScreen(
                                 .clickable(role = Role.Button, onClickLabel = if (english) "Server actions" else "اقدام‌های سرور") { actionsOpen = true },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Filled.Add, null, modifier = Modifier.size(24.dp)) }
-                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = MaterialTheme.colorScheme.surfaceContainerHighest, surfaceContainer = MaterialTheme.colorScheme.surfaceContainerHighest)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 304.dp).clip(CornerShapeMd).background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CornerShapeMd), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
+                        val actionsMenuSurface = Color(0xFF102B4C)
+                        val actionsMenuBorder = Color(0xFF258FD0)
+                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = actionsMenuSurface, surfaceContainer = actionsMenuSurface, surfaceContainerHigh = actionsMenuSurface, surfaceContainerHighest = actionsMenuSurface)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 304.dp).clip(CornerShapeMd).background(actionsMenuSurface).border(1.25.dp, actionsMenuBorder, CornerShapeMd), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
                             DropdownMenuItem(
                                 text = { Text(if (english) "Refresh account" else "به‌روزرسانی حساب") },
                                 leadingIcon = { Icon(Icons.Filled.Refresh, null) },
