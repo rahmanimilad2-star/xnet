@@ -4135,10 +4135,7 @@ fun ServerRow(
                 }
                 
                         
-                    }
-                }
-            }
-                Column(
+                    Column(
                     Modifier.weight(1f).height(44.dp).padding(horizontal = 8.dp),
                     horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center,
                 ) {
