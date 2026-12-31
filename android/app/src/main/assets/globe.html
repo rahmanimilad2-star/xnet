@@ -422,14 +422,14 @@
   function update(dt, t) {
     var rm = state.reducedMotion;
     // Rotation: slow idle when disconnected, faster while connecting,
-    // smooth ease to centre the target when it is selected / connected.
+    // smooth ease to centre the target when it is selected / connected; idle spin pauses while a target is selected (4.3.18).
     if (state.tween) {
       var k = Math.min(1, (performance.now() - state.tween.start) / state.tween.dur);
       var e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       spinGroup.rotation.y = state.tween.fromSpin + (state.tween.toSpin - state.tween.fromSpin) * e;
       tiltGroup.rotation.x = state.tween.fromTilt + (state.tween.toTilt - state.tween.fromTilt) * e;
       if (k >= 1) state.tween = null;
-    } else if (!rm && state.mode !== 'connected') {
+    } else if (!rm && state.mode !== 'connected' && !state.target) {
       spinGroup.rotation.y += dt * (state.mode === 'connecting' ? 0.35 : 0.05);
     }
     // Ozone colour and pulse.
