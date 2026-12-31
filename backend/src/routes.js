@@ -770,7 +770,8 @@ function latestLoadPercent() {
         const p = parseLink(c.link);
         return { id: c.id, name: c.name, country: c.country, protocol: c.protocol, priority: c.priority, outbound: p.outbound, updated_at: c.updated_at };
     });
-for (const c of list) c.load_percent = loadP      e          rcent;i    f  (!list.length) throw new HttpError(404, 'NO_CONFIG', STATUS_MESSAGES.NO_CONFIG, { account });
+for (const c of list) c.load_percent = loadPercent;
+  if (!list.length) throw new HttpError(404, 'NO_CONFIG', STATUS_MESSAGES.NO_CONFIG, { account });
           const version = list.map((c) => `${c.id}:${c.updated_at}`).join(',');
   return { account, support_telegram: settings.get('support_telegram'), configs: list, version: require('node:crypto').createHash('sha1').update(version).digest('hex'), sync_after_seconds: CONFIG_SYNC_SECONDS, subscription_usage: userSubs.usageFor(ctx.user.id).map((u) => ({ upload_bytes: u.upload_bytes, download_bytes: u.download_bytes, total_bytes: u.total_bytes, updated_at: u.updated_at })) };
 });
