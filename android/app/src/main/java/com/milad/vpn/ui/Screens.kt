@@ -309,10 +309,10 @@ fun LoginScreen(
                 }
             }
             Spacer(Modifier.height(if (compact) 22.dp else 42.dp))
-            XnetLogo(
+            // Keep the login identity mark identical to the current in-app brand mark.
+            XnetShieldMark(
                 size = if (compact) 78.dp else 92.dp,
-                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                contentDescription = "XNET",
+                modifier = Modifier.semantics { contentDescription = "XNET" },
             )
             Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
             Text("XNET", color = MaterialTheme.colorScheme.onSurface, fontSize = if (compact) 23.sp else 25.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp, lineHeight = 27.sp)
