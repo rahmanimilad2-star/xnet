@@ -563,18 +563,15 @@ private fun HamburgerButton(english: Boolean, onClick: () -> Unit) {
 @Composable
 private fun BrandLockup(english: Boolean, compact: Boolean = false) {
     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        XnetLogo(
-            size = 44.dp,
-            borderColor = MaterialTheme.colorScheme.outlineVariant,
-        )
-        Spacer(Modifier.width(10.dp))
+        XnetShieldMark(size = 54.dp)
+        Spacer(Modifier.width(7.dp))
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(
                 Modifier.height(48.dp),
                 horizontalAlignment = Alignment.Start,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("XNET", fontSize = if (compact) 20.sp else 21.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1)
+                Text("XNET", fontSize = if (compact) 22.sp else 23.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1)
                 Text(
                     if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
                     color = muted(), fontSize = 11.sp, lineHeight = 14.sp,
@@ -595,7 +592,7 @@ private fun XnetTopBar(tab: Int, english: Boolean, onMenu: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Text(navLabels(english)[tab], fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         Spacer(Modifier.weight(1f))
-        XnetLogo(size = 42.dp, borderColor = MaterialTheme.colorScheme.outlineVariant)
+        XnetShieldMark(size = 52.dp)
     }
 }
 
@@ -1320,7 +1317,7 @@ fun MainScaffold(
                                     )
                                 }
                             }
-                            if (tab != 0) {
+                            if (tab != 0 && tab != 1) {
                                 Box(
                                     Modifier.align(Alignment.TopCenter).fillMaxWidth()
                                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
@@ -2228,50 +2225,6 @@ private fun HomeWorldMap(
     }
 }
 
-@Composable
-private fun HomeConnectPill(
-    connected: Boolean,
-    busy: Boolean,
-    lit: Boolean,
-    reducedMotion: Boolean,
-    english: Boolean,
-    onPress: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val accent = if (connected) XnetConnected else XnetConnecting
-    // Slow, gentle connect transition (4.3.10): the pill eases into its
-    // connected look over about 1.2s instead of snapping; reduced motion
-    // jumps straight to the end state.
-    val connectProgress by animateFloatAsState(
-        targetValue = if (connected) 1f else 0f,
-        animationSpec = if (reducedMotion) tween(0) else tween(1200, easing = FastOutSlowInEasing),
-        label = "connectPillProgress",
-    )
-    val fill by animateColorAsState(
-        targetValue = if (lit) accent.copy(alpha = 0.28f) else if (connected) accent.copy(alpha = 0.18f) else accent.copy(alpha = 0.08f),
-        animationSpec = if (reducedMotion) tween(0) else tween(900, easing = FastOutSlowInEasing),
-        label = "connectPillFill",
-    )
-    Button(
-        onClick = onPress,
-        modifier = modifier.graphicsLayer {
-            val scale = 1f + connectProgress * 0.03f
-            scaleX = scale
-            scaleY = scale
-        },
-        shape = XnetPillShape,
-        colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = accent),
-        border = BorderStroke(1.5.dp, accent),
-        contentPadding = PaddingValues(vertical = 11.dp, horizontal = 32.dp),
-    ) {
-        Icon(Icons.Filled.PowerSettingsNew, null, Modifier.size(17.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = if (connected) (if (english) "Disconnect" else "قطع اتصال") else if (busy) (if (english) "Connecting…" else "در حال اتصال…") else if (english) "Connect" else "اتصال",
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
@@ -2379,19 +2332,19 @@ internal fun HomeScreen(
                     var buttonLit by remember { mutableStateOf(false) }
                     LaunchedEffect(active, isConnected) { if (active && isConnected) { while (true) { delay(1000); timerTick++ } } }
                     LaunchedEffect(buttonLit) { if (buttonLit) { delay(700); buttonLit = false } }
-                    val timerText = remember(timerTick, vpn.connectedSince) { val elapsed = ((System.currentTimeMillis() - (vpn.connectedSince ?: 0L)) / 1000L).coerceAtLeast(0L); String.format(Locale.US, "%02d:%02d:%02d", elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60) }
+                    val timerText = remember(timerTick, vpn.connectedSince) { formatConnectionDuration(vpn.connectedSince, english) }
                     // 4.3.9 home polish: big headline removed; status is shown by the globe colour, the status dot and the connect button.
                     val onConnectPress = { vibrate(context, strong = true); glowTrigger++; buttonLit = true; onToggle() }
                     // (headline line removed in 4.3.9)
                     // (headline line removed in 4.3.9)
                     Spacer(Modifier.height(8.dp))
-                    if (isConnected) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(text = if (english) "Encrypted connection" else "اتصال رمزنگاری‌شده", color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium); Text(text = " · ", color = muted(), fontSize = 14.5.sp); Text(text = timerText, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold) } } else { Text(text = hint, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.fillMaxWidth()) }
+                    if (isConnected) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(text = if (english) "Encrypted connection" else "اتصال رمزنگاری‌شده", color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium) } } else { Text(text = hint, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.fillMaxWidth()) }
                     Spacer(Modifier.height(12.dp))
                     HomeGlobe(mapSize = mapSize, phase = vpn.phase, isError = vpn.isError, servers = preparedServers.items, selectedCountryCode = location?.countryCode, selectedName = name, glowTrigger = glowTrigger, reducedMotion = reducedMotion, active = active, english = english, onPress = onConnectPress)
                     Spacer(Modifier.height(14.dp))
-                    HomeConnectPill(connected = isConnected, busy = isBusy, lit = buttonLit, reducedMotion = reducedMotion, english = english, onPress = onConnectPress)
+                    HomeGlassyConnectPill(connected = isConnected, busy = isBusy, lit = buttonLit, reducedMotion = reducedMotion, english = english, timerText = if (isConnected) timerText else null, onPress = onConnectPress)
                     Spacer(Modifier.height(8.dp))
-                    if (vpn.phase == Phase.CONNECTED) { SessionTrafficText(connectedSince = vpn.connectedSince, trafficFlow = trafficFlow, active = active, english = english) }
+                    if (vpn.phase == Phase.CONNECTED) { HomeSpeedsLine(trafficFlow = trafficFlow, active = active, english = english) }
                 }
                 Spacer(Modifier.height(if (compact) 5.dp else 8.dp))
                 val reducedMotion = rememberReducedMotion()
@@ -2481,44 +2434,6 @@ internal fun HomeScreen(
     }
 }
 
-
-@Composable
-private fun SessionTrafficText(
-    connectedSince: Long?,
-    trafficFlow: kotlinx.coroutines.flow.StateFlow<VpnTrafficState>,
-    active: Boolean,
-    english: Boolean,
-) {
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(active) {
-        if (active) while (true) { delay(1000); tick++ }
-    }
-    // Only this small text collects the 2-second traffic flow, and only while
-    // Home is visible; retained inactive Home does no traffic work.
-    val traffic = if (active) {
-        trafficFlow.collectAsStateWithLifecycle().value
-    } else {
-        VpnTrafficState()
-    }
-    key(tick) {
-        Text(
-            Format.duration(connectedSince),
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-    val rxText = formatSessionBytes(traffic.sessionRxBytes, english)
-    val txText = formatSessionBytes(traffic.sessionTxBytes, english)
-    Text(
-        "↓ $rxText  ·  ↑ $txText",
-        color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-        modifier = Modifier.semantics {
-            contentDescription = if (english) "Downloaded $rxText, uploaded $txText this session"
-                else "دانلود این اتصال $rxText، آپلود $txText"
-        },
-    )
-}
 
 @Composable
 private fun NotificationBell(unreadCount: Int, active: Boolean, english: Boolean, onClick: () -> Unit) {
@@ -2728,19 +2643,11 @@ private fun HomeUsageChart(account: Account?, english: Boolean, compact: Boolean
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
         shape = CardShape,
         color = XnetSurface,
-        border = BorderStroke(1.dp, accent.copy(alpha = if (connected) 0.4f else 0.22f)),
+        border = BorderStroke(1.dp, (if (connected) XnetConnected else Steel).copy(alpha = if (connected) 0.34f else 0.18f)),
         shadowElevation = 0.dp,
     ) {
         Column(
-            Modifier.background(
-                Brush.horizontalGradient(
-                    listOf(
-                        XnetSurface,
-                        accent.copy(alpha = if (connected) 0.12f else 0.045f),
-                        XnetSurfaceSecondary,
-                    ),
-                ),
-            ).padding(horizontal = 14.dp, vertical = 10.dp),
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -3222,11 +3129,7 @@ fun SubscriptionStrip(
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        title,
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.5.sp,
+                    Text(title, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Start,
                         maxLines = 2,
@@ -3280,15 +3183,9 @@ internal enum class ServerFilter { ALL, RECOMMENDED, FAVORITES, GAMING, STATIC_I
 
 /** Horizontally scrollable filter chips under the servers search field (reference design). */
 @Composable
-private fun ServerFilterChipsRow(
-    filter: ServerFilter,
-    english: Boolean,
-    onSelect: (ServerFilter) -> Unit,
-) {
-    val context = LocalContext.current
+private fun ServerFilterChipsRow(filter: ServerFilter, english: Boolean, onSelect: (ServerFilter) -> Unit) { val context = LocalContext.current; val scrollState = rememberScrollState(); val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl; LaunchedEffect(scrollState.maxValue) { if (isRtl && scrollState.maxValue > 0) scrollState.scrollTo(scrollState.maxValue) }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().horizontalScroll(scrollState), horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ServerFilter.values().forEach { option ->
             val selected = filter == option
@@ -3304,7 +3201,7 @@ private fun ServerFilterChipsRow(
                 ServerFilter.GAMING -> Icons.Filled.SportsEsports
                 else -> null
             }
-            val accent = MaterialTheme.colorScheme.primary
+            val accent = XnetConnected
             Surface(
                 shape = XnetPillShape,
                 color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -3478,15 +3375,15 @@ internal fun ServersScreen(
         }
     }
 
-        /** Fastest measured server, for the auto-select card ping/load. */
+        /** Fastest measured server, for the auto-select card ping. */
     val autoBest = remember(preparedItems, pingResults) {
         preparedItems.filter { (pingResults[it.key] ?: -1L) > 0L }
             .minByOrNull { pingResults[it.key] ?: Long.MAX_VALUE }
     }
     val autoPingMs = autoBest?.let { pingResults[it.key] }
         ?: if (ui.selectedConfigId < 0) pingMs else null
-    val autoLoadPercent = autoBest?.config?.loadPercent
-        ?: if (ui.selectedConfigId < 0) connectedConfig?.config?.loadPercent else null
+    // Load display removed in v4.3.13.
+        
     fun toggleFavorite(item: PreparedServer) {
         val key = item.key
         val next = if (isFavorite(item)) {
@@ -3552,8 +3449,7 @@ internal fun ServersScreen(
             var actionsOpen by remember { mutableStateOf(false) }
             LaunchedEffect(active) { if (!active) actionsOpen = false }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { XnetLogo(size = 42.dp, borderColor = MaterialTheme.colorScheme.outlineVariant); Spacer(Modifier.width(12.dp)); Text(if (english) "Servers" else "سرورها", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(Modifier.weight(1f)); Box {
                         Box(
                             Modifier.size(48.dp).clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -3608,8 +3504,7 @@ internal fun ServersScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    Text(if (english) "Locations" else "لوکیشن‌ها", color = muted(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    
                 }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it },
@@ -3643,7 +3538,7 @@ internal fun ServersScreen(
                 active = connectedId != null && ui.selectedConfigId < 0,
                 viaName = connectedConfig?.location?.title,
             pingMs = autoPingMs,
-            loadPercent = autoLoadPercent,
+            
                 cardSurface = serversCardSurface,
             ) { onSelect(-1) }
         }
@@ -3678,7 +3573,7 @@ internal fun ServersScreen(
                 spaced = english, english = english,
                 deletable = c.id in ui.manualConfigIds,
                 onDelete = rowDelete,
-                loadPercent = c.loadPercent,
+                
                 favorite = isFavorite(item),
                 onToggleFavorite = rowFavorite,
                 active = active,
@@ -3788,7 +3683,7 @@ private fun AddLinkCard(english: Boolean, cardSurface: Color, onClick: () -> Uni
 }
 
 @Composable
-private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, pingMs: Long? = null, loadPercent: Double? = null, onClick: () -> Unit) {
+private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, pingMs: Long? = null, onClick: () -> Unit) {
     val context = LocalContext.current
     val status = when {
         active -> if (english) "ACTIVE" else "فعال"
@@ -3839,17 +3734,8 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
                         )
                     }
                 }
-                if (loadPercent != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Filled.SignalCellularAlt, null, tint = XnetConnected, modifier = Modifier.size(14.dp))
-                        Text(
-                            if (english) "Load: ${localNum(Math.round(loadPercent).toInt(), english)}%" else "بار: ${localNum(Math.round(loadPercent).toInt(), english)}٪",
-                            color = muted(), fontSize = 11.sp, maxLines = 1,
-                        )
-                    }
-                }
-            }
-            Box(Modifier.size(8.dp).clip(CircleShape).background(statusTint))
+                
+                }; Box(Modifier.size(8.dp).clip(CircleShape).background(statusTint))
         }
     }
 }
@@ -3986,7 +3872,7 @@ private fun flagOf(country: String): String {
 @Composable
 fun ServerRow(
     flag: String, title: String, sub: String, selected: Boolean,
-    connectedLabel: String? = null, pingText: String? = null, loadPercent: Double? = null,
+    connectedLabel: String? = null, pingText: String? = null,
     selectedLabel: String? = null, spaced: Boolean = false,
     english: Boolean = false, deletable: Boolean = false,
     onDelete: () -> Unit = {},
@@ -4100,7 +3986,7 @@ fun ServerRow(
                             sub.takeIf { it.isNotBlank() },
                             connectedLabel,
                         pingText,
-                        loadPercent?.let { if (english) "Load ${localNum(Math.round(it).toInt(), english)}%" else "بارگذاری: ${localNum(Math.round(it).toInt(), english)}٪" },
+                        
                         ).joinToString(" · ")
                     }
                     .selectable(
@@ -4115,7 +4001,7 @@ fun ServerRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                             Column(
-                modifier = Modifier.width(84.dp),
+                modifier = Modifier,
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -4125,12 +4011,12 @@ fun ServerRow(
                         Modifier
                             .background(XnetConnected.copy(alpha = 0.16f), XnetPillShape)
                             .border(1.dp, XnetConnected.copy(alpha = 0.45f), XnetPillShape)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             pingText?.trim().orEmpty(),
-                            color = XnetConnected, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            color = XnetConnected, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                             maxLines = 1, softWrap = false,
                         )
                     }
@@ -4142,59 +4028,22 @@ fun ServerRow(
                         textAlign = TextAlign.Left, maxLines = 1, softWrap = false,
                     )
                 }
-                if (loadPercent != null) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(
-                            Modifier.fillMaxWidth().height(4.dp)
-                                .clip(XnetPillShape)
-                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth((loadPercent / 100.0).toFloat().coerceIn(0f, 1f))
-                                    .height(4.dp)
-                                    .clip(XnetPillShape)
-                                    .background(XnetConnected),
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(Icons.Filled.SignalCellularAlt, null, tint = muted(), modifier = Modifier.size(12.dp))
-                            Text(
-                                if (english) "Load: ${localNum(Math.round(loadPercent).toInt(), english)}%" else "بارگذاری: ${localNum(Math.round(loadPercent).toInt(), english)}٪",
-                                color = muted(), fontSize = 10.sp, maxLines = 1, softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-                Column(
-                    Modifier.weight(1f).padding(horizontal = 8.dp),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                
+                        
+                    }; Column(Modifier.weight(1f).height(44.dp).padding(horizontal = 8.dp),
+                    horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(
-                        title,
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
+                    Text(sub.ifBlank { title }, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Right, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        listOfNotNull(sub.takeIf { it.isNotBlank() }, connectedLabel).joinToString(" · "),
-                        modifier = Modifier.fillMaxWidth(),
-                        color = if (connected) accent else muted(),
-                        fontSize = 11.sp, lineHeight = 14.sp,
-                        textAlign = TextAlign.Right, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+                    
                 }
                 Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
                     if (flag == "🌐") Icon(Icons.Filled.Language, null, tint = muted(), modifier = Modifier.size(24.dp))
                     else Text(flag, fontSize = 25.sp, lineHeight = 29.sp, maxLines = 1)
                 }
             }
-            }
-        }
+            }}
         // Sibling overlay (not inside the merged-semantics row) so TalkBack can
         // reach it as its own button; slides with the row during delete-swipe.
         if (onToggleFavorite != null) {
