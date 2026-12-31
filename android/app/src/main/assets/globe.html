@@ -97,13 +97,12 @@
   function makeOceanTexture() {
     var c = document.createElement('canvas'); c.width = 512; c.height = 256;
     var ctx = c.getContext('2d');
-    var g = ctx.createRadialGradient(190, 78, 12, 256, 128, 330);
-    g.addColorStop(0, '#164F91'); g.addColorStop(0.42, '#0B3670'); g.addColorStop(0.78, '#071F49'); g.addColorStop(1, '#04132F');
+    var g = ctx.createRadialGradient(170, 72, 8, 256, 128, 340);
+    g.addColorStop(0, '#102C48'); g.addColorStop(0.48, '#071A30'); g.addColorStop(0.82, '#030D1D'); g.addColorStop(1, '#010711');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256);
     var sheen = ctx.createRadialGradient(165, 54, 2, 165, 54, 210);
-    sheen.addColorStop(0, 'rgba(42,183,255,0.28)'); sheen.addColorStop(1, 'rgba(42,183,255,0)');
+    sheen.addColorStop(0, 'rgba(32,119,164,0.12)'); sheen.addColorStop(1, 'rgba(32,119,164,0)');
     ctx.fillStyle = sheen; ctx.fillRect(0, 0, 512, 256);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256);
     var tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
     return tex;
@@ -131,12 +130,12 @@
 
   function drawCountryBorders(ctx, W, H) {
     ctx.save();
-    // Fine, understated political boundaries: readable without the neon/cartoon outline.
-    ctx.strokeStyle = 'rgba(211,224,204,0.48)';
-    ctx.lineWidth = 0.85;
+    ctx.strokeStyle = 'rgba(177,235,255,0.68)';
+    ctx.lineWidth = 1.15;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'rgba(65,190,255,0.48)';
+    ctx.shadowBlur = 2.2;
     for (var p = 0; p < COUNTRY_BORDERS.length; p++) {
       var ring = COUNTRY_BORDERS[p];
       if (!ring || ring.length < 3) continue;
@@ -165,10 +164,9 @@
     var c = document.createElement('canvas'); c.width = W; c.height = H;
     var ctx = c.getContext('2d');
     ctx.clearRect(0, 0, W, H);
-    // Latitude / longitude wireframe grid.
-    // Very faint geographic graticule, kept behind the land so it does not read as a wireframe.
-    ctx.strokeStyle = 'rgba(155,190,194,0.055)';
-    ctx.lineWidth = 0.8;
+    // Subtle night-side geographic grid, deliberately kept behind the land.
+    ctx.strokeStyle = 'rgba(73,139,166,0.055)';
+    ctx.lineWidth = 1;
     var lon, lat, x, y;
     for (lon = -180; lon <= 180; lon += 30) {
       x = (lon + 180) / 360 * W;
@@ -178,60 +176,80 @@
       y = (90 - lat) / 180 * H;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
-    // Natural earth palette: muted vegetation, arid terrain and polar tones
-    // replace the flat neon fill while preserving the existing detailed borders.
+    // Deep blue-green landmass shading for a natural orbital night view.
     var grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, '#A9B7A5');
-    grad.addColorStop(0.16, '#879B78');
-    grad.addColorStop(0.38, '#718C62');
-    grad.addColorStop(0.62, '#9B9A72');
-    grad.addColorStop(0.82, '#B2A17A');
-    grad.addColorStop(1, '#D0D0C2');
+    grad.addColorStop(0, '#1A3440'); grad.addColorStop(0.32, '#142B35');
+    grad.addColorStop(0.68, '#102630'); grad.addColorStop(1, '#1A303A');
     ctx.fillStyle = grad;
-    ctx.shadowBlur = 0;
     drawPolygons(ctx, W, H, true);
-
-    // Subtle, deterministic terrain grain. It is generated once into a small
-    // texture and clipped to land, adding visual depth without extra GPU passes.
-    ctx.save();
-    ctx.beginPath();
-    for (var p = 0; p < LAND.length; p++) {
-      var poly = LAND[p];
-      if (!poly || poly.length < 3) continue;
-      var prevLon = null;
-      for (var k = 0; k < poly.length; k++) {
-        var lon = poly[k][0], lat = poly[k][1];
-        var px = (lon + 180) / 360 * W;
-        var py = (90 - lat) / 180 * H;
-        if (k === 0 || (prevLon !== null && Math.abs(lon - prevLon) > 180)) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-        prevLon = lon;
-      }
-      ctx.closePath();
-    }
-    ctx.clip();
-    var grain = document.createElement('canvas');
-    grain.width = 256; grain.height = 128;
-    var grainCtx = grain.getContext('2d');
-    var grainData = grainCtx.createImageData(grain.width, grain.height);
-    for (var n = 0; n < grainData.data.length; n += 4) {
-      var v = ((n * 37 + (n >> 2) * 17) % 43) + 106;
-      grainData.data[n] = v;
-      grainData.data[n + 1] = v;
-      grainData.data[n + 2] = v;
-      grainData.data[n + 3] = 28;
-    }
-    grainCtx.putImageData(grainData, 0, 0);
-    ctx.globalAlpha = 0.16;
-    ctx.globalCompositeOperation = 'soft-light';
-    ctx.drawImage(grain, 0, 0, W, H);
-    ctx.restore();
-
-    // Restrained coastline edge and fine country boundaries.
-    ctx.strokeStyle = 'rgba(218,226,202,0.48)';
-    ctx.lineWidth = 0.9;
+    // Restrained coastlines and country boundaries remain legible without neon outlines.
+    ctx.strokeStyle = 'rgba(79,151,171,0.38)';
+    ctx.lineWidth = 1.0;
     drawPolygons(ctx, W, H, false);
-    drawCountryBorders(ctx, W, H);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(95,164,180,0.23)';
+    ctx.lineWidth = 0.72;
+    ctx.shadowBlur = 0;
+    for (var p = 0; p < COUNTRY_BORDERS.length; p++) {
+      var ring = COUNTRY_BORDERS[p];
+      if (!ring || ring.length < 3) continue;
+      ctx.beginPath();
+      var started = false, prevLon = null;
+      for (var k = 0; k < ring.length; k++) {
+        var bx = (ring[k][0] + 180) / 360 * W;
+        var by = (90 - ring[k][1]) / 180 * H;
+        if (prevLon !== null && Math.abs(ring[k][0] - prevLon) > 180) {
+          ctx.stroke(); ctx.beginPath(); started = false;
+        }
+        if (!started) { ctx.moveTo(bx, by); started = true; } else ctx.lineTo(bx, by);
+        prevLon = ring[k][0];
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+    var tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = 2;
+    return tex;
+  }
+
+  // Warm, geographically placed metropolitan light clusters. The texture is
+  // generated once, so the night-city effect adds no per-frame CPU work.
+  function makeCityLightsTexture() {
+    var W = 2048, H = 1024;
+    var c = document.createElement('canvas'); c.width = W; c.height = H;
+    var ctx = c.getContext('2d');
+    var cities = [
+      [-74.0,40.7,1.0],[-118.2,34.0,0.78],[-122.4,37.8,0.55],[-87.6,41.9,0.62],[-99.1,19.4,0.82],
+      [-46.6,-23.5,0.95],[-43.2,-22.9,0.48],[-0.1,51.5,0.95],[2.35,48.86,0.82],[13.4,52.5,0.65],
+      [12.5,41.9,0.55],[28.98,41.0,0.82],[37.6,55.75,0.72],[31.2,30.0,0.66],[3.4,6.5,0.62],
+      [28.0,-26.2,0.58],[55.3,25.2,0.55],[72.9,19.1,0.92],[77.2,28.6,0.9],[90.4,23.8,0.62],
+      [100.5,13.75,0.7],[103.8,1.35,0.55],[114.2,22.3,0.82],[121.5,31.2,1.0],[116.4,39.9,0.85],
+      [126.98,37.56,0.82],[139.7,35.7,1.0],[135.5,34.7,0.7],[151.2,-33.9,0.72],[144.96,-37.8,0.5]
+    ];
+    var seed = 73129;
+    function random() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+    cities.forEach(function (city) {
+      var cx = (city[0] + 180) / 360 * W;
+      var cy = (90 - city[1]) / 180 * H;
+      var strength = city[2];
+      // A soft amber halo anchors each metropolitan cluster.
+      var halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, 25 + strength * 22);
+      halo.addColorStop(0, 'rgba(255,176,77,' + (0.16 * strength) + ')');
+      halo.addColorStop(1, 'rgba(255,145,54,0)');
+      ctx.fillStyle = halo; ctx.fillRect(cx - 50, cy - 50, 100, 100);
+      var count = Math.round(65 + strength * 115);
+      for (var i = 0; i < count; i++) {
+        var angle = random() * Math.PI * 2;
+        var radius = Math.pow(random(), 1.65) * (8 + strength * 24);
+        var px = cx + Math.cos(angle) * radius;
+        var py = cy + Math.sin(angle) * radius * 0.62;
+        var alpha = 0.28 + random() * 0.66;
+        var size = random() > 0.94 ? 2.1 : 0.75 + random() * 0.85;
+        ctx.fillStyle = 'rgba(255,' + Math.round(157 + random() * 83) + ',' + Math.round(78 + random() * 75) + ',' + alpha + ')';
+        ctx.beginPath(); ctx.arc(px, py, size, 0, Math.PI * 2); ctx.fill();
+      }
+    });
     var tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
     tex.anisotropy = 2;
@@ -265,17 +283,28 @@
   scene.add(tiltGroup);
 
   var ocean = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 72, 72),
+    new THREE.SphereGeometry(1, 56, 56),
     new THREE.MeshBasicMaterial({ map: makeOceanTexture() })
   );
   spinGroup.add(ocean);
 
   var land = new THREE.Mesh(
-    new THREE.SphereGeometry(1.002, 72, 72),
+    new THREE.SphereGeometry(1.002, 56, 56),
     new THREE.MeshBasicMaterial({ map: makeLandTexture(), transparent: true, depthWrite: false })
   );
   land.renderOrder = 1;
   spinGroup.add(land);
+
+  var cityLightsMaterial = new THREE.MeshBasicMaterial({
+    map: makeCityLightsTexture(), transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  var cityLights = new THREE.Mesh(
+    new THREE.SphereGeometry(1.004, 56, 56),
+    cityLightsMaterial
+  );
+  cityLights.renderOrder = 2;
+  spinGroup.add(cityLights);
 
   // ---- ozone atmosphere: multi-layer Fresnel rim lighting ----
   var atmosphereEntries = [];
@@ -513,6 +542,9 @@
     } else if (!rm && state.mode !== 'connected' && !state.target) {
       spinGroup.rotation.y += dt * (state.mode === 'connecting' ? 0.35 : 0.05);
     }
+    // A very restrained city-light shimmer keeps the night globe alive.
+    // The light map itself is static; only one material opacity value changes.
+    cityLightsMaterial.opacity = rm ? 0.88 : 0.84 + 0.06 * Math.sin(t * 0.72);
     // Ozone colour and pulse.
     var targetColor = state.mode === 'disconnected' ? COLOR_SLATE : (state.mode === 'connecting' ? COLOR_CYAN : COLOR_EMERALD);
     state.ozoneColor.lerp(targetColor, Math.min(1, dt * 2));
