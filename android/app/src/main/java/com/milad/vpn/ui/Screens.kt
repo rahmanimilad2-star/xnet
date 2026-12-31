@@ -3183,7 +3183,7 @@ internal enum class ServerFilter { ALL, RECOMMENDED, FAVORITES, GAMING, STATIC_I
 
 /** Horizontally scrollable filter chips under the servers search field (reference design). */
 @Composable
-private fun ServerFilterChipsRow(filter: ServerFilter, english: Boolean, onSelect: (ServerFilter) -> Unit) { val context = LocalContext.current; val scrollState = rememberScrollState(); val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl; LaunchedEffect(scrollState.maxValue) { if (isRtl && scrollState.maxValue > 0) scrollState.scrollTo(scrollState.maxValue) }
+private fun ServerFilterChipsRow(filter: ServerFilter, english: Boolean, onSelect: (ServerFilter) -> Unit) { val context = LocalContext.current; val scrollState = rememberScrollState();  // 4.3.16: removed the RTL auto-scroll to maxValue; it scrolled the first chip off the right edge. The row now stays at its start.
     Row(
         Modifier.fillMaxWidth().horizontalScroll(scrollState), horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -3439,7 +3439,12 @@ internal fun ServersScreen(
         }
     }
 
+    
+    // 4.3.16: probe as soon as the servers screen opens, so every row gets its ping pill promptly.
+    var autoPingStarted by remember { mutableStateOf(false) }; LaunchedEffect(active, preparedServers.ready) { if (active && preparedServers.ready && !autoPingStarted && pingResults.isEmpty() && !pinging) { autoPingStarted = true; pingVisible() } }
     LazyColumn(
+        
+    
         state = serverListState,
         modifier = Modifier.fillMaxSize().background(serversSurface),
         contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 8.dp else 10.dp),
@@ -3980,7 +3985,7 @@ fun ServerRow(
                         } else Modifier
                     )
                     .background(cardSurface)
-                    .semantics(mergeDescendants = true) {
+                    .semantics() {
                         contentDescription = title
                         stateDescription = listOfNotNull(
                             sub.takeIf { it.isNotBlank() },
@@ -3997,10 +4002,29 @@ fun ServerRow(
                             else { vibrate(context); onClick() }
                         },
                     )
-                    .padding(start = if (onToggleFavorite != null) 52.dp else 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+                    .padding(start = 4.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                            Column(
+                            
+                if (onToggleFavorite != null) {
+                    IconButton(
+                        onClick = { vibrate(context); onToggleFavorite() },
+                        modifier = Modifier.size(48.dp),
+                        ) {
+                        Icon(
+                            if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            contentDescription = if (favorite) {
+                                if (english) "Remove $title from favorites" else "حذف $title از علاقهمندیها"
+                            } else {
+                                if (english) "Add $title to favorites" else "افزودن $title به علاقهمندیها"
+                            },
+                            tint = if (favorite) MaterialTheme.colorScheme.primary else muted().copy(alpha = .75f),
+                            modifier = Modifier.size(24.dp),
+                            )
+                    }
+                }
+                        Column(
+                        
                 modifier = Modifier,
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -4011,12 +4035,12 @@ fun ServerRow(
                         Modifier
                             .background(XnetConnected.copy(alpha = 0.16f), XnetPillShape)
                             .border(1.dp, XnetConnected.copy(alpha = 0.45f), XnetPillShape)
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             pingText?.trim().orEmpty(),
-                            color = XnetConnected, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                            color = XnetConnected, fontSize = 8.sp, fontWeight = FontWeight.Bold,
                             maxLines = 1, softWrap = false,
                         )
                     }
@@ -4044,32 +4068,8 @@ fun ServerRow(
                 }
             }
             }}
-        // Sibling overlay (not inside the merged-semantics row) so TalkBack can
-        // reach it as its own button; slides with the row during delete-swipe.
-        if (onToggleFavorite != null) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            IconButton(
-                onClick = { vibrate(context); onToggleFavorite() },
-                modifier = Modifier.align(Alignment.CenterStart)
-                    .padding(start = 2.dp)
-                    .size(48.dp)
-                    .graphicsLayer { translationX = swipeOffset },
-            ) {
-                Icon(
-                    if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                    contentDescription = if (favorite) {
-                        if (english) "Remove $title from favorites" else "حذف $title از علاقه‌مندی‌ها"
-                    } else {
-                        if (english) "Add $title to favorites" else "افزودن $title به علاقه‌مندی‌ها"
-                    },
-                    tint = if (favorite) MaterialTheme.colorScheme.primary else muted().copy(alpha = .75f),
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-            }
         }
-    }
-    Spacer(Modifier.height(1.dp))
+        Spacer(Modifier.height(1.dp))
 
     if (confirmDelete) {
         XnetDialog(
