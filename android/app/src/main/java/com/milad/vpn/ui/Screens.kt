@@ -3149,6 +3149,96 @@ private fun SubscriptionVolumeBlock(acc: Account, english: Boolean) {
     }
 }
 
+@Composable
+fun SubscriptionStrip(
+    acc: Account,
+    english: Boolean,
+    onOpen: () -> Unit,
+) {
+    val context = LocalContext.current
+    val reducedMotion = rememberReducedMotion()
+    val usageMotion = rememberInfiniteTransition(label = "subscriptionCardMotion")
+    val badgeBreathAnimated = usageMotion.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.045f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "subscriptionBadgeBreath",
+    )
+        val accent = MaterialTheme.colorScheme.onSurfaceVariant
+    val title = if (english) "Subscription" else "اشتراک"
+    val subtitle = planLabel(acc, english)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(CornerShapeLg)
+            .semantics(mergeDescendants = true) {
+                contentDescription = title
+                stateDescription = "${statusShort(acc.status, english)} · $subtitle"
+            }
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (english) "Open account" else "بازکردن حساب",
+            ) { vibrate(context); onOpen() },
+        shape = CornerShapeLg,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
+        shadowElevation = 0.dp,
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusChip(acc.status, english)
+                Spacer(Modifier.width(13.dp))
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(title, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Start,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
+                        ),
+                    )
+                    Text(
+                        subtitle,
+                        modifier = Modifier.fillMaxWidth(),
+                        color = muted(),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Start,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr,
+                        ),
+                    )
+                }
+                Spacer(Modifier.width(13.dp))
+                Box(
+                    Modifier.size(50.dp).graphicsLayer { val b = if (reducedMotion) 1f else badgeBreathAnimated.value; scaleX = b; scaleY = b }
+                        .clip(CornerShapeMd)
+                        .background(accent.copy(alpha = 0.10f))
+                        .border(1.dp, accent.copy(alpha = 0.30f), CornerShapeMd),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.WorkspacePremium,
+                        null,
+                        tint = accent,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------- servers
 /** Persian digits in Persian UI, plain digits in English UI (Format.num always emits Persian digits). */
 private fun localNum(n: Number, english: Boolean): String = if (english) n.toString() else Format.num(n)
