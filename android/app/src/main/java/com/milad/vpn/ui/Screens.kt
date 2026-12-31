@@ -2874,6 +2874,7 @@ fun SubscriptionPanel(acc: Account, password: String?, english: Boolean, active:
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
+                ) {
                     XnetShieldMark(
                         size = if (LocalXnetCompact.current) 44.dp else 50.dp,
                         )
