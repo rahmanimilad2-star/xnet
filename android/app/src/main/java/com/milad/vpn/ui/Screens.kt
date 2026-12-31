@@ -16,6 +16,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -51,6 +54,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -120,6 +125,7 @@ import com.milad.vpn.vpn.VpnStatus
 import com.milad.vpn.vpn.XrayCore
 import com.milad.vpn.vpn.AppVpnService
 import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -188,6 +194,28 @@ internal fun vibrate(context: Context, strong: Boolean = false) {
         val amplitude = if (vibrator.hasAmplitudeControl()) (if (strong) 120 else 60) else VibrationEffect.DEFAULT_AMPLITUDE
         vibrator.vibrate(VibrationEffect.createOneShot(if (strong) 35L else 15L, amplitude))
     } catch (_: Exception) {
+    }
+}
+
+// A slightly gentler spline fling keeps long server lists controllable while
+// preserving native Android decay instead of snapping between cards.
+@Composable
+private fun rememberGentleServerFlingBehavior(): FlingBehavior {
+    val decay = rememberSplineBasedDecay<Float>()
+    return remember(decay) {
+        object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                var previousValue = 0f
+                AnimationState(initialValue = 0f, initialVelocity = initialVelocity * 0.90f)
+                    .animateDecay(decay) {
+                        val delta = value - previousValue
+                        val consumed = scrollBy(delta)
+                        previousValue = value
+                        if (abs(delta - consumed) > 0.5f) cancelAnimation()
+                    }
+                return 0f
+            }
+        }
     }
 }
 
@@ -3457,6 +3485,7 @@ internal fun ServersScreen(
         
     
         state = serverListState,
+        flingBehavior = rememberGentleServerFlingBehavior(),
         modifier = Modifier.fillMaxSize().background(serversSurface),
         contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 8.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp),
@@ -3473,9 +3502,10 @@ internal fun ServersScreen(
                                 .clickable(role = Role.Button, onClickLabel = if (english) "Server actions" else "اقدام‌های سرور") { actionsOpen = true },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Filled.Add, null, modifier = Modifier.size(24.dp)) }
-                        val actionsMenuSurface = Color(0xFF102B4C)
-                        val actionsMenuBorder = Color(0xFF258FD0)
-                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = actionsMenuSurface, surfaceContainer = actionsMenuSurface, surfaceContainerHigh = actionsMenuSurface, surfaceContainerHighest = actionsMenuSurface)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 304.dp).clip(CornerShapeMd).background(actionsMenuSurface).border(1.25.dp, actionsMenuBorder, CornerShapeMd), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
+                        val actionsMenuSurface = Color(0xFF172C43)
+                        val actionsMenuBorder = Color(0xFF287E9C)
+                        val actionsMenuShape = RoundedCornerShape(16.dp)
+                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = actionsMenuSurface, surfaceContainer = actionsMenuSurface, surfaceContainerHigh = actionsMenuSurface, surfaceContainerHighest = actionsMenuSurface)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 284.dp).heightIn(max = 460.dp).clip(actionsMenuShape).background(actionsMenuSurface).border(1.dp, actionsMenuBorder, actionsMenuShape), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
                             DropdownMenuItem(
                                 text = { Text(if (english) "Refresh account" else "به‌روزرسانی حساب") },
                                 leadingIcon = { Icon(Icons.Filled.Refresh, null) },
@@ -3528,6 +3558,8 @@ internal fun ServersScreen(
             }
         }
         item(key = "auto_connection", contentType = "action") {
+            // Keep a clear 10dp visual separation between the toolbar and auto-connect card.
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp)) {
             AutoConnectionCard(
                 english = english, selected = ui.selectedConfigId < 0,
                 active = connectedId != null && ui.selectedConfigId < 0,
@@ -3536,6 +3568,7 @@ internal fun ServersScreen(
             
                 cardSurface = serversCardSurface,
             ) { onSelect(-1) }
+            }
         }
         itemsIndexed(
             items = visibleServers,

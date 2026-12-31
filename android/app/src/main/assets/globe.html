@@ -131,12 +131,12 @@
 
   function drawCountryBorders(ctx, W, H) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(177,235,255,0.68)';
-    ctx.lineWidth = 1.15;
+    // Fine, understated political boundaries: readable without the neon/cartoon outline.
+    ctx.strokeStyle = 'rgba(211,224,204,0.48)';
+    ctx.lineWidth = 0.85;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.shadowColor = 'rgba(65,190,255,0.48)';
-    ctx.shadowBlur = 2.2;
+    ctx.shadowBlur = 0;
     for (var p = 0; p < COUNTRY_BORDERS.length; p++) {
       var ring = COUNTRY_BORDERS[p];
       if (!ring || ring.length < 3) continue;
@@ -166,8 +166,9 @@
     var ctx = c.getContext('2d');
     ctx.clearRect(0, 0, W, H);
     // Latitude / longitude wireframe grid.
-    ctx.strokeStyle = 'rgba(102,207,255,0.10)';
-    ctx.lineWidth = 1;
+    // Very faint geographic graticule, kept behind the land so it does not read as a wireframe.
+    ctx.strokeStyle = 'rgba(155,190,194,0.055)';
+    ctx.lineWidth = 0.8;
     var lon, lat, x, y;
     for (lon = -180; lon <= 180; lon += 30) {
       x = (lon + 180) / 360 * W;
@@ -177,18 +178,59 @@
       y = (90 - lat) / 180 * H;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
-    // Continents: cyan to vivid-blue gradient with a soft glow.
+    // Natural earth palette: muted vegetation, arid terrain and polar tones
+    // replace the flat neon fill while preserving the existing detailed borders.
     var grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, '#55E4F2'); grad.addColorStop(0.34, '#36B8E8'); grad.addColorStop(0.72, '#2786DB'); grad.addColorStop(1, '#2862C4');
+    grad.addColorStop(0, '#A9B7A5');
+    grad.addColorStop(0.16, '#879B78');
+    grad.addColorStop(0.38, '#718C62');
+    grad.addColorStop(0.62, '#9B9A72');
+    grad.addColorStop(0.82, '#B2A17A');
+    grad.addColorStop(1, '#D0D0C2');
     ctx.fillStyle = grad;
-    ctx.shadowColor = 'rgba(56,205,255,0.62)';
-    ctx.shadowBlur = 8;
-    drawPolygons(ctx, W, H, true);
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = 'rgba(191,247,255,0.82)';
-    ctx.lineWidth = 1.35;
+    drawPolygons(ctx, W, H, true);
+
+    // Subtle, deterministic terrain grain. It is generated once into a small
+    // texture and clipped to land, adding visual depth without extra GPU passes.
+    ctx.save();
+    ctx.beginPath();
+    for (var p = 0; p < LAND.length; p++) {
+      var poly = LAND[p];
+      if (!poly || poly.length < 3) continue;
+      var prevLon = null;
+      for (var k = 0; k < poly.length; k++) {
+        var lon = poly[k][0], lat = poly[k][1];
+        var px = (lon + 180) / 360 * W;
+        var py = (90 - lat) / 180 * H;
+        if (k === 0 || (prevLon !== null && Math.abs(lon - prevLon) > 180)) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+        prevLon = lon;
+      }
+      ctx.closePath();
+    }
+    ctx.clip();
+    var grain = document.createElement('canvas');
+    grain.width = 256; grain.height = 128;
+    var grainCtx = grain.getContext('2d');
+    var grainData = grainCtx.createImageData(grain.width, grain.height);
+    for (var n = 0; n < grainData.data.length; n += 4) {
+      var v = ((n * 37 + (n >> 2) * 17) % 43) + 106;
+      grainData.data[n] = v;
+      grainData.data[n + 1] = v;
+      grainData.data[n + 2] = v;
+      grainData.data[n + 3] = 28;
+    }
+    grainCtx.putImageData(grainData, 0, 0);
+    ctx.globalAlpha = 0.16;
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.drawImage(grain, 0, 0, W, H);
+    ctx.restore();
+
+    // Restrained coastline edge and fine country boundaries.
+    ctx.strokeStyle = 'rgba(218,226,202,0.48)';
+    ctx.lineWidth = 0.9;
     drawPolygons(ctx, W, H, false);
-    // Fine, geographically sourced country boundaries add real map detail.
     drawCountryBorders(ctx, W, H);
     var tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
@@ -223,13 +265,13 @@
   scene.add(tiltGroup);
 
   var ocean = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 56, 56),
+    new THREE.SphereGeometry(1, 72, 72),
     new THREE.MeshBasicMaterial({ map: makeOceanTexture() })
   );
   spinGroup.add(ocean);
 
   var land = new THREE.Mesh(
-    new THREE.SphereGeometry(1.002, 56, 56),
+    new THREE.SphereGeometry(1.002, 72, 72),
     new THREE.MeshBasicMaterial({ map: makeLandTexture(), transparent: true, depthWrite: false })
   );
   land.renderOrder = 1;
