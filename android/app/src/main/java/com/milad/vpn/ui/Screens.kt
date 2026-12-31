@@ -1706,6 +1706,22 @@ private fun HomeGlobe(
             append(']')
         }
     }
+    // Simplified country borders are bundled locally so the globe stays fully offline.
+    val countryBordersJson = remember {
+        buildString {
+            append('[')
+            HomeCountryBordersDetailed.forEachIndexed { polygonIndex, polygon ->
+                if (polygonIndex > 0) append(',')
+                append('[')
+                polygon.forEachIndexed { pointIndex, point ->
+                    if (pointIndex > 0) append(',')
+                    append('[').append(point.first).append(',').append(point.second).append(']')
+                }
+                append(']')
+            }
+            append(']')
+        }
+    }
     val serverPoints = remember(servers) {
         servers.distinctBy { it.location.countryCode }.take(12).map { server ->
             homeMapCoord(server.location.countryCode)
@@ -1813,6 +1829,7 @@ private fun HomeGlobe(
                     val html = runCatching {
                         ctx.assets.open("globe.html").bufferedReader().readText()
                             .replace("/*__LAND__*/", "LAND = $landJson;")
+                            .replace("/*__COUNTRY_BORDERS__*/", "COUNTRY_BORDERS = $countryBordersJson;")
                     }.getOrNull()
                     if (html == null) {
                         webGlobeState = false
