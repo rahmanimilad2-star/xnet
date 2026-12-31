@@ -2879,7 +2879,7 @@ private fun planLabel(acc: Account, english: Boolean, withVip: Boolean = false):
     val unlimited = sub?.unlimited ?: upstream?.unlimited ?: acc.unlimited
     val total = sub?.totalBytes ?: upstream?.totalBytes ?: acc.quotaBytes
     return if (unlimited || total <= 0L) {
-        if (english) "Unlimited plan" else "پلن نامحدود"
+        (if (english) "Unlimited plan" else "پلن نامحدود") + if (withVip) " (VIP)" else ""
     } else {
         if (english) "Subscription plan" else "پلن اشتراک"
     }
