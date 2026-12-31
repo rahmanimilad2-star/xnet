@@ -3396,7 +3396,7 @@ internal fun ServersScreen(
             var actionsOpen by remember { mutableStateOf(false) }
             LaunchedEffect(active) { if (!active) actionsOpen = false }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { XnetLogo(size = 42.dp, borderColor = MaterialTheme.colorScheme.outlineVariant); Spacer(Modifier.width(12.dp)); Text(if (english) "Servers" else "سرورها", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(Modifier.weight(1f)); Box {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { XnetShieldMark(size = 42.dp); Spacer(Modifier.width(12.dp)); Text(if (english) "Servers" else "سرورها", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(Modifier.weight(1f)); Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).semantics { contentDescription = if (english) "Refresh servers" else "به‌روزرسانی سرورها" }.clickable(role = Role.Button, onClickLabel = if (english) "Refresh servers" else "به‌روزرسانی سرورها") { vibrate(context); onRefresh() }, contentAlignment = Alignment.Center) { val serverRefreshRotationState: State<Float> = if (ui.isRefreshing) { val motion = rememberInfiniteTransition(label = "serverRefreshMotion"); motion.animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = infiniteRepeatable(animation = tween(850, easing = LinearEasing), repeatMode = RepeatMode.Restart), label = "serverRefreshRotation") } else remember { mutableFloatStateOf(0f) }; Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = serverRefreshRotationState.value }) }; Spacer(Modifier.width(8.dp)); Box {
                         Box(
                             Modifier.size(48.dp).clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -3453,29 +3453,6 @@ internal fun ServersScreen(
                     }
                     
                 }
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = if (english) "Search servers" else "جست‌وجوی سرور"
-                    },
-                    singleLine = true, shape = XnetPillShape, colors = xnetFieldColors(),
-                    placeholder = { Text(if (english) "Search servers..." else "جستجوی سرور...", fontSize = 13.sp) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                    trailingIcon = if (query.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.Filled.Close, contentDescription = if (english) "Clear search" else "پاک‌کردن جست‌وجو", modifier = Modifier.size(18.dp))
-                            }
-                        }
-                                    } else {
-                    {
-                        IconButton(onClick = { vibrate(context); actionsOpen = true }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Filled.Tune, contentDescription = if (english) "Filter and sort" else "فیلتر و مرتبسازی", modifier = Modifier.size(20.dp))
-                        }
-                    }
-                },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                )
             }
         }
         item(key = "auto_connection", contentType = "action") {
