@@ -3838,9 +3838,7 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
                     }
                 }
                 
-                }
-            }
-            Box(Modifier.size(8.dp).clip(CircleShape).background(statusTint))
+                } Box(Modifier.size(8.dp).clip(CircleShape).background(statusTint))
         }
     }
 }
@@ -4135,8 +4133,7 @@ fun ServerRow(
                 }
                 
                         
-                    Column(
-                    Modifier.weight(1f).height(44.dp).padding(horizontal = 8.dp),
+                    } Column(Modifier.weight(1f).height(44.dp).padding(horizontal = 8.dp),
                     horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center,
                 ) {
                     Text(                         if (isRtl) second else label,                         modifier = Modifier.fillMaxWidth(),
@@ -4152,7 +4149,6 @@ fun ServerRow(
                 }
             }
             }
-        }
         // Sibling overlay (not inside the merged-semantics row) so TalkBack can
         // reach it as its own button; slides with the row during delete-swipe.
         if (onToggleFavorite != null) {
