@@ -563,18 +563,15 @@ private fun HamburgerButton(english: Boolean, onClick: () -> Unit) {
 @Composable
 private fun BrandLockup(english: Boolean, compact: Boolean = false) {
     Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        XnetLogo(
-            size = 44.dp,
-            borderColor = MaterialTheme.colorScheme.outlineVariant,
-        )
-        Spacer(Modifier.width(10.dp))
+        XnetShieldMark(size = 54.dp)
+        Spacer(Modifier.width(7.dp))
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(
                 Modifier.height(48.dp),
                 horizontalAlignment = Alignment.Start,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("XNET", fontSize = if (compact) 20.sp else 21.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1)
+                Text("XNET", fontSize = if (compact) 22.sp else 23.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp, maxLines = 1)
                 Text(
                     if (english) "PRIVATE NETWORK" else "شبکه خصوصی",
                     color = muted(), fontSize = 11.sp, lineHeight = 14.sp,
@@ -595,7 +592,7 @@ private fun XnetTopBar(tab: Int, english: Boolean, onMenu: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Text(navLabels(english)[tab], fontSize = if (tab == 2) 24.sp else 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         Spacer(Modifier.weight(1f))
-        XnetLogo(size = 42.dp, borderColor = MaterialTheme.colorScheme.outlineVariant)
+        XnetShieldMark(size = 52.dp)
     }
 }
 
