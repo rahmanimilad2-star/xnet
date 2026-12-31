@@ -1827,7 +1827,7 @@ private fun HomeGlobe(
         )
         if (webGlobeState != true) {
             // Canvas globe as the loading placeholder and the fallback.
-            HomeWorldMap(mapSize, phase, isError, servers, selectedCountryCode, selectedName, glowTrigger, reducedMotion, active, english, onPress)
+            HomeWorldMap(mapSize, phase, isError, servers, selectedCountryCode, if (phase == Phase.CONNECTED) targetNameFa else selectedName, glowTrigger, reducedMotion, active, english, onPress)
         } else {
             Box(
                 Modifier.fillMaxSize().clickable(
@@ -1956,7 +1956,7 @@ private fun HomeWorldMap(
             drawOval(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF4A90D9).copy(alpha = 0.30f),
+                        Color(0xFF22D3EE).copy(alpha = 0.30f),
                         Color.Transparent,
                     ),
                     center = Offset(center.x, center.y + radius * 0.82f),
@@ -1986,7 +1986,7 @@ private fun HomeWorldMap(
                 path.close()
                 return path
             }
-            val ringColor = Color(0xFF7FB8E6).copy(alpha = 0.45f)
+            val ringColor = Color(0xFF22D3EE).copy(alpha = 0.45f)
             drawPath(
                 ringPath(radius * 1.04f, radius * 0.26f, -18f),
                 ringColor,
@@ -2014,11 +2014,11 @@ private fun HomeWorldMap(
             Modifier
                 .fillMaxSize()
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .background(Color(0xFF050810))
                 .border(
                     BorderStroke(
                         1.dp,
-                        stateAccent.copy(alpha = if (isConnected) 0.10f + 0.24f * progress else 0.18f),
+                        (if (isConnected) Color(0xFF22D3EE) else stateAccent).copy(alpha = if (isConnected) 0.10f + 0.24f * progress else 0.18f),
                     ),
                     CircleShape,
                 )
@@ -2041,9 +2041,9 @@ private fun HomeWorldMap(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFF8FC0E4),
-                            Color(0xFF3E6E96),
-                            Color(0xFF0A1B2C),
+                            Color(0xFF2EA8FF),
+                            Color(0xFF0B6CFF),
+                            Color(0xFF0849C9),
                         ),
                         center = Offset(center.x - px * 0.18f, center.y - px * 0.20f),
                         radius = px * 0.68f,
@@ -2055,7 +2055,7 @@ private fun HomeWorldMap(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                XnetConnected.copy(alpha = 0.16f * (0.3f + 0.7f * progress)),
+                                Color(0xFF22D3EE).copy(alpha = 0.16f * (0.3f + 0.7f * progress)),
                                 Color.Transparent,
                             ),
                             center = center,
@@ -2075,8 +2075,8 @@ private fun HomeWorldMap(
                         style = Stroke(width = 2.dp.toPx()),
                     )
                 }
-                val landColor = Color(0xFF42607A).copy(alpha = if (isConnected || isBusy) 1f else if (isError) 0.7f else 0.5f)
-                val landEdgeColor = Color(0xFF9CC3E5).copy(alpha = if (isConnected || isBusy) 0.9f else if (isError) 0.6f else 0.45f)
+                val landColor = Color(0xFF00A8FF).copy(alpha = if (isConnected || isBusy) 1f else if (isError) 0.7f else 0.5f)
+                val landEdgeColor = Color(0xFF38C8FF).copy(alpha = if (isConnected || isBusy) 0.9f else if (isError) 0.6f else 0.45f)
                 for (polygon in HomeMapLandDetailed) {
                     val path = Path().apply {
                         polygon.forEachIndexed { index, point ->
@@ -2092,7 +2092,7 @@ private fun HomeWorldMap(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color(0xFF04101C).copy(alpha = 0.55f),
+                            Color(0xFF0A2A6B).copy(alpha = 0.45f),
                         ),
                         center = Offset(center.x + px * 0.22f, center.y + px * 0.25f),
                         radius = px * 0.55f,
@@ -2143,7 +2143,7 @@ private fun HomeWorldMap(
                         )
                         drawPath(
                             arcPath,
-                            Color(0xFF8FD0FF).copy(alpha = 0.90f * progress),
+                            Color(0xFF22D3EE).copy(alpha = 0.90f * progress),
                             style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
                         )
                         val phase = ((server.location.countryCode.hashCode() and 0x7fffffff) % 10) / 10f
@@ -2163,11 +2163,11 @@ private fun HomeWorldMap(
                     }
                     val pulseValue = if (isConnected) dotPulse.value else 0.45f
                     if (pulseValue > 0f) {
-                        drawCircle(color = XnetConnected, alpha = (1f - pulseValue) * 0.55f, radius = dotRadius * (1f + pulseValue * 3f), center = at)
+                        drawCircle(color = Color(0xFF22D3EE), alpha = (1f - pulseValue) * 0.55f, radius = dotRadius * (1f + pulseValue * 3f), center = at)
                     }
-                    drawCircle(color = XnetConnected, radius = 3.5.dp.toPx(), center = at)
+                    drawCircle(color = Color(0xFF22D3EE), radius = 3.5.dp.toPx(), center = at)
                     drawCircle(color = Color.White, radius = 1.5.dp.toPx(), center = at)
-                    // Green location pin above the selected server (shown whether connected or not).
+                    // Cyan location pin above the selected server (shown whether connected or not).
                     val pinScale = 0.6f + 0.4f * if (isConnected) progress else 1f
                     val pinH = 14.dp.toPx() * pinScale
                     val pinW = 9.dp.toPx() * pinScale
@@ -2180,7 +2180,7 @@ private fun HomeWorldMap(
                         quadraticBezierTo(pinTop.x - pinW, pinTop.y + pinW * 0.6f, pinTop.x, pinTop.y)
                         close()
                     }
-                    drawPath(pinPath, Color(0xFF2FBF71).copy(alpha = if (isConnected) progress else 1f))
+                    drawPath(pinPath, Color(0xFF22D3EE).copy(alpha = if (isConnected) progress else 1f))
                     drawCircle(
                         color = Color.White.copy(alpha = if (isConnected) progress else 1f),
                         radius = 2.2.dp.toPx(),
@@ -2203,10 +2203,10 @@ private fun HomeWorldMap(
         }
         if (isConnected && selectedFraction != null) {
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = Color(0xFF0B6CFF),
                 shape = XnetPillShape,
-                border = BorderStroke(1.dp, XnetConnected.copy(alpha = 0.34f)),
-                shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, Color(0xFF22D3EE).copy(alpha = 0.8f)),
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .offset(x = pillX, y = pillY)
@@ -2214,7 +2214,7 @@ private fun HomeWorldMap(
             ) {
                 Text(
                     text = selectedName,
-                    color = XnetConnected,
+                    color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -2340,7 +2340,7 @@ internal fun HomeScreen(
                     Spacer(Modifier.height(8.dp))
                     if (isConnected) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Text(text = if (english) "Encrypted connection" else "اتصال رمزنگاری‌شده", color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium) } } else { Text(text = hint, color = muted(), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.fillMaxWidth()) }
                     Spacer(Modifier.height(12.dp))
-                    HomeGlobe(mapSize = mapSize, phase = vpn.phase, isError = vpn.isError, servers = preparedServers.items, selectedCountryCode = location?.countryCode, selectedName = name, glowTrigger = glowTrigger, reducedMotion = reducedMotion, active = active, english = english, onPress = onConnectPress)
+                    HomeGlobe(mapSize = mapSize, phase = vpn.phase, isError = vpn.isError, servers = preparedServers.items, selectedCountryCode = (if (vpn.phase == Phase.CONNECTED) preparedServers.items.firstOrNull { it.config.id == vpn.configId }?.location else location)?.countryCode, selectedName = (if (vpn.phase == Phase.CONNECTED) preparedServers.items.firstOrNull { it.config.id == vpn.configId }?.location else location)?.title ?: name, glowTrigger = glowTrigger, reducedMotion = reducedMotion, active = active, english = english, onPress = onConnectPress)
                     Spacer(Modifier.height(14.dp))
                     HomeGlassyConnectPill(connected = isConnected, busy = isBusy, lit = buttonLit, reducedMotion = reducedMotion, english = english, timerText = if (isConnected) timerText else null, onPress = onConnectPress)
                     Spacer(Modifier.height(8.dp))
@@ -3404,7 +3404,7 @@ internal fun ServersScreen(
                                 .clickable(role = Role.Button, onClickLabel = if (english) "Server actions" else "اقدام‌های سرور") { actionsOpen = true },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Filled.Add, null, modifier = Modifier.size(24.dp)) }
-                        DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 304.dp).clip(CornerShapeMd).background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CornerShapeMd), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
+                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = MaterialTheme.colorScheme.surfaceContainerHighest, surfaceContainer = MaterialTheme.colorScheme.surfaceContainerHighest)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 304.dp).clip(CornerShapeMd).background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CornerShapeMd), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
                             DropdownMenuItem(
                                 text = { Text(if (english) "Refresh account" else "به‌روزرسانی حساب") },
                                 leadingIcon = { Icon(Icons.Filled.Refresh, null) },
@@ -3449,6 +3449,7 @@ internal fun ServersScreen(
                                     onClick = { actionsOpen = false; vibrate(context); sortName = option.name },
                                 )
                             }
+                        }
                         }
                     }
                     
