@@ -37,6 +37,8 @@
   // Detailed continent polygons (lon, lat pairs) injected by the app.
   var LAND = [];
   /*__LAND__*/
+  var COUNTRY_BORDERS = [];
+  /*__COUNTRY_BORDERS__*/
 
   var container = document.getElementById('scene');
   var badge = document.getElementById('badge');
@@ -95,8 +97,12 @@
   function makeOceanTexture() {
     var c = document.createElement('canvas'); c.width = 512; c.height = 256;
     var ctx = c.getContext('2d');
-    var g = ctx.createRadialGradient(205, 90, 20, 256, 128, 300);
-    g.addColorStop(0, '#2EA8FF'); g.addColorStop(0.55, '#0B6CFF'); g.addColorStop(1, '#0849C9');
+    var g = ctx.createRadialGradient(190, 78, 12, 256, 128, 330);
+    g.addColorStop(0, '#164F91'); g.addColorStop(0.42, '#0B3670'); g.addColorStop(0.78, '#071F49'); g.addColorStop(1, '#04132F');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256);
+    var sheen = ctx.createRadialGradient(165, 54, 2, 165, 54, 210);
+    sheen.addColorStop(0, 'rgba(42,183,255,0.28)'); sheen.addColorStop(1, 'rgba(42,183,255,0)');
+    ctx.fillStyle = sheen; ctx.fillRect(0, 0, 512, 256);
     ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256);
     var tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
@@ -123,13 +129,44 @@
     }
   }
 
+  function drawCountryBorders(ctx, W, H) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(177,235,255,0.68)';
+    ctx.lineWidth = 1.15;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(65,190,255,0.48)';
+    ctx.shadowBlur = 2.2;
+    for (var p = 0; p < COUNTRY_BORDERS.length; p++) {
+      var ring = COUNTRY_BORDERS[p];
+      if (!ring || ring.length < 3) continue;
+      ctx.beginPath();
+      var started = false, prevLon = null;
+      for (var k = 0; k < ring.length; k++) {
+        var lon = ring[k][0], lat = ring[k][1];
+        var x = (lon + 180) / 360 * W;
+        var y = (90 - lat) / 180 * H;
+        if (prevLon !== null && Math.abs(lon - prevLon) > 180) {
+          ctx.stroke();
+          ctx.beginPath();
+          started = false;
+        }
+        if (!started) { ctx.moveTo(x, y); started = true; }
+        else ctx.lineTo(x, y);
+        prevLon = lon;
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function makeLandTexture() {
     var W = 2048, H = 1024;
     var c = document.createElement('canvas'); c.width = W; c.height = H;
     var ctx = c.getContext('2d');
     ctx.clearRect(0, 0, W, H);
     // Latitude / longitude wireframe grid.
-    ctx.strokeStyle = 'rgba(0,229,255,0.14)';
+    ctx.strokeStyle = 'rgba(102,207,255,0.10)';
     ctx.lineWidth = 1;
     var lon, lat, x, y;
     for (lon = -180; lon <= 180; lon += 30) {
@@ -142,15 +179,17 @@
     }
     // Continents: cyan to vivid-blue gradient with a soft glow.
     var grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, '#00E5FF'); grad.addColorStop(1, '#0B6CFF');
+    grad.addColorStop(0, '#55E4F2'); grad.addColorStop(0.34, '#36B8E8'); grad.addColorStop(0.72, '#2786DB'); grad.addColorStop(1, '#2862C4');
     ctx.fillStyle = grad;
-    ctx.shadowColor = 'rgba(0,229,255,0.85)';
-    ctx.shadowBlur = 7;
+    ctx.shadowColor = 'rgba(56,205,255,0.62)';
+    ctx.shadowBlur = 8;
     drawPolygons(ctx, W, H, true);
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = 'rgba(125,249,255,0.55)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(191,247,255,0.82)';
+    ctx.lineWidth = 1.35;
     drawPolygons(ctx, W, H, false);
+    // Fine, geographically sourced country boundaries add real map detail.
+    drawCountryBorders(ctx, W, H);
     var tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
     tex.anisotropy = 4;
