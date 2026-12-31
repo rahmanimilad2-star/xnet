@@ -3505,7 +3505,7 @@ internal fun ServersScreen(
                         val actionsMenuSurface = Color(0xFF172C43)
                         val actionsMenuBorder = Color(0xFF287E9C)
                         val actionsMenuShape = RoundedCornerShape(16.dp)
-                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = actionsMenuSurface, surfaceContainer = actionsMenuSurface, surfaceContainerHigh = actionsMenuSurface, surfaceContainerHighest = actionsMenuSurface)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 284.dp).heightIn(max = 460.dp).clip(actionsMenuShape).background(actionsMenuSurface).border(1.dp, actionsMenuBorder, actionsMenuShape), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
+                        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surface = actionsMenuSurface, surfaceContainer = actionsMenuSurface, surfaceContainerHigh = actionsMenuSurface, surfaceContainerHighest = actionsMenuSurface)) { DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }, modifier = Modifier.widthIn(min = 248.dp, max = 284.dp).heightIn(max = 460.dp), offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp), shape = actionsMenuShape, containerColor = actionsMenuSurface, tonalElevation = 0.dp, shadowElevation = 14.dp, border = BorderStroke(1.dp, actionsMenuBorder)) {
                             DropdownMenuItem(
                                 text = { Text(if (english) "Refresh account" else "به‌روزرسانی حساب") },
                                 leadingIcon = { Icon(Icons.Filled.Refresh, null) },
