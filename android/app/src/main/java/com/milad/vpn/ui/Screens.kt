@@ -4069,8 +4069,7 @@ fun ServerRow(
             }
             }}
         }
-    }
-    Spacer(Modifier.height(1.dp))
+        Spacer(Modifier.height(1.dp))
 
     if (confirmDelete) {
         XnetDialog(
