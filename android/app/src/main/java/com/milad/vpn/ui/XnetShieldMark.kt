@@ -56,7 +56,7 @@ fun XnetShieldMark(
             moveTo(x(45f), y(47f))
             lineTo(x(55f), y(47f))
             lineTo(x(58.5f), y(66f))
-            quadraticTo(x(50f), y(70f), x(41.5f), y(66f))
+            cubicTo(x(52.83f), y(68.67f), x(47.17f), y(68.67f), x(41.5f), y(66f))
             close()
         }
         drawPath(stem, Color.White)
