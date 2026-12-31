@@ -16,6 +16,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -51,6 +54,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -120,6 +125,7 @@ import com.milad.vpn.vpn.VpnStatus
 import com.milad.vpn.vpn.XrayCore
 import com.milad.vpn.vpn.AppVpnService
 import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -188,6 +194,28 @@ internal fun vibrate(context: Context, strong: Boolean = false) {
         val amplitude = if (vibrator.hasAmplitudeControl()) (if (strong) 120 else 60) else VibrationEffect.DEFAULT_AMPLITUDE
         vibrator.vibrate(VibrationEffect.createOneShot(if (strong) 35L else 15L, amplitude))
     } catch (_: Exception) {
+    }
+}
+
+// A slightly gentler spline fling keeps long server lists controllable while
+// preserving native Android decay instead of snapping between cards.
+@Composable
+private fun rememberGentleServerFlingBehavior(): FlingBehavior {
+    val decay = rememberSplineBasedDecay<Float>()
+    return remember(decay) {
+        object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                var previousValue = 0f
+                AnimationState(initialValue = 0f, initialVelocity = initialVelocity * 0.90f)
+                    .animateDecay(decay) {
+                        val delta = value - previousValue
+                        val consumed = scrollBy(delta)
+                        previousValue = value
+                        if (abs(delta - consumed) > 0.5f) cancelAnimation()
+                    }
+                return 0f
+            }
+        }
     }
 }
 
@@ -3457,6 +3485,7 @@ internal fun ServersScreen(
         
     
         state = serverListState,
+        flingBehavior = rememberGentleServerFlingBehavior(),
         modifier = Modifier.fillMaxSize().background(serversSurface),
         contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 8.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp),
