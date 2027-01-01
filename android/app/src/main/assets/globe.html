@@ -68,7 +68,7 @@
   var height = container.clientHeight || 300;
   // Cap the pixel ratio: the globe stays sharp on hidpi screens without
   // paying for a full-resolution backing store.
-  var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  var dpr = Math.min(window.devicePixelRatio || 1, 1.75);
 
   var renderer;
   try {
@@ -280,16 +280,17 @@
   var spinGroup = new THREE.Group();
   tiltGroup.add(spinGroup);
   tiltGroup.position.y = 0.12;
+  tiltGroup.scale.setScalar(1.08);
   scene.add(tiltGroup);
 
   var ocean = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 56, 56),
+    new THREE.SphereGeometry(1, 80, 80),
     new THREE.MeshBasicMaterial({ map: makeOceanTexture() })
   );
   spinGroup.add(ocean);
 
   var land = new THREE.Mesh(
-    new THREE.SphereGeometry(1.002, 56, 56),
+    new THREE.SphereGeometry(1.002, 80, 80),
     new THREE.MeshBasicMaterial({ map: makeLandTexture(), transparent: true, depthWrite: false })
   );
   land.renderOrder = 1;
@@ -300,7 +301,7 @@
     blending: THREE.AdditiveBlending, depthWrite: false
   });
   var cityLights = new THREE.Mesh(
-    new THREE.SphereGeometry(1.004, 56, 56),
+    new THREE.SphereGeometry(1.004, 80, 80),
     cityLightsMaterial
   );
   cityLights.renderOrder = 2;
@@ -336,7 +337,7 @@
       transparent: true,
       depthWrite: false
     });
-    var mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 48), mat);
+    var mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 64), mat);
     mesh.renderOrder = 5;
     tiltGroup.add(mesh);
     atmosphereEntries.push({ uniforms: uniforms, base: base });
@@ -614,11 +615,9 @@
     badge.style.top = y + 'px';
   }
 
-  // Mobile-friendly render pacing: keep the premium animation smooth at 30 FPS
-  // instead of rendering the full scene on every 60/90/120 Hz display refresh.
-  // RAF remains synchronized with the display; expensive scene updates and WebGL
-  // draws are skipped until the next 30 FPS frame is due.
-  var frameIntervalMs = 1000 / 30;
+  // Render at 60 FPS for smoother globe motion while remaining lifecycle-aware.
+  // Rendering is paused whenever the home screen is not visible.
+  var frameIntervalMs = 1000 / 60;
   var lastFrameTime = 0;
 
   function animate(now) {
