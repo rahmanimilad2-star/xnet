@@ -3578,8 +3578,6 @@ internal fun ServersScreen(
                 english = english, selected = ui.selectedConfigId < 0,
                 active = connectedId != null && ui.selectedConfigId < 0,
                 viaName = connectedConfig?.location?.title,
-            pingMs = autoPingMs,
-            
                 cardSurface = serversCardSurface,
             ) { onSelect(-1) }
             }
@@ -3725,7 +3723,7 @@ private fun AddLinkCard(english: Boolean, cardSurface: Color, onClick: () -> Uni
 }
 
 @Composable
-private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, pingMs: Long? = null, onClick: () -> Unit) {
+private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Boolean, viaName: String?, cardSurface: Color, onClick: () -> Unit) {
     val context = LocalContext.current
     val status = when {
         active -> if (english) "ACTIVE" else "فعال"
@@ -3761,23 +3759,7 @@ private fun AutoConnectionCard(english: Boolean, selected: Boolean, active: Bool
                     color = muted(), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (pingMs != null) {
-                    Box(
-                        Modifier
-                            .background(XnetConnected.copy(alpha = 0.16f), XnetPillShape)
-                            .border(1.dp, XnetConnected.copy(alpha = 0.45f), XnetPillShape)
-                            .padding(horizontal = 9.dp, vertical = 3.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "${localNum(pingMs, english)} ms",
-                            color = XnetConnected, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                        )
-                    }
-                }
-                
-                }; Box(Modifier.size(8.dp).clip(CircleShape).background(statusTint))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(statusTint))
         }
     }
 }
